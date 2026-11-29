@@ -102,6 +102,12 @@ function Gap({ r, saved, actions }) {
         </ul>
         <Unread pages={saved?.pages} />
       </Line>
+      {(r.ownVoice?.reservations || []).length > 0 && (
+        <Line label="What ChatGPT says about you">
+          <span className="block text-muted-foreground">Where it does name you, in this Run. A reservation that matches what this prompt asks for explains the gap better than any page.</span>
+          <ul className="mt-0.5 space-y-0.5">{r.ownVoice.reservations.map((q) => <li key={q}>“{q}”</li>)}</ul>
+        </Line>
+      )}
       <Line label="How far your pages got">
         {r.missed === 0 ? "You are named in every answer; others are named in as many or more." : (
           <>

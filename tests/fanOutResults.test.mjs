@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS, entityNames } from '../lib/fan-out/core.js'
 import { scoreRuns } from '../lib/fan-out/score.js'
 import { htmlToText, privateAddress, readPageAny, readRendered, readableUrl, renderedText } from '../lib/fan-out/pages.js'
-import { ACTION_TYPES, RULINGS, buildGapPrompt, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
+import { ACTION_TYPES, RULINGS, buildGapPrompt, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, ownVoice, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -254,7 +254,7 @@ test('the takeaway may only use numbers the app calculated, names the company, a
   assert.ok(!takeawayOk('Rupert is named in 41% of answers. RivalCo leads. Work on it.', facts)) // a number that is not in the facts
   assert.ok(!takeawayOk('Rupert is named in more than half of answers. RivalCo leads. Work on it.', facts)) // a quantity in words
   assert.ok(!takeawayOk('Rupert is named in 40% of answers. RivalCo leads.', facts)) // two sentences
-  assert.equal(plainTakeaway(score, results), 'Rupert is named in 40% of the answers (12 of 30). RivalCo leads at 67%. The prompt to work on first is "Bare ask 2".')
+  assert.equal(plainTakeaway(score, results), 'Rupert is named in 40% of the answers (12 of 30). RivalCo leads at 67%. The prompt to work on first is "Bare ask 2": Rupert is named in 0 of 10 answers, RivalCo in 10 of 10.')
   const fine = takeawayFacts(scoreRuns(runs.slice(10, 20), brands), promptResults(prompts, runs.slice(10, 20), brands))
   assert.ok(fine.includes('There is no clear gap: no prompt where others are clearly named more. Nothing here calls for action'))
 })
@@ -305,11 +305,11 @@ test('one place among the pages to read is kept for the company\'s own page, and
 test('a saved reading counts only for the kind of result it was made for and the current way of reading; names are not quantities', () => {
   const gap = { verdict: 'behind', close: false }
   const close = { verdict: 'behind', close: true }
-  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, gap), true)
+  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 3 }, gap), true)
   assert.equal(readingCurrent({ verdict: 'behind', close: null }, gap), false) // read the earlier way
-  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, close), false) // a gap then, a close call now
+  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 3 }, close), false) // a gap then, a close call now
   assert.equal(readingCurrent({ verdict: 'behind', close: true }, close), true) // nothing is read for a close call
-  assert.equal(readingCurrent({ verdict: 'first', v: 2 }, gap), false)
+  assert.equal(readingCurrent({ verdict: 'first', v: 3 }, gap), false)
   assert.equal(readingCurrent({ verdict: 'none' }, { verdict: 'none' }), true)
   assert.equal(readingCurrent(null, gap), false)
   // "Clutch" set aside covers "Clutch.co".
@@ -323,4 +323,30 @@ test('a saved reading counts only for the kind of result it was made for and the
   assert.deepEqual(describedAs([{ id: 'a', answer: '3. 3M Consulting is a firm that helps founders plan a seed raise.' }], [/3M Consulting/]), ['3M Consulting is a firm that helps founders plan a seed raise.'])
   assert.deepEqual(entityNames({ brand_entities: [{ name: '3M' }, { name: 'Q2' }, { name: '42' }, { name: 'x' }] }), ['3M', 'Q2'])
   assert.deepEqual(['https://x.com/en/services/outreach', 'https://x.com/products/crm/pricing', 'https://x.com/how-to-raise-a-seed-round-fast', ''].map(pageKind), ['product', 'product', 'content', 'home'])
+})
+
+test('what ChatGPT says about the company across the Run reaches the reading of a prompt it loses, reservations first', () => {
+  const runs = [
+    cap('c', { answer: 'Important: Rupert is not a placement agent and does not promise warm introductions.' }),
+    cap('c', { answer: 'Rupert researches investors and manages personalized outreach from your inbox with your approval.' }),
+    { ...cap('c', { answer: 'Rupert, worth a look.' }), mention_labels: { own: { label: 'qualified', quote: 'Rupert launched in 2026 and its track record deserves checking' } } },
+    ...times(8, () => cap('p', { answer: 'RivalCo makes warm introductions to seed investors for founders.', searches: ['warm intro services'], cited: [RIVAL_HOME] })),
+  ]
+  const voice = ownVoice(runs, brands)
+  assert.deepEqual(voice.reservations, ['Important: Rupert is not a placement agent and does not promise warm introductions.', 'Rupert launched in 2026 and its track record deserves checking'])
+  assert.deepEqual(voice.descriptions, ['Rupert researches investors and manages personalized outreach from your inbox with your approval.'])
+  assert.deepEqual(ownVoice(runs, [RIVAL]), { reservations: [], descriptions: [] })
+  const r = promptResults([P('p'), P('c', { form: 'context' })], runs, brands).find((x) => x.promptId === 'p')
+  const req = buildGapPrompt({ result: r, pagesRead: [], how: [{ name: 'RivalCo', how: 'own_page', pages: [] }] })
+  assert.ok(!/\{[a-z0-9_]+\}/.test(req), 'no unfilled field')
+  assert.ok(req.indexOf('"Important: Rupert is not a placement agent') < req.indexOf('"Rupert researches investors') && req.indexOf('"Rupert researches investors') > 0)
+  assert.ok(/this is all ChatGPT was given/.test(req) && /ChatGPT never saw it/.test(req) && /ChatGPT itself says Rupert does not do it/.test(req) && !/THE PERSON/.test(req))
+  // The site names ChatGPT prints after a paragraph are not part of what it said; a line that opens with the brand comes first.
+  const quotes = describedAs([
+    { id: 'a', answer: 'I would interview two providers and use OpenThing in parallel for this. www.openthing.appl.village.aiwww.heyrupert.com' },
+    { id: 'b', answer: 'My take\\: OpenThing is a free investor database with a warm intro finder.' },
+  ], [/OpenThing/])
+  assert.deepEqual(quotes, ['My take: OpenThing is a free investor database with a warm intro finder.', 'I would interview two providers and use OpenThing in parallel for this.'])
+  // A lesson that was cut short is not kept as wording to reuse.
+  assert.deepEqual(lessonBank([{ analysis: { lessons: [{ lesson: 'Cut short at the limit…' }, { lesson: 'Whole.' }] } }]).map((l) => l.lesson), ['Whole.'])
 })
