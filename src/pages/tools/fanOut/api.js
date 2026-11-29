@@ -1,10 +1,7 @@
 // Reads and writes for the Fan-Out Engine page. Rows are read and edited through
 // Supabase directly; Claude and ChatGPT are reached through /api/fan-out.
 import { supabase } from "@/lib/supabase";
-import { loadPlaybook, nextCode, upsertRow } from "../aeoPlaybook/api";
-import { createBriefs, loadBriefs, updateBrief } from "../aeoGeneration/briefs";
 import { mergeSettings, renumberName, scenarioNumber, situationText, sortPrompts } from "../../../../lib/fan-out/core.js";
-import { PUSHED_ACTIONS, briefFromCard, buyerPrompts } from "../../../../lib/fan-out/groups.js";
 
 const ENDPOINT = "/api/fan-out";
 /** Run columns the page lists; the full answer and raw reply are read per run, on demand. */
@@ -48,12 +45,8 @@ export const finishRun = (companyId, scenarioRunId, stopped = false) => post("fi
 export const labelRun = (companyId, scenarioRunId) => post("label", companyId, { scenarioRunId });
 /** The score of every Run of a Scenario, calculated now from the stored answers and today's brand list. */
 export const loadScore = (companyId, situationId) => post("score", companyId, { situationId });
-/** Groups the searches of a Run into Query Groups (new searches go into the existing groups). */
-export const groupRun = (companyId, scenarioRunId) => post("groups", companyId, { scenarioRunId });
-/** Writes the card of one Query Group: reads the cited pages, then the AI's estimate of why, what to cover and the action. */
-export const writeCard = (companyId, scenarioRunId, groupId) => post("card", companyId, { scenarioRunId, groupId });
-/** Marks Opportunities whose brief went live as Acted on, and judges the Insights behind acted-on Opportunities. */
-export const syncScenario = (companyId, situationId) => post("sync", companyId, { situationId });
+/** Reads one prompt's result: the cited pages are read, then the AI's estimate of why and what to do. Its actions go to the company's list. */
+export const analyzePrompt = (companyId, scenarioRunId, promptId) => post("analyze", companyId, { scenarioRunId, promptId });
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
 
 /** The company's buyer profile (who the buyer is, taken once from the ICP), or null. */
@@ -81,11 +74,6 @@ export async function saveEngineSettings(values) {
   return mergeSettings(values);
 }
 
-/** Every Insight of every company, for the admin view: which reasons are behind wins, across companies. */
-export async function loadAllInsights() {
-  return ok(await supabase.from("fo_insights").select("tag, reasons, verdict, company_id").limit(1000), "Insights") || [];
-}
-
 /** When each Scenario of a company was last run (its latest Run that returned anything), for the re-run reminder. */
 export async function lastRuns(companyId) {
   const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
@@ -99,17 +87,17 @@ export async function listSituations(companyId) {
 }
 
 export async function loadSituation(id) {
-  const [situation, prompts, cards, scenarioRuns] = await Promise.all([
+  const [situation, prompts, results, scenarioRuns] = await Promise.all([
     supabase.from("fo_situations").select("*").eq("id", id).maybeSingle(),
     supabase.from("fo_prompts").select("*").eq("situation_id", id).is("archived_at", null),
-    supabase.from("fo_cards").select("*").eq("situation_id", id).order("created_at"),
+    supabase.from("fo_prompt_results").select("id, scenario_run_id, prompt_id, verdict, how, pages, analysis, details, updated_at").eq("situation_id", id),
     supabase.from("fo_scenario_runs").select("*").eq("situation_id", id).order("seq"),
   ]);
   const all = ok(scenarioRuns, "Runs") || [];
   const latest = all[all.length - 1];
   // Only the captures of the latest Run are listed on the page; earlier Runs are read by the score.
   const runs = latest ? ok(await supabase.from("fo_runs").select(RUN_COLS).eq("scenario_run_id", latest.id).order("run_no").limit(200), "Runs") || [] : [];
-  return { situation: ok(situation, "Situation"), prompts: sortPrompts(ok(prompts, "Prompts") || []), runs, cards: ok(cards, "Cards") || [], scenarioRuns: all };
+  return { situation: ok(situation, "Situation"), prompts: sortPrompts(ok(prompts, "Prompts") || []), runs, results: ok(results, "Results") || [], scenarioRuns: all };
 }
 
 /** Takes a discovered brand off the Discovered card for this company. It is still counted wherever every named brand is counted. */
@@ -127,6 +115,15 @@ export async function trackBrand(companyId, name, brands) {
   if ((brands || []).some((b) => String(b.name).trim().toLowerCase() === clean)) throw new Error(`${name} is already on the tracked list.`);
   const row = { company_id: companyId, name: String(name).trim().slice(0, 80), is_own: false, sort: (brands || []).length };
   return ok(await supabase.from("pt_brands").insert(row).select("id, name, is_own").single(), "Brand");
+}
+
+/** The company's list of actions, from every Scenario: articles to write and changes to make by hand. */
+export async function loadActions(companyId) {
+  return ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").limit(500), "Actions") || [];
+}
+
+export async function updateAction(id, patch) {
+  return ok(await supabase.from("fo_actions").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("*").single(), "Action");
 }
 
 export async function loadRunDetail(id) {
@@ -244,100 +241,3 @@ export async function removePrompt(prompt) {
   else ok(await supabase.from("fo_prompts").delete().eq("id", prompt.id), "Prompt");
 }
 
-export async function updateCard(id, patch) {
-  return ok(await supabase.from("fo_cards").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("*").single(), "Card");
-}
-
-/** The company's Insights bank: why brands get named, one row per card. */
-export async function loadInsights(companyId) {
-  return ok(await supabase.from("fo_insights").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(500), "Insights") || [];
-}
-
-/**
- * "Write this": turns one Opportunity card into a brief in AEO Generation. Only new articles and comparison
- * articles are pushed; the other actions stay in Fan-Out as to-dos.
- * The Content Map topic is the existing one the card matched, if it has no brief; otherwise a new topic made
- * from the Query Group, with the Scenario prompts that led to it as buyer prompts (intent tier from the Stage).
- * A brief that already exists is never overwritten. `also` are cards written together with this one, as one brief.
- * @returns {Promise<{ ok: boolean, message: string, cards: object[] }>}
- */
-export async function pushCard({ companyId, situation, card, stats, prompts, also = [] }) {
-  if (!PUSHED_ACTIONS.has(card.action)) throw new Error("Only a new article or a comparison article goes to AEO Generation. This one stays here as a to-do.");
-  if (card.status !== "open") throw new Error("This card was already written or closed.");
-  if (stats.other) throw new Error("These are searches that fit no group, not one topic. Analyze again to regroup them before writing.");
-  // AEO Generation does not rewrite a page that is already live: that is fixed by hand.
-  if (["live", "cited"].includes(card.your_page?.kind)) throw new Error("You already have a live page for this. Set the action to Fix existing page: a second article would compete with it.");
-  const data = await loadPlaybook(companyId);
-  let briefs = await loadBriefs(companyId);
-  const fields = briefFromCard(card, stats, also);
-  if (fields.outline.length < 3) throw new Error("A brief needs at least 3 lines under What to cover. Add lines to the card first.");
-  // A push that stopped half-way left its topic on the card: it is picked up from there, not made again.
-  let group = data.groups.find((g) => g.id === card.aeo_group_id) || (card.your_page?.kind === "topic" ? data.groups.find((g) => g.id === card.your_page.topicId) : null);
-  const resumed = Boolean(group && group.id === card.aeo_group_id);
-  if (group && ["live", "published"].includes(group.status)) throw new Error(`${group.code} is already live. AEO Generation does not rewrite a live topic: set the action to Fix existing page.`);
-  if (group && !resumed && briefs.some((b) => b.group_id === group.id)) throw new Error(`${group.code} already has a brief. It was not changed. Open it in AEO Generation and add the lines from What to cover by hand.`);
-  if (!group) {
-    const pillar = data.pillars.find((p) => p.id === card.pillar_id);
-    if (!pillar) throw new Error("Confirm the theme for this article first.");
-    // Inserted, never upserted: a code someone else took in the meantime must not overwrite their topic.
-    for (let attempt = 0; attempt < 3 && !group; attempt += 1) {
-      const fresh = attempt ? ok(await supabase.from("aeo_prompt_groups").select("code").eq("company_id", companyId), "Topics") || [] : data.groups;
-      const res = await supabase.from("aeo_prompt_groups").insert({
-        company_id: companyId,
-        pillar_id: pillar.id,
-        code: nextCode(fresh, pillar.code.slice(0, 1), 2),
-        name: fields.title,
-        page_type: "supporting",
-        status: "new",
-        primary_keyword: fields.primary_keyword,
-        notes: `From Fan-Out ${situation.code}: ${situation.title || ""}`.trim(),
-        sort: data.groups.length,
-      }).select().single();
-      if (res.error && res.error.code !== "23505") throw new Error(`Topic: ${res.error.message}`);
-      if (!res.error) group = res.data;
-    }
-    if (!group) throw new Error("The Content Map changed while this was being written. Try again.");
-    data.groups.push(group);
-    await updateCard(card.id, { aeo_group_id: group.id });
-  }
-  if (!data.prompts.some((p) => p.group_id === group.id)) {
-    const buyer = buyerPrompts(prompts, stats, situation.stage, (await loadEngineSettings()).stage_tier, also);
-    const count = {};
-    for (const p of buyer) {
-      count[p.form] = (count[p.form] || 0) + 1;
-      const row = await upsertRow("aeo_prompts", {
-        company_id: companyId,
-        code: `${situation.code}-${group.code}-${p.form.slice(0, 1).toUpperCase()}${count[p.form]}`,
-        group_id: group.id,
-        intent_tier: p.intent_tier,
-        prompt: p.prompt,
-      });
-      data.prompts.push(row);
-    }
-  }
-  // A brief that already exists is never overwritten. The one exception is the brief this same push made
-  // before it stopped: it still has no outline, and it is finished here.
-  let made = briefs.find((b) => b.group_id === group.id);
-  if (made && (!resumed || (Array.isArray(made.outline) && made.outline.length))) {
-    if (!resumed) throw new Error(`${group.code} already has a brief. It was not changed.`);
-  } else {
-    if (!made) {
-      await createBriefs(companyId, [{ group }], data, { batchLabel: `Fan-Out ${situation.code}` });
-      briefs = await loadBriefs(companyId);
-      made = briefs.find((b) => b.group_id === group.id);
-      if (!made) throw new Error("The brief was not created.");
-    }
-    await updateBrief(made.id, {
-      title: fields.title,
-      primary_keyword: made.primary_keyword || fields.primary_keyword,
-      angle: fields.angle,
-      outline: fields.outline,
-      ...(fields.article_type ? { article_type: fields.article_type } : {}),
-    });
-  }
-  const at = new Date().toISOString();
-  const patch = { status: "pushed", aeo_group_id: group.id, pillar_id: group.pillar_id, brief_id: made.id, pushed_at: at };
-  const cards = [await updateCard(card.id, patch)];
-  for (const c of also) cards.push(await updateCard(c.id, { ...patch, merged_into: card.id }));
-  return { ok: true, message: `Brief created on ${group.code}, in the batch "Fan-Out ${situation.code}".`, cards };
-}

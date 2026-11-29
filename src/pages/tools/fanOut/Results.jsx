@@ -1,0 +1,288 @@
+import React, { useState } from "react";
+import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
+import { Fold, SummaryCard } from "./Score";
+import { Button } from "@/components/ui/button";
+import { ACTION_TYPES, HOW, VERDICTS, funnelLines, kindOf } from "../../../../lib/fan-out/results.js";
+
+const TONE = {
+  none: "border-border bg-muted text-muted-foreground",
+  first: "border-emerald-300 bg-emerald-50 text-emerald-800",
+  behind: "border-amber-300 bg-amber-50 text-amber-900",
+};
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+
+function Chip({ children, tone = "border-border bg-muted text-muted-foreground" }) {
+  return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] ${tone}`}>{children}</span>;
+}
+
+/** One line of a result: what it is, who set it (the app's count, or the AI's estimate), and the content. */
+function Line({ label, by, children }) {
+  return (
+    <div className="grid gap-x-3 gap-y-0.5 py-1.5 text-xs sm:grid-cols-[11rem_1fr]">
+      <p className="text-muted-foreground">{label}{by === "ai" && <span className="ml-1 rounded bg-muted px-1 text-[10px] uppercase tracking-wider">estimate</span>}</p>
+      <div className="min-w-0 text-foreground">{children}</div>
+    </div>
+  );
+}
+
+const link = (p) => <a className="break-all underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.title && p.title !== p.domain ? p.title : p.url.replace(/^https?:\/\/(www\.)?/, "")}</a>;
+const pageList = (pages, of, max = 4) => (
+  <ul className="space-y-0.5">
+    {pages.slice(0, max).map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· {p.runs} of {of}</span></li>)}
+  </ul>
+);
+
+function Searches({ rows }) {
+  if (!rows.length) return <span className="text-muted-foreground">ChatGPT ran no web search in those answers.</span>;
+  return (
+    <ul className="space-y-0.5 font-mono text-[11px]">
+      {rows.slice(0, 6).map((q) => <li key={q.q}>{q.q} <span className="text-muted-foreground">· {q.runs}×</span></li>)}
+      {rows.length > 6 && <li className="font-sans text-muted-foreground">and {rows.length - 6} more</li>}
+    </ul>
+  );
+}
+
+function Unread({ pages }) {
+  const bad = (pages || []).filter((p) => !p.ok);
+  if (!bad.length) return null;
+  return <span className="block text-amber-800">Could not be read: {bad.map((p) => `${p.domain} (${p.error})`).join("; ")}</span>;
+}
+
+/** Where the company is the brand named most: what works, to be repeated elsewhere. */
+function Works({ r, saved }) {
+  const a = saved?.analysis || {};
+  return (
+    <>
+      <Line label="Your pages ChatGPT cited">
+        {r.ownCited.length ? pageList(r.ownCited, r.own.x) : "None of your pages was cited in the answers that name you: ChatGPT named you from what it already knew."}
+        <Unread pages={saved?.pages} />
+      </Line>
+      <Line label="What ChatGPT searched"><Searches rows={r.searchesNamed} /></Line>
+      {saved && (
+        <Line label="What works" by="ai">
+          {a.fit && <span className="block">{a.fit}</span>}
+          {(a.lessons || []).length > 0 ? (
+            <ul className="mt-1 list-disc space-y-1 pl-4">
+              {a.lessons.map((l) => <li key={l.lesson}>{l.lesson} <span className="text-muted-foreground">{l.evidence}</span></li>)}
+            </ul>
+          ) : !a.fit && <span className="text-muted-foreground">No lesson could be drawn: no page of yours could be read for this prompt.</span>}
+          {(a.lessons || []).length > 0 && <span className="mt-1 block text-muted-foreground">These lessons are offered to the prompts where others are named more, and used there only when they fit.</span>}
+        </Line>
+      )}
+    </>
+  );
+}
+
+/** Where others are named more: who, through which pages, how far the company's own pages got, and what it needs. */
+function Gap({ r, saved, actions }) {
+  const a = saved?.analysis || {};
+  const how = Object.fromEntries((saved?.how || []).map((h) => [h.name, h]));
+  const why = Object.fromEntries((a.rivals || []).map((x) => [x.name, x.why]));
+  const lines = funnelLines(r);
+  return (
+    <>
+      <Line label="Named more than you">
+        <ul className="space-y-2">
+          {r.above.map((x) => (
+            <li key={x.key}>
+              <span className="font-medium">{x.name}</span> <span className="text-muted-foreground">· named in {x.runs} of {r.runs} answers{x.first ? `, first in ${x.first}` : ""}</span>
+              {saved && how[x.name] && <span className="block text-muted-foreground">{HOW[how[x.name].how]}</span>}
+              {(how[x.name]?.pages?.length ? how[x.name].pages : x.pages).length > 0 && <span className="block">{pageList(how[x.name]?.pages?.length ? how[x.name].pages : x.pages, x.runs, 3)}</span>}
+              {why[x.name] && <span className="mt-0.5 block">{why[x.name]} <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wider text-muted-foreground">estimate</span></span>}
+            </li>
+          ))}
+        </ul>
+        <Unread pages={saved?.pages} />
+      </Line>
+      <Line label="How far your pages got">
+        {r.missed === 0 ? "You are named in every answer; others are named in as many or more." : (
+          <>
+            <span className="block text-muted-foreground">In the {r.missed} of {r.runs} answers that do not name you:</span>
+            <ul className="list-disc space-y-0.5 pl-4">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
+            {r.ownUnused.length > 1 && <span className="mt-1 block text-muted-foreground">Found and not used: {r.ownUnused.slice(0, 4).map((p, i) => <React.Fragment key={p.url}>{i > 0 && " · "}{link(p)} ({p.runs})</React.Fragment>)}</span>}
+          </>
+        )}
+      </Line>
+      <Line label="What ChatGPT searched"><Searches rows={r.searchesMissed.length ? r.searchesMissed : r.searchesNamed} /></Line>
+      {saved && (
+        <>
+          <Line label="What you need to have" by="ai">
+            {(a.need || []).length ? <ul className="list-disc space-y-0.5 pl-4">{a.need.map((l) => <li key={l}>{l}</li>)}</ul> : <span className="text-muted-foreground">Nothing could be said from the pages that were read.</span>}
+          </Line>
+          <Line label="From what already works" by="ai">
+            {(a.fromWins || []).length ? (
+              <ul className="list-disc space-y-1 pl-4">{a.fromWins.map((w) => <li key={w.lesson}>{w.how} <span className="text-muted-foreground">Lesson{w.source ? ` from ${w.source}` : ""}: {w.lesson}</span></li>)}</ul>
+            ) : <span className="text-muted-foreground">No lesson from the prompts you win fits this one. That is normal: a lesson is used only when it helps.</span>}
+          </Line>
+          <Line label="Actions">
+            {actions.length ? (
+              <ul className="space-y-1">
+                {actions.map((x) => <li key={x.id}><Chip tone={kindOf(x.type) === "article" ? "border-sky-300 bg-sky-50 text-sky-800" : "border-foreground/30 bg-background text-foreground"}>{ACTION_TYPES[x.type]?.label || x.type}</Chip> {x.title}{x.status === "done" ? <span className="text-emerald-800"> · done {day(x.done_at)}</span> : x.status === "dismissed" ? <span className="text-muted-foreground"> · dismissed</span> : ""}</li>)}
+              </ul>
+            ) : <span className="text-muted-foreground">No action came out of this reading.</span>}
+            {actions.length > 0 && <span className="mt-1 block text-muted-foreground">The full text of each is in step 6, Actions.</span>}
+          </Line>
+        </>
+      )}
+    </>
+  );
+}
+
+function PromptCard({ r, saved, actions, working, onRead }) {
+  const [open, setOpen] = useState(false);
+  const top = r.ranking.slice(0, 3);
+  return (
+    <div className="rounded-md border border-border">
+      <button type="button" className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+        <span className="shrink-0 text-xs font-medium text-foreground">{r.label}</span>
+        <span className="min-w-0 flex-1 basis-60 truncate text-xs text-muted-foreground">{r.text}</span>
+        <Chip tone={TONE[r.verdict]}>{VERDICTS[r.verdict]}</Chip>
+        {r.own && r.recommends && <Chip>You: {r.own.x} of {r.runs}</Chip>}
+      </button>
+      {open && (
+        <div className="border-t border-border px-3 pb-2.5">
+          <div className="divide-y divide-border/60">
+            <Line label="The prompt"><span className="whitespace-pre-wrap">{r.text}</span>{r.angle && <span className="block text-muted-foreground">Angle{r.angleNo ? ` ${r.angleNo}` : ""}: {r.angle}</span>}</Line>
+            {r.verdict === "none" ? (
+              <Line label="Result">ChatGPT named a company in {r.namesAny} of {r.runs} answers. It does not answer this prompt by recommending companies, so there is nothing to do here.</Line>
+            ) : (
+              <>
+                <Line label="Named most">
+                  {top.map((x, i) => <span key={x.key} className={x.own ? "font-medium" : ""}>{i > 0 && " · "}{x.rank}. {x.own ? "You" : x.name} ({x.runs} of {r.runs})</span>)}
+                  {r.own && !top.some((x) => x.own) && <span className="text-muted-foreground"> · You: {r.own.rank ? `number ${r.own.rank}, ` : ""}{r.own.x} of {r.runs}</span>}
+                  <span className="block text-muted-foreground">ChatGPT searched the web in {r.searched} of {r.runs} answers.</span>
+                </Line>
+                {r.verdict === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={saved} actions={actions} />}
+              </>
+            )}
+          </div>
+          {r.verdict !== "none" && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onRead(r.promptId)}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />{saved ? "Read again" : "Read the pages"}</Button>
+              {!saved && <span className="text-muted-foreground">Reads the pages ChatGPT cited and writes the estimate.</span>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Results, prompt by prompt: where ChatGPT names no companies (nothing to do), where the company is named most
+ * (what works), and where others are named more (why, and what the company needs to have).
+ */
+export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead }) {
+  if (!run) return null;
+  const list = run.prompts || [];
+  const savedOf = (id) => results.find((x) => x.prompt_id === id && x.scenario_run_id === run.id) || null;
+  const actionsOf = (saved) => (saved ? actions.filter((a) => (a.evidence || []).some((e) => e.result_id === saved.id)) : []);
+  const unread = list.filter((r) => r.verdict !== "none" && !savedOf(r.promptId)).length;
+  const groups = [
+    ["behind", "Others are named more", "who is named, through which pages, and what you need to have"],
+    ["first", "You are named most", "what works, so it can be repeated"],
+    ["none", "No companies recommended", "ChatGPT does not answer these by naming companies: nothing to do"],
+  ];
+  return (
+    <SummaryCard
+      title="Results by prompt"
+      hint={`${list.length} prompts, each asked ${list[0]?.runs ?? 0} times. The latest Run.`}
+      right={(
+        <Button type="button" size="sm" variant={unread ? "default" : "outline"} disabled={working} onClick={onAnalyze}>
+          {busy === "analyze" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{unread ? "Read the pages" : "Read all again"}
+        </Button>
+      )}
+    >
+      {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
+      <ul className="grid gap-2 sm:grid-cols-3">
+        {groups.map(([v, label]) => (
+          <li key={v} className="rounded-md border border-border px-3 py-2">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-0.5 text-2xl font-medium tabular-nums leading-none text-foreground">{run.rollup[v]} <span className="text-xs font-normal text-muted-foreground">of {run.rollup.prompts} prompts</span></p>
+          </li>
+        ))}
+      </ul>
+      {groups.map(([v, label, hint]) => {
+        const mine = list.filter((r) => r.verdict === v);
+        if (!mine.length) return null;
+        return (
+          <div key={v} className="space-y-1.5">
+            <p className="text-xs font-medium text-foreground">{label} <span className="font-normal text-muted-foreground">· {hint}</span></p>
+            {mine.map((r) => <PromptCard key={r.promptId} r={r} saved={savedOf(r.promptId)} actions={actionsOf(savedOf(r.promptId))} working={working} onRead={onRead} />)}
+          </div>
+        );
+      })}
+      <Fold title="How to read this" figure="what the three kinds of result mean, and what is counted or estimated">
+        <p className="text-foreground"><span className="font-medium">No companies recommended:</span> ChatGPT named a company in fewer than 3 of 10 answers. It is not thinking in terms of recommending, so there is nothing to do.</p>
+        <p className="text-foreground"><span className="font-medium">You are named most:</span> no brand is named in more answers than you. The card shows which of your pages ChatGPT cited, and the estimate of what on them fits the prompt.</p>
+        <p className="text-foreground"><span className="font-medium">Others are named more:</span> the card shows up to three brands named in more answers than you, the pages cited in the answers that name them, and how far your own pages got: not found, found and not used, or cited without you being named.</p>
+        <p className="text-muted-foreground">The counts are the app&apos;s. Lines marked “estimate” are the AI&apos;s reading of the pages ChatGPT cited: we can see what it searched and cited, not why it chose those pages. The next Run tests the estimate.</p>
+      </Fold>
+    </SummaryCard>
+  );
+}
+
+function ActionRow({ a, working, onChange }) {
+  const [open, setOpen] = useState(false);
+  const article = a.type === "article";
+  return (
+    <li className={`rounded-md border ${a.status === "done" ? "border-emerald-300" : "border-border"} text-xs`}>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <button type="button" className="flex min-w-0 flex-1 basis-60 items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+          {!article && <Chip>{ACTION_TYPES[a.type]?.label || a.type}</Chip>}
+          <span className={`min-w-0 font-medium ${a.status === "dismissed" ? "text-muted-foreground line-through" : "text-foreground"}`}>{a.title}</span>
+        </button>
+        <span className="text-muted-foreground">{[...new Set((a.evidence || []).map((e) => e.code))].join(", ")}{(a.evidence || []).length > 1 ? ` · ${(a.evidence || []).length} prompts` : ""}</span>
+        {a.status === "open" && !article && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>}
+        {a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
+        {a.status === "done" && <span className="text-emerald-800">Done {day(a.done_at)}</span>}
+        {a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Undo</button>}
+      </div>
+      {open && (
+        <div className="divide-y divide-border/60 border-t border-border px-3 pb-2">
+          <Line label={article ? "What to write" : "What to do"}>{a.what}{a.page && <span className="block">Page: <a className="break-all underline underline-offset-2" href={a.page} target="_blank" rel="noreferrer">{a.page}</a></span>}</Line>
+          <Line label="Why" by="ai">{a.why || "–"}</Line>
+          {article && <Line label="What to cover" by="ai"><ul className="list-disc space-y-0.5 pl-4">{(a.cover || []).map((l) => <li key={l}>{l}</li>)}</ul></Line>}
+          {article && <Line label="Searches it answers">{(a.searches || []).length ? <ul className="space-y-0.5 font-mono text-[11px]">{a.searches.map((q) => <li key={q}>{q}</li>)}</ul> : <span className="text-muted-foreground">None picked.</span>}</Line>}
+          {article && <Line label="Where you fit" by="ai">{a.angle || <span className="text-muted-foreground">Not written: none of your pages was read for this prompt.</span>}</Line>}
+          <Line label="Where it comes from">
+            <ul className="space-y-0.5">{(a.evidence || []).map((e) => <li key={e.result_id}>{e.code} · {e.prompt} <span className="text-muted-foreground">· you were named in {e.named} answers · {day(e.at)}</span></li>)}</ul>
+          </Line>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The company's list of actions, from every Scenario, in two parts that never mix: articles to write (they will
+ * go to AEO Generation; not wired yet) and changes to make by hand, each marked done by the user.
+ */
+export function ActionsBlock({ actions, situationId, working, onChange }) {
+  const [all, setAll] = useState(false);
+  const mine = (a) => (a.evidence || []).some((e) => e.situation_id === situationId);
+  const shown = actions.filter((a) => all || mine(a));
+  const elsewhere = actions.filter((a) => !mine(a)).length;
+  // Open first, then by how many prompts led to it: the most-supported action is at the top.
+  const order = (a, b) => Number(a.status !== "open") - Number(b.status !== "open") || (b.evidence || []).length - (a.evidence || []).length;
+  const part = (kind) => shown.filter((a) => kindOf(a.type) === kind).sort(order);
+  const section = (title, hint, rows, empty) => (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-foreground">{title} <span className="font-normal text-muted-foreground">· {hint}</span></p>
+      {rows.length ? <ul className="space-y-1.5">{rows.map((a) => <ActionRow key={a.id} a={a} working={working} onChange={onChange} />)}</ul> : <p className="text-xs text-muted-foreground">{empty}</p>}
+    </div>
+  );
+  return (
+    <div className="space-y-4">
+      {elsewhere > 0 && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Also show the {elsewhere} from this company&apos;s other Scenarios
+        </label>
+      )}
+      {section("Articles to write", "new content. Sending these to AEO Generation is not connected yet: for now this is the list", part("article"), "No article came out of the results so far.")}
+      {section("Changes to make by hand", "your site and other sites. Mark each one done when it is", part("manual"), "No manual change came out of the results so far.")}
+    </div>
+  );
+}

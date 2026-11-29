@@ -212,7 +212,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
         </Fold>
         <Fold title="How these numbers are counted" figure={`ChatGPT searched the web in ${s.searched.x} of ${s.searched.n} runs`}>
           <p className="text-foreground">Counted by the app from the stored answers, with today&apos;s tracked list, so every Run is scored the same way and old Runs stay comparable when the list changes.</p>
-          <p className="text-foreground">± is the margin at this number of runs, shown as the lighter band on each bar. A later change counts as a real move only if it is larger than the margin.</p>
+          <p className="text-foreground">± is the margin at this number of runs, shown as the lighter band on each bar. A later change counts as a real move when it is at least the number of points set in the admin (15 by default) and larger than the noise of the two Runs.</p>
           <p className="text-foreground">Mentioned: the brand is named in the answer. First named: it is named before every other brand, tracked or not. Recommended: the answer explicitly favours it.</p>
         </Fold>
       </div>

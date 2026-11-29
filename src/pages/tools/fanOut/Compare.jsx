@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { compareRuns } from "../../../../lib/fan-out/compare.js";
 import { SummaryCard, runName } from "./Score";
+import { VERDICTS } from "../../../../lib/fan-out/results.js";
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
@@ -11,10 +12,10 @@ function Verdict({ real, good }) {
 }
 
 /**
- * Baseline versus the latest Run, in three parts: did the score move, did what we wrote work,
- * and what changed around us. Shown once a Scenario has a Baseline and a later Run.
+ * Baseline versus the latest Run, in three parts: did the score move, did each prompt move (with what was
+ * done in between), and what changed around us. Shown once a Scenario has a Baseline and a later Run.
  */
-export default function CompareBlock({ data, baselineId, cards }) {
+export default function CompareBlock({ data, baselineId, actions = [] }) {
   const [against, setAgainst] = useState("baseline");
   const runs = (data?.runs || []).filter((r) => !r.legacy && r.status !== "running" && r.score.runs > 0).map((r) => ({ ...r, baseline: r.id === baselineId }));
   const now = runs[runs.length - 1];
@@ -22,7 +23,7 @@ export default function CompareBlock({ data, baselineId, cards }) {
   const previous = runs[runs.length - 2];
   if (!now || !baseline || baseline.id === now.id) return null;
   const before = against === "previous" && previous ? previous : baseline;
-  const c = compareRuns(before, now, { cards, cutoff: data.cutoff });
+  const c = compareRuns(before, now, { actions, points: data.realMove });
   const head = c.scores.slice(0, 3);
   return (
     <SummaryCard title="Did it move?">
@@ -65,35 +66,42 @@ export default function CompareBlock({ data, baselineId, cards }) {
           </tbody>
         </table>
       </div>
-      {c.rank && <p className="text-xs text-foreground">Rank among tracked brands: {c.rank.before ? `number ${c.rank.before}` : "not named"} then, {c.rank.now ? `number ${c.rank.now}` : "not named"} now, of {c.rank.of}. <span className="text-muted-foreground">A change is a real move only if it is larger than the margin; scores by prompt type have a wide margin and are directional only.</span></p>}
+      {c.rank && <p className="text-xs text-foreground">Rank among tracked brands: {c.rank.before ? `number ${c.rank.before}` : "not named"} then, {c.rank.now ? `number ${c.rank.now}` : "not named"} now, of {c.rank.of}. <span className="text-muted-foreground">A change is a real move when it is at least {c.points} points and larger than the noise of the two Runs. Scores by prompt type come from fewer answers, so they need a bigger change.</span></p>}
 
       <div className="text-xs">
-        <p className="font-medium text-foreground">2. Did what we wrote work?</p>
-        {c.acted.length === 0 ? (
-          <p className="text-muted-foreground">Nothing was acted on before this Run. An Opportunity counts once its article is live in AEO Generation, or once a to-do is marked Done.</p>
+        <p className="font-medium text-foreground">2. Did each prompt move?</p>
+        {c.prompts.length === 0 ? (
+          <p className="text-muted-foreground">The two Runs asked different prompts, so there is nothing to compare prompt by prompt.</p>
         ) : (
           <ul className="mt-1 space-y-1">
-            {c.acted.map((a) => (
-              <li key={a.cardId} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5">
-                <span className={`rounded border px-1.5 py-0.5 text-[11px] ${a.moved ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-border bg-muted text-muted-foreground"}`}>{a.moved ? "Moved" : "Not moved"}</span>
-                <span className="min-w-0 flex-1 basis-60 text-foreground">{a.label}</span>
-                <span className="tabular-nums text-muted-foreground">
-                  named in {a.before.named} of {a.before.of} then, {a.searched ? `${a.now.named} of ${a.now.of} now` : "not searched in this Run"} · {a.url ? (a.cited ? "your page is now cited" : "your page is not cited") : "no page address on file"} · acted on {day(a.actedAt)}
-                </span>
+            {c.prompts.map((p) => (
+              <li key={p.promptId} className="rounded-md border border-border px-3 py-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-foreground">{p.label}</span>
+                  <span className="min-w-0 flex-1 basis-60 truncate text-muted-foreground">{p.text}</span>
+                  <span className="tabular-nums text-foreground">named in {p.before.named.x} of {p.before.named.n} then, {p.now.named.x} of {p.now.named.n} now</span>
+                  <Verdict real={p.real} good={p.change > 0} />
+                </div>
+                {(p.before.verdict !== p.now.verdict || p.done.length > 0) && (
+                  <p className="mt-0.5 text-muted-foreground">
+                    {p.before.verdict !== p.now.verdict && <>{VERDICTS[p.before.verdict]} then, {VERDICTS[p.now.verdict].toLowerCase()} now{p.now.leader ? ` (${p.now.leader})` : ""}. </>}
+                    {p.done.length > 0 && <>Done in between: {p.done.map((d) => `${d.title} (${day(d.done_at)})`).join(" · ")}.</>}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
         )}
-        {c.acted.length > 0 && <p className="mt-1 text-muted-foreground">Moved means you went from being named in fewer than half of the runs for that search to half or more. The Insight behind each one is marked Confirmed or Not confirmed in the bank.</p>}
+        <p className="mt-1 text-muted-foreground">One prompt is a small sample, so only a large change counts as a real move. “Done in between” lists the manual changes marked done between the two Runs that came from that prompt: a link between the two, not a proven cause.</p>
       </div>
 
       <div className="text-xs">
         <p className="font-medium text-foreground">3. What changed around us?</p>
         <ul className="mt-1 space-y-0.5 text-foreground">
-          <li>New searches: {c.around.newGroups.length ? c.around.newGroups.map((g) => `${g.label} (${g.verdict.toLowerCase()})`).join(" · ") : <span className="text-muted-foreground">none</span>}</li>
-          <li>Wins where you slipped: {c.around.slipped.length ? c.around.slipped.map((g) => `${g.label} (${g.before.named} of ${g.before.of} then, ${g.now.named} of ${g.now.of} now; an Opportunity again)`).join(" · ") : <span className="text-muted-foreground">none</span>}</li>
-          <li>Competitors that rose: {c.around.rose.length ? c.around.rose.map((x) => `${x.name} ${signed(x.change)} to ${x.now}%`).join(" · ") : <span className="text-muted-foreground">none beyond the margin</span>}</li>
-          <li>Competitors that fell: {c.around.fell.length ? c.around.fell.map((x) => `${x.name} ${signed(x.change)} to ${x.now}%`).join(" · ") : <span className="text-muted-foreground">none beyond the margin</span>}</li>
+          <li>Prompts where you are now named most: {c.around.won.length ? c.around.won.map((x) => x.label).join(" · ") : <span className="text-muted-foreground">none new</span>}</li>
+          <li>Prompts where you no longer are: {c.around.lost.length ? c.around.lost.map((x) => `${x.label}${x.leader ? ` (now ${x.leader})` : ""}`).join(" · ") : <span className="text-muted-foreground">none</span>}</li>
+          <li>Competitors that rose: {c.around.rose.length ? c.around.rose.map((x) => `${x.name} ${signed(x.change)} to ${x.now}%`).join(" · ") : <span className="text-muted-foreground">none by a real move</span>}</li>
+          <li>Competitors that fell: {c.around.fell.length ? c.around.fell.map((x) => `${x.name} ${signed(x.change)} to ${x.now}%`).join(" · ") : <span className="text-muted-foreground">none by a real move</span>}</li>
         </ul>
       </div>
     </SummaryCard>
