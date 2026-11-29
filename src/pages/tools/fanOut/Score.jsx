@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ChevronDown, ChevronRight, ExternalLink, EyeOff, Loader2, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DIRECTIONS, FORM_LABELS, TYPE_ORDER } from "../../../../lib/fan-out/core.js";
+import { FORM_LABELS, TYPE_ORDER } from "../../../../lib/fan-out/core.js";
 import { MENTION_LABELS, brandKey } from "../../../../lib/fan-out/score.js";
 
 const inputClass = "h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
@@ -106,7 +106,11 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
   const run = runs.find((r) => r.id === pick) || runs[runs.length - 1];
   const s = run.score;
   const own = s.own;
-  const dir = DIRECTIONS[data.direction] || DIRECTIONS.recommend;
+  // A split by prompt type says something only when the answers are of more than one type. Prompts written from
+  // personas are all of one type, so their Scenarios show no split.
+  const ownTypes = own ? TYPE_ORDER.filter((f) => own.byType[f]) : [];
+  const allTypes = TYPE_ORDER.filter((t) => s.brands.some((x) => x.byType[t]));
+  const types = allTypes.length > 1 ? allTypes : [];
   const named = s.brands.filter((b) => b.own || b.mentioned.x > 0);
   const silent = s.brands.length - named.length;
   const isLatest = run.id === runs[runs.length - 1].id;
@@ -157,11 +161,11 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
       <div className="space-y-1.5">
         {run.legacy && <Fold title="Not a Baseline" figure="these runs were made before Baselines existed"><p className="text-foreground">They are scored here for reference, but they are not a Baseline: the next Run is.</p></Fold>}
         {run.status === "running" && <Fold title="This Run is not finished" figure={`the numbers cover the ${s.runs} runs that have returned`} tone="border-sky-300"><p className="text-foreground">Continue or end the Run in step 4. The summary is complete once it is closed.</p></Fold>}
-        {data.direction !== "recommend" && <Fold title={`Direction is ${dir.label}`} figure="a low Mentioned score is expected here"><p className="text-foreground">ChatGPT names companies almost only when asked who or what to use. On {dir.label} Scenarios the Mentioned score will be low for every brand, and that is expected.</p></Fold>}
-        {own && (
-          <Fold title="By prompt type" figure={TYPE_ORDER.filter((f) => own.byType[f]).map((f) => `${FORM_LABELS[f]} ${own.byType[f].pct}%`).join(" · ")}>
+        {data.intent === "discovery" && <Fold title="Intent is Discovery" figure="answers often name no companies"><p className="text-foreground">These prompts ask what the options are and how people solve this. ChatGPT often answers that without naming companies, and that shows as &quot;no companies recommended&quot;. A low Mentioned score for every brand is expected here.</p></Fold>}
+        {own && ownTypes.length > 1 && (
+          <Fold title="By prompt type" figure={ownTypes.map((f) => `${FORM_LABELS[f]} ${own.byType[f].pct}%`).join(" · ")}>
             <ul className="space-y-1.5">
-              {TYPE_ORDER.filter((f) => own.byType[f]).map((f) => (
+              {ownTypes.map((f) => (
                 <li key={f} className="grid grid-cols-[5rem_1fr_auto] items-center gap-3">
                   <span className="text-foreground">{FORM_LABELS[f]}</span>
                   <Meter value={own.byType[f]} strong />
@@ -182,7 +186,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
             ) : <p className="text-muted-foreground">No quoted phrases yet.</p>}
           </Fold>
         )}
-        <Fold title="All tracked brands" figure={`${s.brands.length} brands · Mentioned, First named, Recommended, by prompt type`}>
+        <Fold title="All tracked brands" figure={`${s.brands.length} brands · Mentioned, First named, Recommended${types.length ? ", by prompt type" : ""}`}>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] text-left">
               <thead className="text-muted-foreground">
@@ -192,7 +196,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
                   <th className="py-1.5 pr-2 font-normal">Mentioned</th>
                   <th className="py-1.5 pr-2 font-normal">First named</th>
                   <th className="py-1.5 pr-2 font-normal">Recommended</th>
-                  {TYPE_ORDER.filter((t) => s.brands.some((x) => x.byType[t])).map((f) => <th key={f} className="py-1.5 pr-2 font-normal">{FORM_LABELS[f]}</th>)}
+                  {types.map((f) => <th key={f} className="py-1.5 pr-2 font-normal">{FORM_LABELS[f]}</th>)}
                 </tr>
               </thead>
               <tbody className="tabular-nums">
@@ -203,7 +207,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
                     <td className="py-1.5 pr-2">{b.mentioned.pct}% <span className="font-normal text-muted-foreground">±{b.mentioned.margin} · {b.mentioned.x} of {b.mentioned.n}</span></td>
                     <td className="py-1.5 pr-2">{b.first.pct}%</td>
                     <td className="py-1.5 pr-2">{b.recommended.pct}%</td>
-                    {TYPE_ORDER.filter((t) => s.brands.some((x) => x.byType[t])).map((f) => <td key={f} className="py-1.5 pr-2">{pct(b.byType[f])}</td>)}
+                    {types.map((f) => <td key={f} className="py-1.5 pr-2">{pct(b.byType[f])}</td>)}
                   </tr>
                 ))}
               </tbody>

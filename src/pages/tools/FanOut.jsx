@@ -1,40 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, Loader2, Lock, Play, Plus, RefreshCw, Sparkles, Square, Trash2, Unlock } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  DIRECTIONS,
-  FORM_LABELS,
-  KNOWLEDGE_LEVELS,
-  NEW_FORMS,
+  INTENTS,
+  PERSONAS,
+  PERSONA_BY_KEY,
+  PERSONA_SETS,
   PROMPT_MAX,
   REVIEW_ISSUES,
-  STAGES,
   STEPS,
   STEP_LABELS,
-  TYPE_ORDER,
-  anglesOf,
-  cleanProfile,
-  hasProfile,
-  isPersona,
-  missingFields,
+  STYLE_BY_KEY,
+  THIN_WARNING,
+  isNewFormat,
+  personasComplete,
+  personasOf,
   planRuns,
   promptIssues,
   promptLabel,
   renameForFields,
   scenarioName,
+  situationInputs,
   staleAfter,
-  thinFields,
+  thinSituation,
 } from "../../../lib/fan-out/core.js";
 import {
   addPrompt,
   aliasOwnBrand,
-  buildPersona,
   checkSituation,
   createSituation,
   deleteSituation,
-  extractProfile,
   finishRun,
   ignoreBrand,
   labelRun,
@@ -44,7 +41,6 @@ import {
   listSituations,
   loadContentMap,
   loadActions,
-  loadProfile,
   loadRunDetail,
   loadSituation,
   nextScenarioNumber,
@@ -52,21 +48,20 @@ import {
   restoreBrand,
   reviewPrompts,
   runStep,
-  saveProfile,
   savePromptText,
   situationRow,
   startRun,
   trackBrand,
   updateAction,
-  structureText,
   updateSituation,
   analyzePrompt,
+  writePersonas,
   writePrompts,
   writeTakeaway,
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
-import { kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
+import { byPersona, kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
 
 /** The kinds of result whose pages are read: where the company is named most, and where others are clearly named more. */
 const READ = new Set(["first", "gap"]);
@@ -75,12 +70,6 @@ import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
 
 const inputClass = "h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
-const PERSONA_FIELDS = [
-  ["who", "Who they are"],
-  ["where_they_stand", "Where they stand"],
-  ["inside", "What is going on inside"],
-  ["location", "Where they are"],
-];
 const domainOf = (c) => c?.domain || "";
 
 function Chip({ children, tone = "border-border bg-muted text-muted-foreground" }) {
@@ -193,114 +182,75 @@ function RunRow({ run, brands }) {
 const scenarioRunsOpen = (data) => (data?.scenarioRuns || []).some((r) => r.status === "running");
 const OPEN_RUN = "A Run of this Scenario is open. Continue it or end it in step 4 first.";
 
-const EMPTY_FIELDS = { who: "", trigger_event: "", goal: "", stage: "", direction: "recommend", comments: "" };
-const fieldsOf = (s) => ({ who: s?.who || "", trigger_event: s?.trigger_event || "", goal: s?.goal || "", stage: s?.stage || "", direction: s?.direction || "recommend", comments: s?.comments || "" });
-const sameFields = (a, b) => Object.keys(EMPTY_FIELDS).every((k) => String(a[k] || "").trim() === String(b[k] || "").trim());
-const lines = (text, max) => [...new Set(String(text || "").split(/\n|;/).map((l) => l.replace(/^[-*]\s*/, "").trim()).filter(Boolean))].slice(0, max);
+const EMPTY_INPUTS = { description: "", intent: "", comments: "" };
+const sameInputs = (a, b) => Object.keys(EMPTY_INPUTS).every((k) => String(a[k] || "").trim() === String(b[k] || "").trim());
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+const EARLIER_FORMAT = "This Scenario was written in an earlier format. Its Runs and results are kept. To use it in the new flow, confirm the Situation below: personas and prompts are then written new, and the next Run is a new Baseline.";
 
-/** The Situation fields of step 1: Who, Trigger, Goal, Stage, Direction, Additional comments. */
-function SituationFields({ value, onChange, disabled, idPrefix }) {
-  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
-  const text = [
-    ["who", "Who", "Role and context. For example: founder and CEO of a three-person B2B SaaS, two years in."],
-    ["trigger_event", "Trigger", "What just happened, or what is forcing action now."],
-    ["goal", "Goal", "What they are trying to get done."],
-  ];
-  const dir = DIRECTIONS[value.direction] || DIRECTIONS.recommend;
+/** The three inputs of step 1: the Situation in the user's own words, the Intent, and optional comments. */
+function SituationInputs({ value, onChange, disabled, idPrefix }) {
+  const set = (k, v) => onChange({ ...value, [k]: v });
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-3">
-        {text.map(([key, label, hint]) => (
-          <div key={key}>
-            <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-${key}`}>{label}</label>
-            <Textarea id={`${idPrefix}-${key}`} className="mt-1 min-h-[84px]" value={value[key]} disabled={disabled} placeholder={hint} onChange={set(key)} />
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-        <label className="font-medium text-foreground" htmlFor={`${idPrefix}-stage`}>Stage</label>
-        <select id={`${idPrefix}-stage`} className={inputClass} value={value.stage} disabled={disabled} onChange={set("stage")}>
-          <option value="">Choose…</option>
-          {Object.entries(STAGES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
-        <label className="font-medium text-foreground" htmlFor={`${idPrefix}-direction`}>Direction</label>
-        <select id={`${idPrefix}-direction`} className={inputClass} value={value.direction} disabled={disabled} onChange={set("direction")}>
-          {Object.entries(DIRECTIONS).map(([k, d]) => <option key={k} value={k}>{d.label}</option>)}
-        </select>
-        <span className="min-w-0 basis-full text-muted-foreground lg:flex-1 lg:basis-0">{dir.hint}</span>
-      </div>
-      {thinFields(value).length > 0 && (
-        <p className="text-xs text-amber-800">{thinFields(value).join(" and ")} {thinFields(value).length === 1 ? "is" : "are"} very short. The prompts with context say who this person is and what just happened, in their words: with this little, they will have nothing specific to say. Add a detail or two, or go on as it is.</p>
-      )}
       <div>
-        <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-comments`}>Additional comments <span className="font-normal text-muted-foreground">· optional; passed as extra context to the persona and the prompts</span></label>
-        <Textarea id={`${idPrefix}-comments`} className="mt-1 min-h-[56px]" value={value.comments} disabled={disabled} onChange={set("comments")} />
+        <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-situation`}>Situation <span className="font-normal text-muted-foreground">· the person and the moment, in your own words</span></label>
+        <Textarea id={`${idPrefix}-situation`} className="mt-1 min-h-[110px]" value={value.description} disabled={disabled} onChange={(e) => set("description", e.target.value)} placeholder="For example: the founder and CEO of a three-person B2B software company has spent three weeks emailing investors and got no replies. She wants to raise a seed round in the next three months." />
+        {thinSituation(value.description) && <p className="mt-1 text-xs text-amber-800">{THIN_WARNING}</p>}
+      </div>
+      <fieldset>
+        <legend className="text-xs font-medium text-foreground">Intent <span className="font-normal text-muted-foreground">· what they want from ChatGPT right now. It decides what every prompt asks for.</span></legend>
+        <div className="mt-1 grid gap-2 md:grid-cols-3">
+          {Object.entries(INTENTS).map(([k, it]) => (
+            <label key={k} className={`flex cursor-pointer gap-2 rounded-md border px-3 py-2 text-xs ${value.intent === k ? "border-foreground" : "border-border"}`}>
+              <input type="radio" className="mt-0.5" name={`${idPrefix}-intent`} checked={value.intent === k} disabled={disabled} onChange={() => set("intent", k)} />
+              <span><span className="font-medium text-foreground">{it.label}</span><span className="block text-muted-foreground">“{it.ask}”</span></span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div>
+        <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-comments`}>Additional comments <span className="font-normal text-muted-foreground">· optional; passed as extra context to the personas and the prompts</span></label>
+        <Textarea id={`${idPrefix}-comments`} className="mt-1 min-h-[56px]" value={value.comments} disabled={disabled} onChange={(e) => set("comments", e.target.value)} />
       </div>
     </div>
   );
 }
 
 /**
- * Step 1 for a new Scenario: fill the fields (or paste free text and let the AI sort it), get a name
- * and the overlap check against the bank, then choose: open the existing one, save as a variant, or create new.
+ * Step 1 for a new Scenario: write the Situation and choose the Intent, get a suggested name and the Situations of
+ * this company that are close to it, then choose: open a close one, or create this one anyway.
  */
-function NewSituation({ companyId, situations, working, guard, busy, onCreated, onOpen }) {
-  const [text, setText] = useState("");
-  const [fields, setFields] = useState(EMPTY_FIELDS);
-  const [missing, setMissing] = useState(null);
-  const [checked, setChecked] = useState(null); // { name, matches, fields }: the check, and the fields it was made for
+function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
+  const [input, setInput] = useState(EMPTY_INPUTS);
+  const [checked, setChecked] = useState(null); // { name, matches, input }: the check, and the inputs it was made for
   const [name, setName] = useState("");
-  const [choice, setChoice] = useState("new"); // "new", or the id of the Situation this one is a variant of
-  const current = checked && sameFields(checked.fields, fields) ? checked : null;
-  const gaps = missingFields(fields);
-
-  const structure = () => guard("structure", async () => {
-    const out = await structureText(companyId, text);
-    setFields({ ...EMPTY_FIELDS, ...out.fields });
-    setMissing(out.missing);
-    setChecked(null);
-  });
+  const current = checked && sameInputs(checked.input, input) ? checked : null;
+  const ready = Boolean(input.description.trim()) && Boolean(INTENTS[input.intent]);
 
   const check = () => guard("check", async () => {
-    const out = await checkSituation(companyId, fields);
-    setChecked({ ...out, fields });
-    // Always written the same way: number | Name in Title Case | Stage | Direction.
+    const out = await checkSituation(companyId, input);
+    setChecked({ ...out, input });
+    // Always written the same way: number | Name in Title Case | Intent.
     // The serial number comes from the database now, not from the list on the page.
     const number = await nextScenarioNumber(companyId);
-    setName(scenarioName({ number, name: out.name, stage: fields.stage, direction: fields.direction }));
-    setChoice("new");
+    setName(scenarioName({ number, name: out.name, intent: input.intent }));
   });
 
   const save = () => guard("create", async () => {
     if (!name.trim()) throw new Error("Give the Situation a name first.");
-    const row = await createSituation(companyId, { fields, title: name, variantOf: choice === "new" ? "" : choice });
-    onCreated(row);
+    onCreated(await createSituation(companyId, { situation: input, title: name }));
   });
 
-  const same = current?.matches.find((m) => m.match === "same");
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-dashed border-border p-3">
-        <label className="text-xs font-medium text-foreground" htmlFor="fo-free">Describe it in your own words <span className="font-normal text-muted-foreground">· optional; the AI sorts it into the fields below and flags what is missing</span></label>
-        <Textarea id="fo-free" className="mt-1 min-h-[72px]" value={text} disabled={working} onChange={(e) => setText(e.target.value)} placeholder="For example: a founder and CEO of a three-person B2B SaaS has spent three weeks on cold outreach to investors with no replies, and wants to raise a seed round. She is comparing ways to get in front of investors." />
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" disabled={working || text.trim().length < 20} onClick={structure}>
-            {busy === "structure" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}Fill the fields from this
-          </Button>
-          {missing && missing.length > 0 && <span className="text-xs text-amber-800">Your text does not say: {missing.join(", ")}. Fill {missing.length === 1 ? "it" : "them"} in below.</span>}
-          {missing && missing.length === 0 && <span className="text-xs text-emerald-800">All fields filled. Review them below.</span>}
-        </div>
-      </div>
-
-      <SituationFields idPrefix="fo-new" value={fields} onChange={setFields} disabled={working} />
+      <SituationInputs idPrefix="fo-new" value={input} onChange={setInput} disabled={working} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant={current ? "outline" : "default"} disabled={working || gaps.length > 0} onClick={check}>
-          {busy === "check" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}{current ? "Check again" : "Name it and check for overlap"}
+        <Button type="button" size="sm" variant={current ? "outline" : "default"} disabled={working || !ready} onClick={check}>
+          {busy === "check" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}{current ? "Check again" : "Name it and look for close ones"}
         </Button>
-        {gaps.length > 0 && <span className="text-xs text-muted-foreground">Still to fill: {gaps.join(", ")}.</span>}
-        {checked && !current && <span className="text-xs text-amber-800">The fields changed since the check. Check again.</span>}
+        {!ready && <span className="text-xs text-muted-foreground">Write the Situation and choose the Intent first.</span>}
+        {checked && !current && <span className="text-xs text-amber-800">The Situation changed since the check. Check again.</span>}
       </div>
 
       {current && (
@@ -310,34 +260,21 @@ function NewSituation({ companyId, situations, working, guard, busy, onCreated, 
             <input id="fo-name" className={`${inputClass} mt-1 h-9 w-full text-sm`} value={name} disabled={working} onChange={(e) => setName(e.target.value)} />
           </div>
           {current.matches.length === 0 ? (
-            <p className="text-xs text-emerald-800">Distinct: nothing in this company&apos;s Situation bank has the same goal.</p>
+            <p className="text-xs text-emerald-800">Nothing in this company&apos;s Situations is close to this one.</p>
           ) : (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-foreground">Similar Situations in the bank</p>
+            <div className="space-y-2 rounded-md bg-amber-50 p-3 text-xs">
+              <p className="text-amber-900">{current.matches.length === 1 ? "One Situation of this company is" : `${current.matches.length} Situations of this company are`} close to this one. Running an existing Scenario again is how you check it over time: open it, or create this one anyway.</p>
               {current.matches.map((m) => (
-                <div key={m.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2 text-xs">
-                  <Chip tone={m.match === "same" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-sky-300 bg-sky-50 text-sky-800"}>{m.match === "same" ? "Same" : "Variant"}</Chip>
+                <div key={m.id} className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-background px-3 py-2">
                   <span className="font-medium text-foreground">{m.code} · {m.title || "(no name)"}</span>
                   <span className="min-w-0 basis-full text-muted-foreground md:flex-1 md:basis-0">{m.why}</span>
-                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onOpen(m.id)}>Use this one</Button>
+                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onOpen(m.id)}>Open this one</Button>
                 </div>
               ))}
-              {same && <p className="text-xs text-amber-800">{same.code} has the same trigger, goal and stage. Use it instead of creating a second one: running it again is how you check an existing Scenario.</p>}
-              <fieldset className="space-y-1 text-xs">
-                <legend className="font-medium text-foreground">Or save this one</legend>
-                {current.matches.map((m) => (
-                  <label key={m.id} className="flex items-center gap-2">
-                    <input type="radio" name="fo-choice" checked={choice === m.id} disabled={working} onChange={() => setChoice(m.id)} /> As a variant of {m.code}, linked to it
-                  </label>
-                ))}
-                <label className="flex items-center gap-2">
-                  <input type="radio" name="fo-choice" checked={choice === "new"} disabled={working} onChange={() => setChoice("new")} /> As a new Situation
-                </label>
-              </fieldset>
             </div>
           )}
           <Button type="button" size="sm" disabled={working || !name.trim()} onClick={save}>
-            {busy === "create" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}{choice === "new" ? "Save to the bank" : "Save as a variant"}
+            {busy === "create" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}{current.matches.length ? "Create this one anyway" : "Save to the bank"}
           </Button>
         </div>
       )}
@@ -356,13 +293,11 @@ export default function FanOut() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [fields, setFields] = useState(EMPTY_FIELDS);
+  const [input, setInput] = useState(EMPTY_INPUTS);
   const [title, setTitle] = useState("");
-  const [personaEdit, setPersonaEdit] = useState({ knowledge_level: "informed", what_matters: "", vocabulary: "" });
-  const [buyer, setBuyer] = useState(null); // the company's buyer profile row, or null
-  const [buyerEdit, setBuyerEdit] = useState({ role: "", context: "", knows: "", vocabulary: "" });
+  const [personaEdit, setPersonaEdit] = useState({}); // persona key -> its text as edited
   const [promptEdit, setPromptEdit] = useState({});
-  const [adding, setAdding] = useState(null); // { form, text }: the user's own prompt being written
+  const [adding, setAdding] = useState(null); // { persona, text }: the user's own prompt being written
   const [progress, setProgress] = useState("");
   const [score, setScore] = useState(null);
   const [actions, setActions] = useState([]); // the company's list of actions, from every Scenario
@@ -387,12 +322,6 @@ export default function FanOut() {
     }
   }, []);
 
-  const showBuyer = useCallback((row) => {
-    setBuyer(row || null);
-    const p = row?.profile || {};
-    setBuyerEdit({ role: p.role || "", context: p.context || "", knows: p.knows || "", vocabulary: (p.vocabulary || []).join("\n") });
-  }, []);
-
   const reloadList = useCallback(async () => setSituations(await listSituations(companyId)), [companyId]);
 
   useEffect(() => {
@@ -400,22 +329,21 @@ export default function FanOut() {
     setLoading(true);
     Promise.all([listSituations(companyId), loadContentMap(companyId)])
       .then(([list, m]) => { if (live) { setSituations(list); setMap(m); } })
-      .then(() => loadProfile(companyId).then((row) => live && showBuyer(row)).catch(() => null))
       .then(() => loadActions(companyId).then((rows) => live && setActions(rows)).catch(() => null))
       .then(() => Promise.all([lastRuns(companyId), loadEngineSettings()]).then(([last, st]) => { if (live) { setLastRun(last); setReminderDays(st.reminder_days); } }).catch(() => null))
       .catch((err) => live && setError(err?.message || "Could not load"))
       .finally(() => live && setLoading(false));
     return () => { live = false; };
-  }, [companyId, showBuyer]);
+  }, [companyId]);
 
   const show = useCallback((loaded) => {
     setData(loaded);
-    setFields(fieldsOf(loaded.situation));
+    setInput(situationInputs(loaded.situation));
     setTitle(loaded.situation.title || "");
-    const p = loaded.situation.persona || {};
-    setPersonaEdit({ knowledge_level: p.knowledge_level || "informed", what_matters: (p.what_matters || []).join("\n"), vocabulary: (p.vocabulary || []).join("\n") });
+    setPersonaEdit(Object.fromEntries(personasOf(loaded.situation).map((p) => [p.key, p.text])));
     setPromptEdit({});
     setAdding(null);
+    setCheckFailed(false);
   }, []);
 
   const open = useCallback(async (id) => {
@@ -459,13 +387,14 @@ export default function FanOut() {
   const read = Boolean(scoredRun) && scoredRun.prompts.some((p) => results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId && readingCurrent(r, p)));
   const myActions = useMemo(() => actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === situation?.id)), [actions, situation?.id]);
   const okRuns = runs.filter((r) => r.status === "ok").length;
-  const persona = situation?.persona || {};
-  const newPersona = isPersona(persona);
-  const oldPersona = !newPersona && Boolean(persona.who);
-  const gaps = situation ? missingFields(situation) : [];
+  // A Scenario is in the new format once its Situation has an Intent; an older one keeps its Runs and results.
+  const newFormat = isNewFormat(situation);
+  const personas = useMemo(() => personasOf(situation), [situation]);
+  const personasDone = personasComplete(situation);
+  const personasFrozen = Boolean(situation?.persona_confirmed_at);
   const frozen = Boolean(situation?.prompts_confirmed_at);
   const runOpen = scenarioRunsOpen(data);
-  const has = useMemo(() => ({ persona: newPersona || oldPersona, prompts: prompts.length > 0, run: runs.length > 0, topics: results.length > 0, push: results.length > 0 }), [newPersona, oldPersona, prompts, runs, results]);
+  const has = useMemo(() => ({ persona: personas.length > 0, prompts: prompts.length > 0, run: runs.length > 0, topics: results.length > 0, push: results.length > 0 }), [personas, prompts, runs, results]);
 
   const states = useMemo(() => {
     const done = {
@@ -494,14 +423,14 @@ export default function FanOut() {
   const openByDefault = useMemo(() => {
     const firstStale = STEPS.find((s) => states[s] === "stale");
     const todo = new Set();
-    if (gaps.length) todo.add("describe"); // saved before the fields existed: they are the thing to fill
-    if (newPersona && !situation?.persona_confirmed_at) todo.add("persona"); // written, waiting for approval
+    if (situation && !newFormat) todo.add("describe"); // written in an earlier format: confirming the Situation is the thing to do
+    if (personasDone && !situation?.persona_confirmed_at) todo.add("persona"); // written, waiting for confirmation
     if (firstStale) return todo.add(firstStale);
     const out = new Set([...todo, ...STEPS.filter((s) => states[s] === "current")]);
     const done = STEPS.filter((s) => states[s] === "done");
     if (done.length) out.add(done[done.length - 1]);
     return out;
-  }, [states, gaps.length, newPersona, situation?.persona_confirmed_at]);
+  }, [states, situation, newFormat, personasDone]);
   const defaultKey = `${situation?.id || ""}|${[...openByDefault].join(",")}`;
   useEffect(() => setFolds({}), [defaultKey]);
   const isOpen = (step) => folds[step] ?? openByDefault.has(step);
@@ -516,78 +445,69 @@ export default function FanOut() {
   };
 
   /* Step 1: the Situation */
-  const fieldsDirty = Boolean(situation) && (!sameFields(fields, fieldsOf(situation)) || title.trim() !== (situation.title || ""));
-  const fieldGaps = missingFields(fields);
+  const inputsDirty = Boolean(situation) && (!sameInputs(input, situationInputs(situation)) || title.trim() !== (situation.title || ""));
+  const inputsReady = Boolean(input.description.trim()) && Boolean(INTENTS[input.intent]);
 
-  const fillFromDescription = () => guard("structure", async () => {
-    const out = await structureText(companyId, situation.description);
-    setFields({ ...EMPTY_FIELDS, ...out.fields });
-  });
-
-  const saveFields = () => guard("describe", async () => {
+  // Saves the three inputs. For an earlier-format Scenario this is the move to the new flow: personas and prompts
+  // are then written new, and the next Run is a new Baseline. Its Runs and results stay.
+  const saveInputs = () => guard("describe", async () => {
     if (runOpen) throw new Error(OPEN_RUN);
-    if (fieldGaps.length) throw new Error(`Still to fill: ${fieldGaps.join(", ")}.`);
-    const before = fieldsOf(situation);
-    const onlyDirection = sameFields({ ...fields, direction: before.direction }, before);
-    const changed = !sameFields(fields, before);
-    // A changed Situation makes the persona out of date; a changed Direction only the prompts.
-    const stale = !changed ? situation.stale_from : onlyDirection ? (has.prompts ? "prompts" : situation.stale_from) : staleAfter("describe", has);
+    if (!input.description.trim()) throw new Error("Write the Situation first.");
+    if (!INTENTS[input.intent]) throw new Error("Choose the Intent first.");
+    const converting = !newFormat;
+    const changed = converting || !sameInputs(input, situationInputs(situation));
+    if (converting && scenarioRuns.length && !window.confirm("This moves the Scenario to the new flow. Its Runs and results stay stored, but the personas and prompts are written new and the next Run is a new Baseline. Go on?")) return;
     const saved = await patchSituation({
-      ...situationRow(fields),
-      // A name in the standard form follows the Stage and Direction it carries.
-      title: renameForFields(title.trim(), fields.stage, fields.direction).slice(0, 160),
-      version: 2,
-      // The user's own words from before the fields existed are kept.
-      ...(Number(situation.version) < 2 && !situation.details?.original_description ? { details: { ...(situation.details || {}), original_description: situation.description } } : {}),
-      stale_from: stale,
-      ...(changed ? { prompts_confirmed_at: null, baseline_run_id: null } : {}),
-      ...(changed && !onlyDirection ? { persona_confirmed_at: null } : {}),
+      ...situationRow(input),
+      // A name in the standard form follows the Intent it carries.
+      title: renameForFields(title.trim(), input.intent).slice(0, 160),
+      // A changed Situation (or Intent) makes the personas, and everything after them, out of date.
+      stale_from: changed ? staleAfter("describe", has) : situation.stale_from,
+      ...(changed ? { persona_confirmed_at: null, prompts_confirmed_at: null, baseline_run_id: null } : {}),
+      // The new flow asks 18 prompts, so a converted Scenario starts from the new default of runs per prompt.
+      ...(converting ? { runs: 5 } : {}),
     });
     setTitle(saved.title || "");
+    setInput(situationInputs(saved));
     await reloadList();
   });
 
   // Runs stay stored when what produced them changes, but they stop counting: say so before it happens.
   const okToReset = (what) => scenarioRuns.length === 0 || window.confirm(`${what} The runs you already have stay stored, but they no longer count: the next Run is a new Baseline. Go on?`);
 
-  /* Step 2: the Persona */
-  const doPersona = () => guard("persona", async () => {
+  /* Step 2: the six personas */
+  const textOfPersona = (key) => String(personaEdit[key] ?? "").replace(/\s+/g, " ").trim();
+  const personaDirty = newFormat && PERSONAS.some((p) => textOfPersona(p.key) !== (personas.find((x) => x.key === p.key)?.text || ""));
+
+  // All six, or with `only` one of them. Edits to the other personas are kept on the page.
+  const doPersonas = (only = "") => guard(only ? `persona-${only}` : "persona", async () => {
     if (runOpen) throw new Error(OPEN_RUN);
-    if (has.prompts && !okToReset("Writing the persona again makes the prompts out of date.")) return;
-    const out = await buildPersona(companyId, situation.id);
-    if (out.profile) showBuyer(out.profile);
-    show({ ...data, situation: out.situation });
+    if (has.prompts && !okToReset(only ? "Writing a persona again makes the prompts out of date." : "Writing the personas again makes the prompts out of date.")) return;
+    const out = await writePersonas(companyId, situation.id, only);
+    setData((d) => ({ ...d, situation: out.situation }));
+    const fresh = Object.fromEntries(personasOf(out.situation).map((p) => [p.key, p.text]));
+    setPersonaEdit((e) => (only ? { ...e, [only]: fresh[only] } : fresh));
   });
 
-  /* The buyer profile: who the buyer is, taken once from the ICP. One per company; every persona is built from it. */
-  const buyerNext = cleanProfile({ ...buyerEdit, vocabulary: buyerEdit.vocabulary.split("\n") });
-  const buyerDirty = Boolean(buyer) && JSON.stringify(buyerNext) !== JSON.stringify(cleanProfile(buyer.profile));
-  const saveBuyer = () => guard("buyer", async () => {
-    const named = [buyerNext.role, buyerNext.context, buyerNext.knows, ...buyerNext.vocabulary].filter((x) => x && promptIssues(x, map.allNames).block.length);
-    if (named.length) throw new Error(`The buyer profile describes the person, not a company. Remove the company names in: ${named.join(" / ")}.`);
-    if (!hasProfile(buyerNext)) throw new Error("Fill in at least who the buyer is.");
-    showBuyer(await saveProfile(companyId, buyerNext, true));
-  });
-  const redoBuyer = () => guard("buyer", async () => {
-    if (buyer && !window.confirm("This writes the buyer profile again from the ICP and replaces your edits. Personas already written keep theirs. Go on?")) return;
-    showBuyer((await extractProfile(companyId)).profile);
-  });
-
-  const personaDirty = newPersona && (personaEdit.knowledge_level !== persona.knowledge_level || lines(personaEdit.what_matters, 3).join("|") !== (persona.what_matters || []).join("|") || lines(personaEdit.vocabulary, 5).join("|") !== (persona.vocabulary || []).join("|"));
-
-  const savePersona = (approve) => guard("persona-edit", async () => {
+  const confirmPersonas = () => guard("persona-edit", async () => {
     if (runOpen && personaDirty) throw new Error(OPEN_RUN);
-    const next = { ...persona, knowledge_level: personaEdit.knowledge_level, what_matters: lines(personaEdit.what_matters, 3), vocabulary: lines(personaEdit.vocabulary, 5) };
-    if (next.what_matters.length < 3) throw new Error("What matters needs three lines. Each one is the angle of a pair of prompts.");
-    const named = [...next.what_matters, ...next.vocabulary].filter((x) => promptIssues(x, map.allNames).block.length);
-    if (named.length) throw new Error(`The persona is brand-blind: it does not know any company exists. Remove: ${named.join(", ")}.`);
-    if (personaDirty && has.prompts && !okToReset("Changing the persona makes the prompts out of date.")) return;
+    const next = PERSONAS.map((p) => ({ key: p.key, text: textOfPersona(p.key) }));
+    const empty = next.filter((p) => !p.text).map((p) => PERSONA_BY_KEY[p.key].label);
+    if (empty.length) throw new Error(`Each persona needs its definition. Still empty: ${empty.join(", ")}.`);
+    const named = next.filter((p) => promptIssues(p.text, map.allNames).block.length).map((p) => PERSONA_BY_KEY[p.key].label);
+    if (named.length) throw new Error(`The personas are brand-blind: none of them knows any company exists. Remove the company names from: ${named.join(", ")}.`);
+    if (personaDirty && has.prompts && !okToReset("Changing a persona makes the prompts out of date.")) return;
     await patchSituation({
-      persona: next,
-      persona_confirmed_at: approve ? new Date().toISOString() : situation.persona_confirmed_at,
-      // Prompts written from the old persona are out of date.
+      personas: next,
+      persona_confirmed_at: new Date().toISOString(),
+      // Prompts written from the earlier personas are out of date.
       ...(personaDirty ? { stale_from: staleAfter("persona", has) || situation.stale_from, prompts_confirmed_at: null, baseline_run_id: null } : situation.stale_from === "persona" ? { stale_from: staleAfter("persona", has) } : {}),
     });
+  });
+
+  const unlockPersonas = () => guard("persona-edit", async () => {
+    if (runOpen) throw new Error(OPEN_RUN);
+    await patchSituation({ persona_confirmed_at: null });
   });
 
   /* Step 3: the prompts */
@@ -597,6 +517,10 @@ export default function FanOut() {
   const unsaved = prompts.some((p) => textOf(p).trim() !== p.prompt);
   const promptsHaveRuns = scenarioRuns.length > 0;
   const locked = frozen || runOpen; // v1 Scenarios are never frozen, but an open Run locks their prompts too
+  // Prompts written from the personas, and prompts of an earlier format (kept, read-only, until the prompts are written).
+  const personaPrompts = useMemo(() => prompts.filter((p) => PERSONA_BY_KEY[p.persona]), [prompts]);
+  const earlierPrompts = useMemo(() => prompts.filter((p) => !PERSONA_BY_KEY[p.persona]), [prompts]);
+  const canFreeze = personaPrompts.length > 0 && earlierPrompts.length === 0;
 
   const doPrompts = () => guard("prompts", async () => {
     if (!okToReset("Writing the prompts again replaces them.")) return;
@@ -636,8 +560,8 @@ export default function FanOut() {
     const text = String(adding?.text || "").trim();
     const found = promptIssues(text, map.allNames);
     if (found.block.length) throw new Error(found.block[0]);
-    const same = prompts.filter((p) => p.form === adding.form);
-    await addPrompt(situation, adding.form, text, same.reduce((m, p) => Math.max(m, (p.sort || 0) + 1), 0));
+    // Placed after its persona's three; the order on the page comes from the persona, not from this number.
+    await addPrompt(situation, adding.persona, text, PERSONAS.findIndex((p) => p.key === adding.persona) * 3 + 2);
     await updateSituation(situation.id, { stale_from: staleAfter("prompts", has) || situation.stale_from, baseline_run_id: null, details: unchecked() });
     await open(situation.id);
   });
@@ -679,7 +603,7 @@ export default function FanOut() {
   const hasBaseline = Boolean(situation?.baseline_run_id) && scenarioRuns.some((r) => r.id === situation.baseline_run_id);
   // An open Run asks the prompts it was started with.
   const runPrompts = useMemo(() => (openRun ? (openRun.prompt_ids || []).map((id) => ({ id })) : prompts), [openRun, prompts]);
-  const perPrompt = openRun ? openRun.runs_per_prompt : situation?.runs || 10;
+  const perPrompt = openRun ? openRun.runs_per_prompt : situation?.runs || 5;
   const plan = useMemo(() => planRuns(runPrompts, perPrompt, openRun ? runs : []), [runPrompts, perPrompt, openRun, runs]);
   const callsLeft = plan.reduce((a, s) => a + s.length, 0);
 
@@ -814,7 +738,7 @@ export default function FanOut() {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
-  /* Step 5: the results. The app counts, prompt by prompt; the AI reads the cited pages and writes the estimate. */
+  /* Step 5: the results. The app counts, persona by persona; the AI reads the cited pages and writes the estimate. */
   const analyze = async (runId, { again = false } = {}) => {
     try {
       const fresh = await refreshScore(situation.id);
@@ -823,14 +747,14 @@ export default function FanOut() {
         // Already read: a saved reading made for the kind of result the prompt has now.
         const now = Object.fromEntries(run.prompts.map((p) => [p.promptId, p]));
         const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId && readingCurrent(r, now[r.prompt_id])).map((r) => r.prompt_id));
-        // The prompts the company wins are read first: their lessons are offered to the prompts where others are named more.
+        // Where the company wins is read first: its lessons are offered where others are named more.
         const rank = { first: 0, gap: 1, close: 2, none: 3 };
         const todo = [...run.prompts].sort((a, b) => rank[kindOfResult(a)] - rank[kindOfResult(b)]).filter((p) => !have.has(p.promptId));
         let n = 0;
         for (const p of todo) {
           n += 1;
           if (READ.has(kindOfResult(p))) setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
-          // One prompt that fails does not stop the others; it can be read again from its own button.
+          // One that fails does not stop the others; it can be read again from its own button.
           await analyzePrompt(companyId, runId, p.promptId).catch(() => null);
         }
         setAnalysis("Writing the takeaway…");
@@ -854,7 +778,7 @@ export default function FanOut() {
   });
 
   const doRead = (promptId) => guard("analyze", async () => {
-    if (results.some((r) => r.prompt_id === promptId && r.scenario_run_id === scoredRun.id) && !window.confirm("This reads the pages again, as they are now. Open actions that came only from this prompt are replaced; done ones are kept. Go on?")) return;
+    if (results.some((r) => r.prompt_id === promptId && r.scenario_run_id === scoredRun.id) && !window.confirm("This reads the pages again, as they are now. Open actions that came only from this result are replaced; done ones are kept. Go on?")) return;
     try {
       setAnalysis("Reading the pages ChatGPT cited…");
       await analyzePrompt(companyId, scoredRun.id, promptId);
@@ -877,20 +801,12 @@ export default function FanOut() {
     await reloadList();
   });
 
-  // New prompts are shown as three pairs, one per angle; prompts of the earlier format, by type.
-  const earlierFormat = prompts.length > 0 && !prompts.some((p) => NEW_FORMS.includes(p.form));
-  const promptSections = earlierFormat
-    ? TYPE_ORDER.filter((f) => prompts.some((p) => p.form === f)).map((f) => ({ key: f, byAngle: false, title: FORM_LABELS[f], note: "", items: prompts.filter((p) => p.form === f) }))
-    : [
-        ...[1, 2, 3].map((n) => ({ key: `a${n}`, byAngle: true, title: `Angle ${n}`, note: prompts.find((p) => p.angle_no === n)?.angle || anglesOf(persona)[n - 1] || "", items: prompts.filter((p) => p.angle_no === n && p.origin !== "user") })).filter((x) => x.items.length),
-        { key: "own", byAngle: false, title: "Other prompts", note: "", items: prompts.filter((p) => !p.angle_no || p.origin === "user") },
-      ].filter((x) => x.items.length);
   const spent = runs.reduce((a, r) => a + Number(r.cost || 0), 0);
   const working = Boolean(busy);
   const captures = prompts.length * (situation?.runs || 0);
-  // Captures run four at a time, one run number after another: 9 prompts are 3 steps per run number.
+  // Captures run four at a time, one run number after another: 18 prompts are 5 steps per run number.
   const minutes = (seconds) => Math.max(1, Math.round(((situation?.runs || 0) * Math.ceil(prompts.length / 4) * seconds) / 60));
-  const variantOf = situation?.variant_of ? situations.find((s) => s.id === situation.variant_of) : null;
+  const perPersona = byPersona(scoredRun?.prompts);
   const nameOf = (s) => `${s.code} · ${s.title || s.description.slice(0, 70)}`;
   // The monthly reminder, shown in the tool only. Runs are always started by hand.
   const due = situations.filter((s) => dueForRerun(lastRun[s.id], reminderDays));
@@ -937,7 +853,7 @@ export default function FanOut() {
                 <p className="text-xs text-muted-foreground">
                   {situations.length ? "Pick a Scenario above to check it again, or define a new Situation here. One Situation per Scenario: to compare Situations, create another Scenario." : "Define the Situation: the moment that makes this person open ChatGPT."}
                 </p>
-                <NewSituation companyId={companyId} situations={situations} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row) => { await reloadList(); setParams({ s: row.id }); }} />
+                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row) => { await reloadList(); setParams({ s: row.id }); }} />
               </>
             )}
           </section>
@@ -946,182 +862,174 @@ export default function FanOut() {
             <>
               <Tracker states={states} onOpen={openStep} />
 
-              <Panel {...panel("describe")} summary={[situation.title, STAGES[situation.stage], (DIRECTIONS[situation.direction] || DIRECTIONS.recommend).label].filter(Boolean).join(" · ") || situation.description} did={`${situation.code}: the moment that makes this person open ChatGPT. The persona and the prompts are built from it.`}>
+              <Panel {...panel("describe")} summary={[situation.title, INTENTS[situation.intent]?.label].filter(Boolean).join(" · ") || situation.description} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
                 <div>
                   <label className="text-xs font-medium text-foreground" htmlFor="fo-title">Name</label>
                   <input id="fo-title" className={`${inputClass} mt-1 h-9 w-full text-sm`} value={title} disabled={working} onChange={(e) => setTitle(e.target.value)} />
                 </div>
-                {variantOf && <p className="text-xs text-muted-foreground"><Chip tone="border-sky-300 bg-sky-50 text-sky-800">Variant</Chip> of <button type="button" className="underline underline-offset-2" onClick={() => setParams({ s: variantOf.id })}>{nameOf(variantOf)}</button>: the same goal, with a different trigger or stage.</p>}
-                {gaps.length > 0 && (
-                  <div className="space-y-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    <p>This Situation was saved as free text, before the fields below existed. Fill them in to write a persona and prompts for it. Its runs and topics are kept as they are.</p>
-                    <p className="whitespace-pre-wrap text-foreground">{situation.description}</p>
-                    <Button type="button" size="sm" variant="outline" disabled={working} onClick={fillFromDescription}>
-                      {busy === "structure" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}Fill the fields from this text
-                    </Button>
-                  </div>
-                )}
+                {!newFormat && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{EARLIER_FORMAT}</p>}
                 {situation.details?.original_description && (
                   <details className="rounded-md border border-border bg-muted/30 text-xs">
                     <summary className="cursor-pointer px-3 py-1.5 text-muted-foreground">The original description, as first written</summary>
                     <p className="whitespace-pre-wrap border-t border-border p-3 text-foreground">{situation.details.original_description}</p>
                   </details>
                 )}
-                <SituationFields idPrefix="fo-edit" value={fields} onChange={setFields} disabled={working} />
+                <SituationInputs idPrefix="fo-edit" value={input} onChange={setInput} disabled={working} />
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" size="sm" variant={fieldsDirty ? "default" : "outline"} disabled={working || !fieldsDirty || fieldGaps.length > 0} onClick={saveFields}>
-                    {busy === "describe" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}Save the Situation
-                  </Button>
-                  {fieldsDirty && fieldGaps.length > 0 && <span className="text-xs text-muted-foreground">Still to fill: {fieldGaps.join(", ")}.</span>}
-                  {fieldsDirty && fieldGaps.length === 0 && has.persona && <span className="text-xs text-amber-800">Saving a changed Situation marks the persona, and everything after it, out of date.</span>}
+                  {newFormat ? (
+                    <Button type="button" size="sm" variant={inputsDirty ? "default" : "outline"} disabled={working || !inputsDirty || !inputsReady} onClick={saveInputs}>
+                      {busy === "describe" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}Save the Situation
+                    </Button>
+                  ) : (
+                    <Button type="button" size="sm" disabled={working || !inputsReady} onClick={saveInputs}>
+                      {busy === "describe" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}Confirm the Situation
+                    </Button>
+                  )}
+                  {!inputsReady && <span className="text-xs text-muted-foreground">Write the Situation and choose the Intent.</span>}
+                  {newFormat && inputsDirty && inputsReady && has.persona && <span className="text-xs text-amber-800">Saving a changed Situation marks the personas, and everything after them, out of date.</span>}
                 </div>
               </Panel>
 
-              <Panel {...panel("persona")} summary={newPersona ? [`Knowledge: ${persona.knowledge_level}`, (persona.vocabulary || []).slice(0, 3).join(", "), situation.persona_confirmed_at ? "approved" : "not approved yet"].filter(Boolean).join(" · ") : oldPersona ? "Written before the three-field persona" : ""} details={situation.details?.persona} did={newPersona ? "Three fields, inferred from the Situation and the buyer profile. Written once, then reused on every Run." : "The AI will infer three fields from the Situation and the buyer profile: knowledge level, what matters, vocabulary."}>
-                <details className="rounded-md border border-border text-xs" open={Boolean(buyer) && !buyer.confirmed_at}>
-                  <summary className="cursor-pointer px-3 py-1.5 text-foreground">
-                    Buyer profile <span className="text-muted-foreground">· who this company&apos;s buyer is, taken once from the ICP and used for every persona · {buyer ? (buyer.confirmed_at ? `approved ${day(buyer.confirmed_at)}` : "not approved yet") : "not written yet"}</span>
-                  </summary>
-                  <div className="space-y-2 border-t border-border p-3">
-                    <p className="text-muted-foreground">The ICP is written to describe the customers the company wants, partly by what they like about the company. So the persona never reads the ICP itself: it reads this profile, which says who the person is and nothing about the company or its offer. Check that nothing here is a selling point.</p>
-                    {!buyer && <p className="text-foreground">It is written from the ICP the first time you write a persona. You can also write it now.</p>}
-                    {buyer && (
-                      <div className="grid gap-2 md:grid-cols-2">
-                        {[["role", "Who they are"], ["context", "Their organisation"], ["knows", "What they know and do not know"], ["vocabulary", "Words they use · one per line"]].map(([k, label]) => (
-                          <div key={k}>
-                            <label className="font-medium text-foreground" htmlFor={`fo-buyer-${k}`}>{label}</label>
-                            <Textarea id={`fo-buyer-${k}`} className="mt-1 min-h-[56px] text-xs md:text-xs" value={buyerEdit[k]} disabled={working} onChange={(e) => setBuyerEdit((b) => ({ ...b, [k]: e.target.value }))} />
+              <Panel {...panel("persona")} summary={!newFormat ? "Earlier format: no personas" : personas.length ? `${personas.filter((p) => p.text).length} of 6 written · ${personasFrozen ? `confirmed ${day(situation.persona_confirmed_at)}` : "not confirmed yet"}` : ""} details={situation.details?.personas} did="Six kinds of person in this Situation, written from the Situation, the Intent and the comments only. Three differ by experience, three by priority. Confirmed once, then reused on every Run.">
+                {!newFormat ? (
+                  <p className="text-xs text-muted-foreground">Confirm the Situation in step 1 first. The personas are written from it.</p>
+                ) : (
+                  <>
+                    {personasFrozen && (
+                      <p className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
+                        <Lock className="h-3.5 w-3.5" /> Confirmed on {day(situation.persona_confirmed_at)}. The prompts are written from these personas.
+                        <button type="button" className="ml-auto text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={unlockPersonas}><Unlock className="mr-1 inline h-3 w-3" />Unlock to edit</button>
+                      </p>
+                    )}
+                    {Object.entries(PERSONA_SETS).map(([set, about]) => (
+                      <div key={set} className="space-y-2">
+                        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{about.label}<span className="ml-1.5 font-normal normal-case tracking-normal">{about.note}</span></p>
+                        {PERSONAS.filter((p) => p.set === set).map((p) => (
+                          <div key={p.key}>
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <label className="text-xs font-medium text-foreground" htmlFor={`fo-persona-${p.key}`}>{p.label}</label>
+                              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{p.definition}</span>
+                              {!personasFrozen && personas.some((x) => x.key === p.key && x.text) && (
+                                <button type="button" className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => doPersonas(p.key)}>{busy === `persona-${p.key}` ? "Writing…" : "Write again"}</button>
+                              )}
+                            </div>
+                            <Textarea id={`fo-persona-${p.key}`} className="mt-1 min-h-[72px]" value={personaEdit[p.key] ?? ""} disabled={working || personasFrozen} onChange={(e) => setPersonaEdit((x) => ({ ...x, [p.key]: e.target.value }))} />
                           </div>
                         ))}
                       </div>
-                    )}
+                    ))}
+                    <p className="text-xs text-muted-foreground">Brand-blind: no persona knows any company exists. No company or product names here.</p>
                     <div className="flex flex-wrap items-center gap-2">
-                      {buyer && (
-                        <Button type="button" size="sm" variant={buyer.confirmed_at && !buyerDirty ? "outline" : "default"} disabled={working || (Boolean(buyer.confirmed_at) && !buyerDirty)} onClick={saveBuyer}>
-                          <Check className="mr-1.5 h-3.5 w-3.5" />{buyer.confirmed_at && !buyerDirty ? "Approved" : buyerDirty ? "Save and approve" : "Approve"}
+                      {!personasFrozen && (has.persona || personaDirty) && (
+                        <Button type="button" size="sm" disabled={working} onClick={confirmPersonas}>
+                          <Check className="mr-1.5 h-3.5 w-3.5" />{personaDirty ? "Save and confirm the personas" : "Confirm the personas"}
                         </Button>
                       )}
-                      <Button type="button" size="sm" variant="outline" disabled={working} onClick={redoBuyer}>
-                        {busy === "buyer" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{buyer ? "Write it again from the ICP" : "Write it from the ICP"}
-                      </Button>
-                      {buyerDirty && <span className="text-muted-foreground">A change applies to personas written from now on.</span>}
+                      {!personasFrozen && (
+                        <Button type="button" size="sm" variant={has.persona ? "outline" : "default"} disabled={working || !String(situation.description || "").trim()} onClick={() => doPersonas()}>
+                          {busy === "persona" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{has.persona ? "Write all again" : "Write the personas"}
+                        </Button>
+                      )}
                     </div>
-                  </div>
-                </details>
-                {oldPersona && (
-                  <div className="space-y-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    <p>This persona was written in the earlier format. Write it again to get the three fields the prompts are built from.</p>
-                    {PERSONA_FIELDS.map(([key, label]) => persona[key] && <p key={key} className="text-foreground"><span className="font-medium">{label}:</span> {persona[key]}</p>)}
-                  </div>
-                )}
-                {newPersona && (
-                  <>
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <div>
-                        <label className="text-xs font-medium text-foreground" htmlFor="fo-level">Knowledge level</label>
-                        <select id="fo-level" className={`${inputClass} mt-1 w-full`} value={personaEdit.knowledge_level} disabled={working} onChange={(e) => setPersonaEdit((p) => ({ ...p, knowledge_level: e.target.value }))}>
-                          {KNOWLEDGE_LEVELS.map((k) => <option key={k} value={k}>{k.slice(0, 1).toUpperCase() + k.slice(1)}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium text-foreground" htmlFor="fo-matters">What matters <span className="font-normal text-muted-foreground">· exactly 3, one per line; each is the angle of a pair of prompts</span></label>
-                        <Textarea id="fo-matters" className="mt-1 min-h-[84px]" value={personaEdit.what_matters} disabled={working} onChange={(e) => setPersonaEdit((p) => ({ ...p, what_matters: e.target.value }))} />
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium text-foreground" htmlFor="fo-vocab">Vocabulary <span className="font-normal text-muted-foreground">· 5 terms at most, one per line</span></label>
-                        <Textarea id="fo-vocab" className="mt-1 min-h-[84px]" value={personaEdit.vocabulary} disabled={working} onChange={(e) => setPersonaEdit((p) => ({ ...p, vocabulary: e.target.value }))} />
-                      </div>
-                    </div>
-                    <p className="text-xs text-muted-foreground">Brand-blind: this person does not know the company exists. No company or product names here.</p>
-                    {persona.has_icp === false && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This company has no ICP on file, so there is no buyer profile: the persona was inferred from the Situation alone.</p>}
                   </>
                 )}
-                <div className="flex flex-wrap items-center gap-2">
-                  {newPersona && (
-                    <Button type="button" size="sm" variant={situation.persona_confirmed_at && !personaDirty ? "outline" : "default"} disabled={working || (Boolean(situation.persona_confirmed_at) && !personaDirty)} onClick={() => savePersona(true)}>
-                      <Check className="mr-1.5 h-3.5 w-3.5" />{situation.persona_confirmed_at && !personaDirty ? `Approved ${day(situation.persona_confirmed_at)}` : personaDirty ? "Save and approve" : "Approve"}
-                    </Button>
-                  )}
-                  <Button type="button" size="sm" variant={has.persona ? "outline" : "default"} disabled={working || gaps.length > 0} onClick={doPersona}>
-                    {busy === "persona" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{newPersona ? "Regenerate" : oldPersona ? "Write the persona again" : "Write the persona"}
-                  </Button>
-                  {gaps.length > 0 && <span className="text-xs text-muted-foreground">Fill in the Situation first: {gaps.join(", ")}.</span>}
-                </div>
               </Panel>
 
-              <Panel {...panel("prompts")} summary={has.prompts ? [`${prompts.length} prompts`, TYPE_ORDER.filter((f) => prompts.some((p) => p.form === f)).map((f) => `${prompts.filter((p) => p.form === f).length} ${FORM_LABELS[f].toLowerCase()}`).join(", "), frozen ? "frozen" : "not confirmed yet"].join(" · ") : ""} details={situation.details?.prompts} did={has.prompts ? "What this person would type into ChatGPT: three angles, each asked once as a bare question and once with context." : "The AI will write six prompts in this person's words: one pair per thing that matters to them, as a Bare ask (the question only) and an Ask with context (who they are, what happened, then the question)."}>
+              <Panel {...panel("prompts")} summary={personaPrompts.length ? `${personaPrompts.length} prompts · six personas, three styles each · ${frozen ? "frozen" : "not confirmed yet"}` : earlierPrompts.length ? `${earlierPrompts.length} earlier prompts${frozen ? " · frozen" : ""}` : ""} details={situation.details?.prompts} did="What each persona would type into ChatGPT: one question, written in three styles (Polished, Everyday, Rough), all the same length. 18 prompts.">
                 {frozen && (
                   <p className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
                     <Lock className="h-3.5 w-3.5" /> Frozen on {day(situation.prompts_confirmed_at)}. Every Run of this Scenario asks exactly these prompts.{runOpen ? " A Run is open: end it before unlocking." : ""}
-                    <button type="button" className="ml-auto text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={unlockPrompts}><Unlock className="mr-1 inline h-3 w-3" />Unlock to edit</button>
+                    {canFreeze && <button type="button" className="ml-auto text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={unlockPrompts}><Unlock className="mr-1 inline h-3 w-3" />Unlock to edit</button>}
                   </p>
                 )}
-                {earlierFormat && (
-                  <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">These prompts are in the earlier format (Short, Medium, Long). They still run and compare with their Baseline. Write all again to get three angles, each as a Bare ask and an Ask with context: the next Run is then a new Baseline.</p>
-                )}
-                {promptSections.map((section) => (
-                  <div key={section.key} className="space-y-2">
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{section.title}{section.note && <span className="ml-1.5 font-normal normal-case tracking-normal text-foreground">{section.note}</span>}</p>
-                    {section.items.map((p) => {
-                      const text = textOf(p);
-                      const over = text.length > PROMPT_MAX;
-                      const small = p.form === "bare" || p.form === "short";
-                      return (
-                        <div key={p.id}>
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <label className="text-xs font-medium text-foreground" htmlFor={`fo-p-${p.id}`}>{section.byAngle ? FORM_LABELS[p.form] : promptLabel(p, prompts)}</label>
-                            <span className="text-xs text-muted-foreground">{p.origin === "user" ? "your own" : section.byAngle ? (p.form === "bare" ? "the question only" : "who they are, what happened, then the question") : p.angle}</span>
-                            <span className={`text-xs tabular-nums ${over ? "font-medium text-destructive" : "text-muted-foreground"}`}>{text.length.toLocaleString("en-US")} characters</span>
-                            {!locked && (
-                              <span className="ml-auto flex gap-3 text-xs text-muted-foreground">
-                                {p.origin !== "user" && NEW_FORMS.includes(p.form) && p.angle_no && <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => redoPrompt(p)}>{busy === `prompt-${p.id}` ? "Writing…" : "Regenerate"}</button>}
-                                <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => dropPrompt(p)}>Delete</button>
-                              </span>
-                            )}
-                          </div>
-                          <Textarea id={`fo-p-${p.id}`} className={`mt-1 ${small ? "min-h-[56px]" : "min-h-[96px]"}`} value={text} disabled={working || locked} onChange={(e) => setPromptEdit((s) => ({ ...s, [p.id]: e.target.value }))} onBlur={() => savePromptEdit(p)} />
-                          {issues[p.id]?.block.map((m) => <p key={m} className="mt-1 text-xs text-destructive">{m}</p>)}
-                          {issues[p.id]?.warn.map((m) => <p key={m} className="mt-1 text-xs text-amber-800">{m}</p>)}
-                          {flags.filter((f) => f.promptId === p.id).map((f) => <p key={f.issue} className="mt-1 text-xs text-amber-800"><span className="font-medium">Check: {REVIEW_ISSUES[f.issue]}.</span> {f.why}</p>)}
+                {Object.entries(PERSONA_SETS).map(([set, about]) => {
+                  const groups = PERSONAS.filter((p) => p.set === set && personaPrompts.some((x) => x.persona === p.key));
+                  if (!groups.length) return null;
+                  return (
+                    <div key={set} className="space-y-2">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{about.label}</p>
+                      {groups.map((pp) => (
+                        <div key={pp.key} className="space-y-2 rounded-md border border-border p-3">
+                          <p className="text-xs"><span className="font-medium text-foreground">{pp.label}</span> <span className="text-muted-foreground">{personas.find((x) => x.key === pp.key)?.text || pp.definition}</span></p>
+                          {personaPrompts.filter((x) => x.persona === pp.key).map((p) => {
+                            const text = textOf(p);
+                            const over = text.length > PROMPT_MAX;
+                            const style = p.origin !== "user" ? STYLE_BY_KEY[p.style] : null;
+                            return (
+                              <div key={p.id}>
+                                <div className="flex flex-wrap items-baseline gap-2">
+                                  <label className="text-xs font-medium text-foreground" htmlFor={`fo-p-${p.id}`}>{style ? style.label : promptLabel(p, prompts).replace(`${pp.label}, `, "").replace(/^your own/, "Your own")}</label>
+                                  <span className="text-xs text-muted-foreground">{style ? style.definition : "written by you"}</span>
+                                  <span className={`text-xs tabular-nums ${over ? "font-medium text-destructive" : "text-muted-foreground"}`}>{text.length.toLocaleString("en-US")} characters</span>
+                                  {!locked && (
+                                    <span className="ml-auto flex gap-3 text-xs text-muted-foreground">
+                                      {style && <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => redoPrompt(p)}>{busy === `prompt-${p.id}` ? "Writing…" : "Regenerate"}</button>}
+                                      <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => dropPrompt(p)}>Delete</button>
+                                    </span>
+                                  )}
+                                </div>
+                                <Textarea id={`fo-p-${p.id}`} className="mt-1 min-h-[72px]" value={text} disabled={working || locked} onChange={(e) => setPromptEdit((x) => ({ ...x, [p.id]: e.target.value }))} onBlur={() => savePromptEdit(p)} />
+                                {issues[p.id]?.block.map((m) => <p key={m} className="mt-1 text-xs text-destructive">{m}</p>)}
+                                {issues[p.id]?.warn.map((m) => <p key={m} className="mt-1 text-xs text-amber-800">{m}</p>)}
+                                {flags.filter((f) => f.promptId === p.id).map((f) => <p key={f.issue} className="mt-1 text-xs text-amber-800"><span className="font-medium">Check: {REVIEW_ISSUES[f.issue]}.</span> {f.why}</p>)}
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
+                      ))}
+                    </div>
+                  );
+                })}
+                {earlierPrompts.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Earlier prompts</p>
+                    <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{newFormat ? "These prompts were written in an earlier format. They stay here, with their Runs, until you write the prompts: then they are replaced." : "These prompts were written in an earlier format. They are kept with their Runs and results. To write new ones, confirm the Situation in step 1."}</p>
+                    {earlierPrompts.map((p) => (
+                      <div key={p.id}>
+                        <p className="text-xs"><span className="font-medium text-foreground">{promptLabel(p, earlierPrompts)}</span> <span className="text-muted-foreground">{p.origin === "user" ? "your own" : p.angle}</span></p>
+                        <p className="mt-1 whitespace-pre-wrap rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-foreground">{p.prompt}</p>
+                      </div>
+                    ))}
                   </div>
-                ))}
-                {has.prompts && !locked && !adding && (
+                )}
+                {personaPrompts.length > 0 && !locked && !adding && (
                   <p className="text-xs text-muted-foreground">
-                    Add your own:{" "}
-                    {(earlierFormat ? ["short", "medium", "long"] : NEW_FORMS).map((f, i) => <React.Fragment key={f}>{i > 0 && " · "}<button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => setAdding({ form: f, text: "" })}>{FORM_LABELS[f]}</button></React.Fragment>)}
+                    <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => setAdding({ persona: PERSONAS[0].key, text: "" })}>Add your own prompt</button> to a persona. It is read with that persona&apos;s prompts.
                   </p>
                 )}
                 {adding && (
                   <div className="rounded-md border border-dashed border-border p-2">
-                    <p className="mb-1 text-xs font-medium text-foreground">Your own {FORM_LABELS[adding.form]}</p>
-                    <Textarea className="min-h-[72px]" value={adding.text} disabled={working} placeholder="Your own prompt, in this person's words. No company or product names." onChange={(e) => setAdding({ form: adding.form, text: e.target.value })} />
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
+                      <label className="font-medium text-foreground" htmlFor="fo-own-persona">Your own prompt, for</label>
+                      <select id="fo-own-persona" className={inputClass} value={adding.persona} disabled={working} onChange={(e) => setAdding({ ...adding, persona: e.target.value })}>
+                        {PERSONAS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+                      </select>
+                    </div>
+                    <Textarea className="min-h-[72px]" value={adding.text} disabled={working} placeholder="In this person's words. No company or product names." onChange={(e) => setAdding({ ...adding, text: e.target.value })} />
                     <div className="mt-2 flex gap-2">
                       <Button type="button" size="sm" disabled={working || !adding.text.trim()} onClick={saveOwnPrompt}>Add this prompt</Button>
                       <Button type="button" size="sm" variant="ghost" disabled={working} onClick={() => setAdding(null)}>Cancel</Button>
                     </div>
                   </div>
                 )}
-                {checked && !locked && (
+                {checked && !locked && canFreeze && (
                   flags.length
                     ? <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">A reader who saw only these prompts flagged {flags.length === 1 ? "one thing" : `${flags.length} things`}, shown under the {flags.length === 1 ? "prompt" : "prompts"} above. Edit or regenerate, or freeze them as they are: a flag is advice, not a block.</p>
-                    : <p className="text-xs text-emerald-800">Checked: a reader who saw only these prompts found none that steers toward one kind of provider, lists kinds of solution, or repeats another angle.</p>
+                    : <p className="text-xs text-emerald-800">Checked: a reader who saw only these prompts found none that steers toward one kind of provider, lists kinds of solution, or asks a different question than the other prompts of its persona.</p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  {has.prompts && !locked && (
+                  {canFreeze && !locked && (
                     <Button type="button" size="sm" disabled={working || blocked || unsaved} onClick={confirmPrompts}>{busy === "prompt-check" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}{checkFailed ? "Freeze without the check" : !checked ? "Check and freeze the prompts" : flags.length ? "Freeze them as they are" : "Freeze the prompts"}</Button>
                   )}
-                  {!locked && (
-                    <Button type="button" size="sm" variant={has.prompts ? "outline" : "default"} disabled={working || !newPersona || anglesOf(persona).length < 3 || gaps.length > 0} onClick={doPrompts}>
-                      {busy === "prompts" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{has.prompts ? "Write all again" : "Write the prompts"}
+                  {newFormat && !locked && (
+                    <Button type="button" size="sm" variant={personaPrompts.length ? "outline" : "default"} disabled={working || !personasDone} onClick={doPrompts}>
+                      {busy === "prompts" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{personaPrompts.length ? "Write all again" : "Write the prompts"}
                     </Button>
                   )}
-                  {!newPersona && <span className="text-xs text-muted-foreground">Write the persona first.</span>}
-                  {newPersona && anglesOf(persona).length < 3 && <span className="text-xs text-amber-800">The persona needs three things under What matters: each is the angle of a pair of prompts.</span>}
-                  {newPersona && !situation.persona_confirmed_at && !has.prompts && <span className="text-xs text-amber-800">The persona is not approved yet. You can still go on.</span>}
-                  {blocked && <span className="text-xs text-destructive">A prompt cannot be confirmed yet; see the note under it.</span>}
+                  {!newFormat && <span className="text-xs text-muted-foreground">Confirm the Situation in step 1 first.</span>}
+                  {newFormat && !personasDone && <span className="text-xs text-muted-foreground">Write the six personas in step 2 first.</span>}
+                  {personasDone && !personasFrozen && !personaPrompts.length && <span className="text-xs text-amber-800">The personas are not confirmed yet. You can still go on.</span>}
+                  {blocked && canFreeze && <span className="text-xs text-destructive">A prompt cannot be confirmed yet; see the note under it.</span>}
                 </div>
               </Panel>
 
@@ -1191,12 +1099,12 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} prompts, others clearly named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
+              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} ${perPersona ? "personas" : "prompts"}, others clearly named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
                 {scenarioRuns.length === 0 && <p className="text-xs text-muted-foreground">The results appear after the first Run.</p>}
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <Button type="button" size="sm" variant="outline" disabled={working || Boolean(analysis)} onClick={downloadReport}><Download className="mr-1.5 h-3.5 w-3.5" />Download report (.md)</Button>
-                    <span className="text-muted-foreground">Steps 1 to 6 of this Scenario in one Markdown file: Situation, Persona, Prompts, Run, results and actions.</span>
+                    <span className="text-muted-foreground">Steps 1 to 6 of this Scenario in one Markdown file: Situation, Personas, Prompts, Run, results and actions.</span>
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
@@ -1205,16 +1113,16 @@ export default function FanOut() {
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 
-              <Panel {...panel("push")} summary={myActions.length ? `${myActions.filter((a) => a.type === "article").length} articles · ${myActions.filter((a) => a.type !== "article" && a.status === "open").length} manual changes open, ${myActions.filter((a) => a.type !== "article" && a.status === "done").length} done` : ""} did="What follows from the results, in two lists that never mix: articles to write, and changes to make by hand. One list per company: the same action reached from several prompts is one entry.">
+              <Panel {...panel("push")} summary={myActions.length ? `${myActions.filter((a) => a.type === "article").length} articles · ${myActions.filter((a) => a.type !== "article" && a.status === "open").length} manual changes open, ${myActions.filter((a) => a.type !== "article" && a.status === "done").length} done` : ""} did="What follows from the results, in two lists that never mix: articles to write, and changes to make by hand. One list per company: the same action reached from several results is one entry.">
                 {actions.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Nothing yet. Actions appear once the pages behind a prompt where others are named more have been read, in step 5.</p>
+                  <p className="text-xs text-muted-foreground">Nothing yet. Actions appear once the pages behind a result where others are named more have been read, in step 5.</p>
                 ) : (
                   <ActionsBlock actions={actions} situationId={situation.id} working={working} onChange={changeAction} />
                 )}
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
                     <Button type="button" size="sm" variant="outline" disabled={working || Boolean(analysis)} onClick={downloadReport}><Download className="mr-1.5 h-3.5 w-3.5" />Download summary (.md)</Button>
-                    <span className="text-muted-foreground">Everything for this Scenario in one Markdown file: Situation, Persona, Prompts, the Run, the results prompt by prompt, and these actions.</span>
+                    <span className="text-muted-foreground">Everything for this Scenario in one Markdown file: Situation, Personas, Prompts, the Run, the results, and these actions.</span>
                   </div>
                 )}
               </Panel>
