@@ -90,7 +90,7 @@ export async function loadSituation(id) {
   const [situation, prompts, results, scenarioRuns] = await Promise.all([
     supabase.from("fo_situations").select("*").eq("id", id).maybeSingle(),
     supabase.from("fo_prompts").select("*").eq("situation_id", id).is("archived_at", null),
-    supabase.from("fo_prompt_results").select("id, scenario_run_id, prompt_id, verdict, how, pages, analysis, details, updated_at").eq("situation_id", id),
+    supabase.from("fo_prompt_results").select("id, scenario_run_id, prompt_id, verdict, close:stats->close, v:analysis->v, how, pages, analysis, details, updated_at").eq("situation_id", id),
     supabase.from("fo_scenario_runs").select("*").eq("situation_id", id).order("seq"),
   ]);
   const all = ok(scenarioRuns, "Runs") || [];
@@ -115,6 +115,18 @@ export async function trackBrand(companyId, name, brands) {
   if ((brands || []).some((b) => String(b.name).trim().toLowerCase() === clean)) throw new Error(`${name} is already on the tracked list.`);
   const row = { company_id: companyId, name: String(name).trim().slice(0, 80), is_own: false, sort: (brands || []).length };
   return ok(await supabase.from("pt_brands").insert(row).select("id, name, is_own").single(), "Brand");
+}
+
+/**
+ * Says that a name ChatGPT used is the company itself (a founder's name, a product name): it becomes another
+ * name of the company's own brand, so answers that use it count as naming the company.
+ */
+export async function aliasOwnBrand(companyId, name) {
+  const alias = String(name).trim().slice(0, 80);
+  const own = ok(await supabase.from("pt_brands").select("id, name, name_patterns").eq("company_id", companyId).eq("is_own", true).order("sort").limit(1).maybeSingle(), "Brand");
+  if (!own) throw new Error("This company has no brand of its own on the tracked list yet. Add it in AEO Playbook › Prompt Tests first.");
+  const names = [...new Set([...(own.name_patterns?.length ? own.name_patterns : [own.name]), alias])];
+  return ok(await supabase.from("pt_brands").update({ name_patterns: names }).eq("id", own.id).select("id, name, name_patterns").single(), "Brand");
 }
 
 /** The company's list of actions, from every Scenario: articles to write and changes to make by hand. */

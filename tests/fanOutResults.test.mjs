@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_SETTINGS } from '../lib/fan-out/core.js'
+import { DEFAULT_SETTINGS, entityNames } from '../lib/fan-out/core.js'
 import { scoreRuns } from '../lib/fan-out/score.js'
 import { htmlToText, privateAddress, readPageAny, readRendered, readableUrl, renderedText } from '../lib/fan-out/pages.js'
-import { ACTION_TYPES, buildGapPrompt, buildWorksPrompt, funnelLines, howNamed, kindOf, namedAfter, ownsDomain, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
+import { ACTION_TYPES, RULINGS, buildGapPrompt, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -57,23 +57,26 @@ test('where others are named more, the result shows who, through which pages, an
     ...times(2, () => cap('p', { answer: 'Rupert and RivalCo.', cited: [HOME, RIVAL_HOME] })),
   ]
   const r = promptResult(P('p'), runs, brands)
-  assert.equal(r.verdict, 'behind')
+  assert.deepEqual([r.verdict, r.close, r.lead, kindOfResult(r)], ['behind', false, 7, 'gap'])
   assert.deepEqual([r.own.x, r.own.rank, r.missed], [2, 3, 8])
   assert.deepEqual(r.above.map((a) => [a.name, a.runs, a.tracked]), [['RivalCo', 9, true], ['OpenThing', 5, false]])
   // RivalCo's own page is cited in the answers that name it; OpenThing has none, only pages of others.
-  assert.deepEqual(r.above[0].pages.map((p) => [p.url, p.runs]), [[RIVAL_HOME.url, 9]])
+  assert.deepEqual(r.above[0].pages.map((p) => [p.url, p.runs, p.kind]), [[RIVAL_HOME.url, 9, 'home']])
   assert.deepEqual(r.above[1].pages, [])
   assert.ok(r.above[1].otherPages.some((p) => p.url === SEC.url) && !r.above[1].otherPages.some((p) => p.domain.includes('heyrupert')))
   // The funnel, over the 8 answers that do not name the company.
   assert.deepEqual(r.funnel, { noSearch: 1, notFound: 2, foundNotCited: 4, citedNotNamed: 1 })
   assert.deepEqual(r.ownUnused.map((p) => [p.url, p.runs]), [[ARTICLE.url, 4]])
+  assert.deepEqual(r.ownForOthers.map((p) => [p.url, p.runs]), [[ARTICLE.url, 1]])
   assert.deepEqual(r.searchesMissed.slice(0, 2).map((s) => [s.q, s.runs]), [['warm intro services', 6], ['sec finder rules', 4]])
   assert.deepEqual(funnelLines(r), [
     'ChatGPT did not search the web: 1 of 8 (no page can win these)',
     'No page of the company was found: 2 of 8',
     `A page of the company was found and not used: 4 of 8 (most often ${ARTICLE.url})`,
-    'A page of the company was cited, and the company still not named: 1 of 8',
+    `A page of the company was cited as a source, and the company still not named: 1 of 8 (${ARTICLE.url}): ChatGPT used it to name others`,
   ])
+  // The brand above is named through its home page, so ChatGPT is choosing providers: the app rules a commercial page.
+  assert.equal(r.ruling, 'commercial_page')
   // Pages to read: the first brand's own page, the pages cited where the second is named, and the company's unused page.
   const read = pagesToRead(r)
   assert.deepEqual(read.map((p) => [p.role, p.brand, p.url]), [['rival', 'RivalCo', RIVAL_HOME.url], ['third_party', 'OpenThing', SEC.url], ['own_unused', '', ARTICLE.url]])
@@ -83,97 +86,177 @@ test('where others are named more, the result shows who, through which pages, an
   assert.deepEqual(howNamed(r, brands, texts('Rules on finders')).map((h) => [h.name, h.how]), [['RivalCo', 'own_page'], ['OpenThing', 'memory']])
 })
 
+test('a lead of fewer than 3 of 10 answers is a close call: nothing is read and nothing is ruled', () => {
+  const mk = (own, rival, n = 10) => promptResult(P('p'), times(n, (_, i) => cap('p', { answer: `${i < own ? 'Rupert. ' : ''}${i < rival ? 'RivalCo.' : 'Someone.'}`, cited: [RIVAL_HOME] })), brands)
+  assert.deepEqual([kindOfResult(mk(4, 6)), mk(4, 6).lead, mk(4, 6).ruling], ['close', 2, ''])
+  assert.equal(kindOfResult(mk(4, 7)), 'gap')
+  assert.equal(kindOfResult(mk(2, 3, 7)), 'close') // 3 of 7 against 2 of 7
+  assert.equal(kindOfResult(mk(4, 6, 7)), 'close') // 6 of 7 against 4 of 7
+  assert.equal(kindOfResult(mk(0, 7, 7)), 'gap')
+  assert.equal(kindOfResult(mk(6, 6)), 'first')
+  assert.deepEqual(pagesToRead(mk(4, 6)), [])
+})
+
+test('a brand the user set aside is shown where it is named but does not decide the result', () => {
+  const runs = times(10, (_, i) => cap('p', { answer: `${i < 4 ? 'Rupert. ' : ''}DirectoryCo is a database.`, tags: ['DirectoryCo'] }))
+  const counted = promptResult(P('p'), runs, brands)
+  assert.deepEqual([counted.verdict, counted.above.map((a) => a.name)], ['behind', ['DirectoryCo']])
+  const aside = promptResult(P('p'), runs, brands, { ignored: ['directoryco'] })
+  assert.deepEqual([aside.verdict, aside.above, aside.own.rank], ['first', [], 1])
+  assert.deepEqual(aside.ranking.map((x) => [x.name, x.runs, x.ignored, x.rank]), [['DirectoryCo', 10, true, null], ['Rupert', 4, false, 1]])
+  // Only brands set aside are named: for this purpose ChatGPT names no companies.
+  assert.equal(promptResult(P('p'), times(10, () => cap('p', { answer: 'DirectoryCo.', tags: ['DirectoryCo'] })), brands, { ignored: ['DirectoryCo'] }).verdict, 'none')
+})
+
+test('searches worded differently are counted together, a brand is described in ChatGPT\'s own words, and a page is home, product or content', () => {
+  const runs = [
+    cap('p', { searches: ['seed fundraising advisors placement agents broker dealer success fee SEC transaction based compensation', 'warm intro services for founders 2026'] }),
+    cap('p', { searches: ['SEC broker dealer transaction based compensation placement agent startup fundraising success fee'] }),
+    cap('p', { searches: ['startup investor warm intro services founders', 'warm intro services for founders 2026'] }),
+    cap('p', { searches: ['best pizza in Naples'] }),
+  ]
+  const themes = searchThemes(runs)
+  assert.deepEqual(themes.map((t) => [t.runs, t.variants]), [[2, 2], [2, 2], [1, 1]])
+  assert.equal(themes.find((t) => /warm intro/.test(t.q)).q, 'warm intro services for founders 2026') // the wording used most
+  assert.deepEqual(searchThemes([cap('p', { searches: [] })]), [])
+  const answers = [
+    { id: 'a', answer: '## Options\n| **OpenThing** | Free investor database with a warm intro finder | Best for self-serve |\n- Other: something else entirely here' },
+    { id: 'b', answer: '1. [OpenThing](https://openthing.app) is the fastest way to find who can introduce you to a seed investor.\nOpenThing again, a second line of this answer that is long enough.' },
+    { id: 'c', answer: 'OpenThing.' },
+  ]
+  assert.deepEqual(describedAs(answers, [/\bOpenThing\b/]), ['OpenThing | Free investor database with a warm intro finder | Best for self-serve', 'OpenThing is the fastest way to find who can introduce you to a seed investor.'])
+  assert.deepEqual(['https://x.com/', 'https://x.com/warm-intro-finder', 'https://x.com/blog/fees', 'https://x.com/a/b/c', 'nonsense'].map(pageKind), ['home', 'product', 'content', 'product', 'content'])
+  assert.deepEqual(entityNames({ brand_entities: [{ name: 'Fundex / Fidelman & Co' }, { name: 'gateways/' }, { name: '/' }, { name: 'fundex' }, { name: 'https://x.com' }] }), ['Fundex', 'Fidelman & Co', 'gateways'])
+})
+
+test('the app rules on the kind of action from the pages ChatGPT used', () => {
+  const blog = page('https://rivalco.com/blog/how-to-raise')
+  const mk = (rivalPage, found, cited = []) => promptResult(P('p'), times(10, () => cap('p', { answer: 'RivalCo.', cited: [rivalPage, ...cited], found })), brands)
+  assert.equal(mk(RIVAL_HOME, [ARTICLE]).ruling, 'commercial_page') // named through its home page
+  assert.equal(mk(blog, []).ruling, 'article') // named through an article, and nothing of ours was found
+  assert.equal(mk(blog, [ARTICLE]).ruling, 'site') // named through an article, ours was found and passed over
+  assert.equal(mk(blog, [], [ARTICLE]).ruling, 'site') // ours was cited and we were still not named
+  assert.ok(Object.keys(RULINGS).every((k) => RULINGS[k].length > 40))
+})
+
 test('a site belongs to a brand by its domains on file, or by its name when it has none', () => {
   assert.ok(ownsDomain(OWN, 'www.heyrupert.com') && ownsDomain(OWN, 'blog.heyrupert.com') && !ownsDomain(OWN, 'notheyrupert.com'))
   assert.ok(namedAfter('HubSpot CRM', 'hubspot.com') && namedAfter('Signal by NFX', 'signal.nfx.com') && namedAfter('Apollo.io', 'apollo.io'))
   assert.ok(!namedAfter('Bolt', 'lightning.com') && !namedAfter('AI', 'ai.com'))
 })
 
-test('the results of a Run are listed by angle when the prompts are pairs, and rolled up by kind of result', () => {
-  const prompts = [P('b1'), P('c1', { form: 'context' }), P('b2', { angle_no: 2, sort: 1 }), P('c2', { form: 'context', angle_no: 2, sort: 1 }), P('unused', { angle_no: 3, sort: 2 })]
+test('the results of a Run are listed by angle when the prompts are pairs, each with its twin, and rolled up by kind of result', () => {
+  const prompts = [P('b1'), P('c1', { form: 'context' }), P('b2', { angle_no: 2, sort: 1 }), P('c2', { form: 'context', angle_no: 2, sort: 1 }), P('b3', { angle_no: 3, sort: 2 }), P('unused', { form: 'context', angle_no: 3, sort: 2 })]
   const runs = [
-    ...times(3, () => cap('b1', { answer: 'RivalCo.' })), ...times(3, () => cap('c1', { answer: 'Rupert.' })),
-    ...times(3, () => cap('b2', { answer: 'Hard to say.' })), ...times(3, () => cap('c2', { answer: 'Rupert, then RivalCo.' })),
+    ...times(10, () => cap('b1', { answer: 'RivalCo.' })), ...times(10, () => cap('c1', { answer: 'Rupert.' })),
+    ...times(10, () => cap('b2', { answer: 'Hard to say.' })), ...times(10, () => cap('c2', { answer: 'Rupert, then RivalCo.' })),
+    ...times(10, (_, i) => cap('b3', { answer: i < 8 ? 'Rupert and RivalCo.' : 'RivalCo.' })),
   ]
   const rs = promptResults(prompts, runs, brands)
-  assert.deepEqual(rs.map((r) => [r.label, r.verdict]), [['Bare ask 1', 'behind'], ['With context 1', 'first'], ['Bare ask 2', 'none'], ['With context 2', 'first']])
-  assert.deepEqual(rollup(rs), { prompts: 4, none: 1, first: 2, behind: 1 })
+  assert.deepEqual(rs.map((r) => [r.label, kindOfResult(r)]), [['Bare ask 1', 'gap'], ['With context 1', 'first'], ['Bare ask 2', 'none'], ['With context 2', 'first'], ['Bare ask 3', 'close']])
+  assert.deepEqual(rollup(rs), { prompts: 5, none: 1, first: 2, behind: 1, close: 1 })
+  // The same question, asked the other way: the bare ask names the company in 0 of 10, the one with context in 10 of 10.
+  assert.deepEqual(rs[0].pair, { label: 'With context 1', form: 'context', x: 10, n: 10 })
+  assert.deepEqual(rs[1].pair, { label: 'Bare ask 1', form: 'bare', x: 0, n: 10 })
+  assert.equal(rs[4].pair, null) // its twin was not asked
 })
 
-test('the request for a prompt the company wins carries the counts, the searches and the pages, and its reply is kept short', () => {
-  const runs = times(4, () => cap('p', { answer: 'Rupert.', searches: ['investor outreach service'], cited: [HOME] }))
-  const r = { ...promptResult(P('p'), runs, brands), label: 'Bare ask 1' }
-  const req = buildWorksPrompt({ result: r, person: 'A founder.', pagesRead: [{ ...HOME, runs: 4, role: 'own_works', ok: true, text: 'We run investor outreach for founders.' }] })
-  assert.ok(!/\{[a-z0-9_]+\}/.test(req) && req.includes('named most: in 4 of the 4 answers') && req.includes('- investor outreach service (4×)') && req.includes('We run investor outreach for founders.'))
-  const out = parseWorks('{"fit":"The page says what the prompt asks for.","lessons":[{"lesson":"States the service in the first line","evidence":"Home page, first sentence"},{"lesson":"","evidence":"x"},{"lesson":"b","evidence":""},{"lesson":"c","evidence":""},{"lesson":"d","evidence":""}]}')
-  assert.equal(out.lessons.length, 3)
-  assert.deepEqual(out.lessons[0], { lesson: 'States the service in the first line', evidence: 'Home page, first sentence' })
+test('the request for a prompt the company wins carries the counts, the twin, the searches and the pages; a lesson already on file keeps its wording', () => {
+  const prompts = [P('p'), P('c', { form: 'context' })]
+  const runs = [...times(4, () => cap('p', { answer: 'Rupert runs investor outreach for founders, for a flat monthly fee.', searches: ['investor outreach service'], cited: [HOME] })), ...times(4, () => cap('c', { answer: 'Nobody.' }))]
+  const r = promptResults(prompts, runs, brands)[0]
+  const known = [{ id: 'w1', lesson: 'States the service in the first line.' }]
+  const req = buildWorksPrompt({ result: r, person: 'A founder.', known, pagesRead: [{ ...HOME, runs: 4, role: 'own_works', ok: true, text: 'We run investor outreach for founders.' }] })
+  assert.ok(!/\{[a-z0-9_]+\}/.test(req), 'no unfilled field')
+  assert.ok(req.includes('named most: in 4 of the 4 answers') && req.includes('- investor outreach service · in 4 answers') && req.includes('We run investor outreach for founders.'))
+  assert.ok(req.includes('THE SAME QUESTION WITH context (who they are and what happened): the company was named in 0 of 4 answers.'))
+  assert.ok(req.includes('"Rupert runs investor outreach for founders, for a flat monthly fee."') && req.includes('w1 · States the service in the first line.'))
+  assert.ok(/a page matching the prompt is not proof/.test(req))
+  const out = parseWorks('{"fit":"The page says what the prompt asks for.","lessons":[{"lesson":"Opens with what it does","evidence":"Home page, first sentence","same_as":"W1"},{"lesson":"","evidence":"x"},{"lesson":"States the service in the first line.","evidence":"again"},{"lesson":"b","evidence":""},{"lesson":"c","evidence":""},{"lesson":"d","evidence":""}]}', { known })
+  // The first lesson takes the wording on file; the same lesson said again is dropped; three at most.
+  assert.deepEqual(out.lessons, [{ lesson: 'States the service in the first line.', evidence: 'Home page, first sentence' }, { lesson: 'b', evidence: '' }, { lesson: 'c', evidence: '' }])
   // With no page read there is nothing to draw a lesson from, whatever the AI wrote.
   assert.deepEqual(parseWorks('{"fit":"x","lessons":[{"lesson":"y","evidence":"z"}]}', { anyPageRead: false }), { fit: '', lessons: [] })
+  // The company's lessons, each said once, with the number of prompts behind it.
+  const bank = lessonBank([{ analysis: { lessons: [{ lesson: 'A', evidence: 'e1' }, { lesson: 'B', evidence: 'e2' }] }, stats: { label: 'Bare ask 1' }, fo_situations: { code: 'F001' } }, { analysis: { lessons: [{ lesson: 'a', evidence: 'e3' }] }, stats: { label: 'Bare ask 2' }, fo_situations: { code: 'F002' } }, { analysis: {} }])
+  assert.deepEqual(bank.map((l) => [l.id, l.lesson, l.prompts, l.source]), [['w1', 'A', 2, 'F001 · Bare ask 1, F002 · Bare ask 2'], ['w2', 'B', 1, 'F001 · Bare ask 1']])
 })
 
-test('the reply for a prompt where others are named more is checked: lessons and actions must exist, an article needs three lines, a page must be the company\'s own', () => {
+test('the reply for a prompt where others are named more is checked against the counts and the app\'s ruling', () => {
   const runs = [
-    ...times(6, () => cap('p', { answer: 'RivalCo.', searches: ['warm intro services', 'sec finder rules'], cited: [RIVAL_HOME], found: [ARTICLE] })),
+    ...times(6, () => cap('p', { answer: 'RivalCo offers warm introductions to seed investors through its partner network.', searches: ['warm intro services', 'sec finder rules'], cited: [RIVAL_HOME], found: [ARTICLE] })),
     ...times(2, () => cap('p', { answer: 'Rupert and RivalCo.', cited: [HOME, RIVAL_HOME] })),
   ]
   const r = { ...promptResult(P('p'), runs, brands), label: 'Bare ask 1' }
+  assert.equal(r.ruling, 'commercial_page')
   const how = [{ name: 'RivalCo', how: 'own_page', pages: r.above[0].pages }]
-  const wins = [{ id: 'w1', lesson: 'States the service in the first line', evidence: 'Home page', source: 'F002 · With context 1' }]
-  const openActions = [{ id: 'a1', actionId: 'uuid-1', type: 'commercial_page', title: 'A page for warm intros', evidence: [] }, { id: 'a2', actionId: 'uuid-2', type: 'article', title: 'How finder rules work', evidence: [] }]
+  const wins = [{ id: 'w1', lesson: 'States the service in the first line', evidence: 'Home page', prompts: 3, source: 'F002 · With context 1' }]
+  const openActions = [
+    { id: 'a1', actionId: 'uuid-1', type: 'commercial_page', title: 'A page for warm intros', page: '', evidence: [] },
+    { id: 'a2', actionId: 'uuid-2', type: 'core_page', title: 'Sharpen another page', page: 'https://www.heyrupert.com/other/', evidence: [] },
+  ]
   const req = buildGapPrompt({ result: r, person: 'A founder.', pagesRead: [{ ...RIVAL_HOME, runs: 8, role: 'rival', brand: 'RivalCo', ok: true, text: 'RivalCo makes warm intros.' }, { ...ARTICLE, runs: 6, role: 'own_unused', brand: '', ok: false, error: 'x' }], how, wins, openActions })
   assert.ok(!/\{[a-z0-9_]+\}/.test(req), 'no unfilled field')
-  assert.ok(req.includes('named in 2 of the 8') && req.includes('- RivalCo: named in 8 of 8 answers. Its own page is cited: https://rivalco.com/.'))
+  assert.ok(req.includes('Rupert was named in 2 of the 8') && req.includes('- RivalCo: named in 8 of 8 answers. Its own page is cited: https://rivalco.com/ (its home page).'))
+  assert.ok(req.includes('  "RivalCo offers warm introductions to seed investors through its partner network."'))
   assert.ok(req.includes('q1 · 6 · sec finder rules') && req.includes('q2 · 6 · warm intro services') && req.includes('A page of the company was found and not used: 6 of 6'))
-  assert.ok(req.includes('w1 · States the service in the first line (Home page)') && req.includes('a1 · New commercial page · A page for warm intros') && req.includes("RivalCo's own page"))
-  assert.ok(/It is normal for none to fit/.test(req) && /another article is not the remedy/.test(req))
+  assert.ok(req.includes(`THE APP'S RULING ON THE KIND OF ACTION: ${RULINGS.commercial_page}`))
+  assert.ok(req.includes('w1 · States the service in the first line · 3') && req.includes('a1 · New commercial page · A page for warm intros') && req.includes("RivalCo's own page"))
+  assert.ok(/AT MOST ONE lesson/.test(req) && /Never two changes to the same page/.test(req) && /may only claim what its own page above says it does/.test(req))
   const reply = JSON.stringify({
     rivals: [{ name: 'rivalco', why: 'Its home page offers warm intros in the first line.' }, { name: 'Invented', why: 'x' }],
     need: ['A page that offers warm intros', 'What RivalCo does well', 'Fees, stated plainly', 'Who it is for'],
-    from_wins: [{ id: 'w1', how: 'Open the new page with the service, as the home page does.' }, { id: 'w9', how: 'no such lesson' }, { id: 'w1', how: 'twice' }],
+    from_wins: [{ id: 'w1', search: 'q2', how: 'Open the new page with the service.' }, { id: 'w1', search: 'q1', how: 'a second one' }],
     actions: [
-      { type: 'commercial_page', title: 'A page for warm intro services', what: 'Add a page that presents the company as a warm intro service.', why: 'Found and not used in 6 of 6.', same_as: 'a1' },
-      { type: 'article', title: 'How to choose a warm intro service', what: 'Write it.', why: 'x', cover: ['a', 'b'], searches: ['q1'] },
-      { type: 'article', title: 'Warm intro services, compared', what: 'Write it.', why: 'x', cover: ['What they do', 'What they cost', 'Why RivalCo wins', 'Who they suit'], searches: ['q2', 'q9'], angle: 'One option among them.', same_as: 'a1' },
-      { type: 'core_page', title: 'Sharpen the advisory article', what: 'Say it is a service.', why: 'x', page: ARTICLE.url },
-      { type: 'faq', title: 'Add a fees question', what: 'Answer it.', why: 'x', page: 'https://elsewhere.com/faq' },
-      { type: 'off_site', title: 'Get on a list', what: 'Ask.', why: 'x' },
+      { type: 'core_page', title: 'Sharpen the advisory article', what: 'Say it is a service.', why: 'x', page: ARTICLE.url, same_as: 'a2' },
+      { type: 'faq', title: 'Add a fees question to the same page', what: 'Answer it.', why: 'x', page: ARTICLE.url },
+      { type: 'article', title: 'Warm intro services, compared', what: 'Write it.', why: 'x', cover: ['What they do', 'What they cost', 'Who they suit'], searches: ['q2'] },
+      { type: 'commercial_page', title: 'A page for warm intro services', what: 'Add a page that presents the company as a provider for this need.', why: 'Found and not used in 6 of 6.', same_as: 'a1' },
       { type: 'tweet', title: 'x', what: 'y' },
     ],
   })
   const out = parseGap(reply, { result: r, how, wins, openActions, brandNames: ['Rupert', 'RivalCo'] })
   assert.deepEqual(out.rivals, [{ name: 'RivalCo', why: 'Its home page offers warm intros in the first line.' }])
   assert.deepEqual(out.need, ['A page that offers warm intros', 'Fees, stated plainly', 'Who it is for']) // no company names
-  assert.deepEqual(out.fromWins, [{ lesson: 'States the service in the first line', how: 'Open the new page with the service, as the home page does.', source: 'F002 · With context 1' }])
-  // Kept: the commercial page (the same as one on the list), the article with three clean lines, the core page. Three at most.
-  assert.deepEqual(out.actions.map((a) => [a.type, a.sameAs, a.page]), [['commercial_page', 'uuid-1', ''], ['article', '', ''], ['core_page', '', ARTICLE.url]])
-  // The article: its searches by id, lines that name a company dropped, and "the same as" only for the same kind of action.
-  assert.deepEqual(out.actions[1].searches, ['warm intro services'])
-  assert.deepEqual(out.actions[1].cover, ['What they do', 'What they cost', 'Who they suit'])
+  // One lesson at most, tied to a search of this prompt.
+  assert.deepEqual(out.fromWins, [{ lesson: 'States the service in the first line', how: 'Open the new page with the service.', search: 'warm intro services', source: 'F002 · With context 1' }])
+  // The ruling is a commercial page: it comes first, and the article is dropped. The FAQ on the same page as the core change is dropped.
+  // "The same as" a2 fails (a different page); "the same as" a1 holds (same kind, no page).
+  assert.deepEqual(out.actions.map((a) => [a.type, a.sameAs, a.page]), [['commercial_page', 'uuid-1', ''], ['core_page', '', ARTICLE.url]])
+  // A lesson with no search of this prompt behind it does not qualify.
+  assert.deepEqual(parseGap(JSON.stringify({ from_wins: [{ id: 'w1', search: '', how: 'Use it.' }] }), { result: r, how, wins }).fromWins, [])
+  // Where nothing of the company was found and the brands above are named through articles, an article stands.
+  const blog = page('https://rivalco.com/blog/warm-intros')
+  const open = { ...promptResult(P('p'), times(8, () => cap('p', { answer: 'RivalCo.', searches: ['warm intro services'], cited: [blog] })), brands), label: 'Bare ask 1' }
+  assert.equal(open.ruling, 'article')
+  const art = parseGap(JSON.stringify({ actions: [{ type: 'article', title: 'How warm intros work', what: 'Write it.', why: 'x', cover: ['a', 'b', 'Why RivalCo wins', 'c'], searches: ['q1', 'q9'], angle: 'One option.' }, { type: 'article', title: 'Too thin', what: 'x', why: 'y', cover: ['a'] }, { type: 'off_site', title: 'Get on a list', what: 'Ask.', why: 'x' }] }), { result: open, how: [{ name: 'RivalCo', how: 'own_page', pages: [] }], brandNames: ['RivalCo'] })
+  assert.deepEqual(art.actions.map((a) => [a.type, a.searches, a.cover]), [['article', ['warm intro services'], ['a', 'b', 'c']]])
   // Off-site needs a brand named through someone else's page, or with no page at all.
-  const off = parseGap(JSON.stringify({ actions: [{ type: 'off_site', title: 'Get on the list', what: 'Ask the editor.', why: 'x' }] }), { result: r, how: [{ name: 'RivalCo', how: 'third_party', pages: [] }] })
-  assert.deepEqual(off.actions.map((a) => a.type), ['off_site'])
-  // It is fine for no lesson to fit.
-  assert.deepEqual(parseGap('{"rivals":[],"need":[],"from_wins":[],"actions":[]}', { result: r, how, wins }).fromWins, [])
+  assert.deepEqual(parseGap(JSON.stringify({ actions: [{ type: 'off_site', title: 'Get on the list', what: 'Ask the editor.', why: 'x' }] }), { result: open, how: [{ name: 'RivalCo', how: 'third_party', pages: [] }] }).actions.map((a) => a.type), ['off_site'])
   assert.ok(kindOf('article') === 'article' && kindOf('faq') === 'manual' && Object.keys(ACTION_TYPES).length === 5)
-  assert.ok(DEFAULT_SETTINGS.prompt_gap.includes('{open_actions}') && DEFAULT_SETTINGS.prompt_works.includes('{pages}'))
+  assert.ok(DEFAULT_SETTINGS.prompt_gap.includes('{open_actions}') && DEFAULT_SETTINGS.prompt_gap.includes('{ruling}') && DEFAULT_SETTINGS.prompt_works.includes('{known}'))
 })
 
-test('the takeaway may only use numbers the app calculated', () => {
-  const prompts = [P('a'), P('b', { form: 'context' })]
-  const runs = [...times(10, (_, i) => cap('a', { answer: i < 2 ? 'Rupert and RivalCo.' : 'RivalCo.' })), ...times(10, () => cap('b', { answer: 'Rupert.' }))]
+test('the takeaway may only use numbers the app calculated, names the company, and points to the largest gap', () => {
+  const prompts = [P('a'), P('b', { form: 'context' }), P('c', { angle_no: 2, sort: 1 })]
+  const runs = [...times(10, (_, i) => cap('a', { answer: i < 2 ? 'Rupert and RivalCo.' : 'RivalCo.' })), ...times(10, () => cap('b', { answer: 'Rupert.' })), ...times(10, () => cap('c', { answer: 'RivalCo.' }))]
   const score = scoreRuns(runs, brands)
   const results = promptResults(prompts, runs, brands)
   const facts = takeawayFacts(score, results)
-  assert.ok(facts.includes('Mentioned: 60% (12 of 20 answers), margin ±20') && facts.includes('Prompts: 2 asked. The company is the brand named most on 1; others are named more on 1; ChatGPT names no companies on 0'))
-  assert.ok(facts.includes('Prompt "Bare ask 1": the company is named in 2 of 10 answers; named most: RivalCo (10 of 10)'))
-  assert.ok(takeawayOk('Rupert is named in 60% of answers. RivalCo is named in 10 of 10 answers on the bare ask. Work on that prompt first.', facts))
-  assert.ok(!takeawayOk('Rupert is named in 61% of answers. RivalCo leads. Work on it.', facts)) // a number that is not in the facts
+  assert.ok(facts.includes("The company's name: Rupert") && facts.includes('Mentioned: 40% (12 of 30 answers), margin ±17'))
+  assert.ok(facts.includes('Prompts: 3 asked. Rupert is the brand named most on 1; others are clearly named more on 2; 0 are close calls; ChatGPT names no companies on 0'))
+  // The widest gap first: 0 of 10 against 10 of 10, before 2 of 10 against 10 of 10.
+  assert.ok(facts.includes('The largest gap: prompt "Bare ask 2": Rupert is named in 0 of 10 answers; named most: RivalCo (10 of 10)'))
+  assert.ok(facts.includes('Another gap: prompt "Bare ask 1": Rupert is named in 2 of 10 answers; named most: RivalCo (10 of 10)'))
+  assert.ok(takeawayOk('Rupert is named in 40% of answers. RivalCo is named in 10 of 10 answers on Bare ask 2. Work on that prompt first.', facts))
+  assert.ok(!takeawayOk('The company is named in 40% of answers. RivalCo leads. Work on Bare ask 2.', facts)) // not called by its name
+  assert.ok(!takeawayOk('Rupert is named in 40% of answers. RivalCo dominates Bare ask 2. Work on it.', facts)) // a strong word
+  assert.ok(!takeawayOk('Rupert is named in 41% of answers. RivalCo leads. Work on it.', facts)) // a number that is not in the facts
   assert.ok(!takeawayOk('Rupert is named in more than half of answers. RivalCo leads. Work on it.', facts)) // a quantity in words
-  assert.ok(!takeawayOk('Rupert is named in 60% of answers. RivalCo leads.', facts)) // two sentences
-  assert.equal(plainTakeaway(score, results), 'Rupert is named in 60% of the answers (12 of 20). No tracked brand is named more often. The prompt to work on first is "Bare ask 1".')
-  const fine = takeawayFacts(scoreRuns(runs.slice(10), brands), promptResults(prompts, runs.slice(10), brands))
-  assert.ok(fine.includes('There is no prompt where others are named more: nothing here calls for action'))
+  assert.ok(!takeawayOk('Rupert is named in 40% of answers. RivalCo leads.', facts)) // two sentences
+  assert.equal(plainTakeaway(score, results), 'Rupert is named in 40% of the answers (12 of 30). RivalCo leads at 67%. The prompt to work on first is "Bare ask 2".')
+  const fine = takeawayFacts(scoreRuns(runs.slice(10, 20), brands), promptResults(prompts, runs.slice(10, 20), brands))
+  assert.ok(fine.includes('There is no clear gap: no prompt where others are clearly named more. Nothing here calls for action'))
 })
 
 test('pages are read only from public web addresses, and HTML becomes plain text with table rows kept', () => {
@@ -217,4 +300,27 @@ test('one place among the pages to read is kept for the company\'s own page, and
   const prompts = [P('b1'), P('mine', { angle_no: null, origin: 'user' })]
   const rs = promptResults(prompts, [cap('b1', { answer: 'RivalCo.' }), cap('mine', { answer: 'RivalCo.' })], brands)
   assert.deepEqual(rs.map((r) => r.label).sort(), ['Bare ask 1', 'Bare ask, your own'])
+})
+
+test('a saved reading counts only for the kind of result it was made for and the current way of reading; names are not quantities', () => {
+  const gap = { verdict: 'behind', close: false }
+  const close = { verdict: 'behind', close: true }
+  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, gap), true)
+  assert.equal(readingCurrent({ verdict: 'behind', close: null }, gap), false) // read the earlier way
+  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, close), false) // a gap then, a close call now
+  assert.equal(readingCurrent({ verdict: 'behind', close: true }, close), true) // nothing is read for a close call
+  assert.equal(readingCurrent({ verdict: 'first', v: 2 }, gap), false)
+  assert.equal(readingCurrent({ verdict: 'none' }, { verdict: 'none' }), true)
+  assert.equal(readingCurrent(null, gap), false)
+  // "Clutch" set aside covers "Clutch.co".
+  const r = promptResult(P('p'), times(10, () => cap('p', { answer: 'Clutch.co lists agencies.', tags: ['Clutch.co'] })), brands, { ignored: ['Clutch'] })
+  assert.deepEqual([r.verdict, r.onlyAside, r.ranking[0].ignored], ['none', true, true])
+  // A brand name with a number word in it does not fail the takeaway; a number word outside a name still does.
+  const facts = ["The company's name: Two Sigma", 'Mentioned: 40% (4 of 10 answers), margin ±30']
+  assert.ok(takeawayOk('Two Sigma is named in 40% of answers. Third Bridge leads. Work on the gap.', facts, ['Two Sigma', 'Third Bridge']))
+  assert.ok(!takeawayOk('Two Sigma is named in two of the answers. Third Bridge leads. Work on the gap.', facts, ['Two Sigma', 'Third Bridge']))
+  // A list number is stripped from a quote; a name that starts with a digit is kept.
+  assert.deepEqual(describedAs([{ id: 'a', answer: '3. 3M Consulting is a firm that helps founders plan a seed raise.' }], [/3M Consulting/]), ['3M Consulting is a firm that helps founders plan a seed raise.'])
+  assert.deepEqual(entityNames({ brand_entities: [{ name: '3M' }, { name: 'Q2' }, { name: '42' }, { name: 'x' }] }), ['3M', 'Q2'])
+  assert.deepEqual(['https://x.com/en/services/outreach', 'https://x.com/products/crm/pricing', 'https://x.com/how-to-raise-a-seed-round-fast', ''].map(pageKind), ['product', 'product', 'content', 'home'])
 })

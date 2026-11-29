@@ -31,8 +31,8 @@ const base = make(['RivalCo.', 'RivalCo.', 'RivalCo.', 'RivalCo and Rupert.'])
 const run1 = { id: 'run1', seq: 1, status: 'done', legacy: false, started_at: '2026-11-27T12:00:00Z', takeaway: 'Rupert is named in 5 of 12 answers.', ...base }
 const scenarioRuns = [{ id: 'run1', seq: 1, runs_per_prompt: 4, prompt_ids: ['p1', 'p2', 'p3'], cost: 0.048, est_cost: 0.048 }, { id: 'run2', seq: 2, runs_per_prompt: 4, prompt_ids: ['p1', 'p2', 'p3'], cost: 0.048, est_cost: 0.048 }]
 const results = [
-  { id: 'res1', scenario_run_id: 'run1', prompt_id: 'p1', verdict: 'behind', how: [{ name: 'RivalCo', how: 'own_page', pages: [{ ...RIVAL_PAGE, runs: 4 }] }], pages: [{ ...RIVAL_PAGE, ok: true }, { ...ARTICLE, ok: false, error: 'the site answered 403' }], analysis: { rivals: [{ name: 'RivalCo', why: 'Its page offers the service in the first line.' }], need: ['A page that offers outreach as a service', 'Fees, stated plainly', 'Who it is for'], fromWins: [] } },
-  { id: 'res2', scenario_run_id: 'run1', prompt_id: 'p2', verdict: 'first', how: [], pages: [{ ...HOME, ok: true }], analysis: { fit: 'The home page says what the prompt asks for.', lessons: [{ lesson: 'States the service in the first line.', evidence: 'Home page.' }] } },
+  { id: 'res1', scenario_run_id: 'run1', prompt_id: 'p1', verdict: 'behind', v: 2, how: [{ name: 'RivalCo', how: 'own_page', pages: [{ ...RIVAL_PAGE, runs: 4 }] }], pages: [{ ...RIVAL_PAGE, ok: true }, { ...ARTICLE, ok: false, error: 'the site answered 403' }], analysis: { rivals: [{ name: 'RivalCo', why: 'Its page offers the service in the first line.' }], need: ['A page that offers outreach as a service', 'Fees, stated plainly', 'Who it is for'], fromWins: [] } },
+  { id: 'res2', scenario_run_id: 'run1', prompt_id: 'p2', verdict: 'first', v: 2, how: [], pages: [{ ...HOME, ok: true }], analysis: { fit: 'The home page says what the prompt asks for.', lessons: [{ lesson: 'States the service in the first line.', evidence: 'Home page.' }] } },
 ]
 const evidence = { result_id: 'res1', situation_id: 's1', prompt_id: 'p1', code: 'F001', prompt: 'Bare ask 1', named: '1 of 4', at: '2026-11-27T13:00:00Z' }
 const actions = [
@@ -47,10 +47,10 @@ test('the report covers steps 1 to 6 with the numbers the page shows', () => {
   for (const h of ['## 1. Situation', '## 2. Persona', '## 3. Prompts', '## 4. Run', '## 5. Results', '### Results by prompt', '## 6. Actions']) assert.ok(md.includes(h), h)
   assert.ok(md.includes('**Rupert** · Scenario F001 · Baseline of 2026-11-27 · 12 runs on ChatGPT (gpt-6)'))
   assert.ok(md.includes('### Bare ask') && md.includes('### With context') && md.includes('I am a founder \\| two months in') === false) // the prompt is quoted as written
-  assert.ok(md.includes('3 prompts. You are the brand named most on 1; others are named more on 1; ChatGPT recommends no companies on 1.'))
+  assert.ok(md.includes('3 prompts. You are the brand named most on 1; others are clearly named more on 1; 0 are close calls; ChatGPT recommends no companies on 1.'))
   // Others are named more: who, how, the funnel, the estimate and the actions.
   assert.ok(md.includes('#### Bare ask 1: Others are named more') && md.includes('- **Named most:** 1. RivalCo (4 of 4), 2. Rupert (you) (1 of 4)'))
-  assert.ok(md.includes('  - RivalCo: 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
+  assert.ok(md.includes('  - **RivalCo:** 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
   assert.ok(md.includes('  - A page of the company was found and not used: 3 of 3 (most often https://heyrupert.com/articles/a/)'))
   assert.ok(md.includes('- **What you need to have (AI estimate):**\n  - A page that offers outreach as a service') && md.includes('- **From what already works:** no lesson from the prompts you win fits this one.'))
   assert.ok(md.includes('  - New commercial page: A page for investor outreach (done)') && md.includes('- **Pages that could not be read:** heyrupert.com (the site answered 403)'))
