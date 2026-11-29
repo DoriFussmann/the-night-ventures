@@ -34,6 +34,10 @@ export const structureText = (companyId, text) => post("structure", companyId, {
 /** A suggested name and the saved Situations these fields overlap with. Nothing is saved. */
 export const checkSituation = (companyId, fields, situationId = "") => post("check", companyId, { fields, situationId });
 export const buildPersona = (companyId, situationId) => post("persona", companyId, { situationId });
+/** Writes the company's buyer profile again from its ICP. */
+export const extractProfile = (companyId) => post("profile", companyId);
+/** The check before freezing: a reader who sees only the prompts flags any that steer, list kinds of solution, or repeat another angle. */
+export const reviewPrompts = (companyId, situationId) => post("review", companyId, { situationId });
 /** All prompts again, or with promptId only that one, on a new angle. */
 export const writePrompts = (companyId, situationId, promptId = "") => post("prompts", companyId, { situationId, promptId });
 /** Opens a Run (the Baseline if the Scenario has none). Nothing is asked of ChatGPT yet. */
@@ -51,6 +55,19 @@ export const writeCard = (companyId, scenarioRunId, groupId) => post("card", com
 /** Marks Opportunities whose brief went live as Acted on, and judges the Insights behind acted-on Opportunities. */
 export const syncScenario = (companyId, situationId) => post("sync", companyId, { situationId });
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
+
+/** The company's buyer profile (who the buyer is, taken once from the ICP), or null. */
+export async function loadProfile(companyId) {
+  const res = await supabase.from("fo_buyer_profiles").select("*").eq("company_id", companyId).maybeSingle();
+  return res.error ? null : res.data;
+}
+
+/** Saves the user's edit of the buyer profile; with approve, marks it approved. */
+export async function saveProfile(companyId, profile, approve) {
+  const at = new Date().toISOString();
+  const row = { company_id: companyId, profile, updated_at: at, ...(approve ? { confirmed_at: at } : {}) };
+  return ok(await supabase.from("fo_buyer_profiles").upsert(row, { onConflict: "company_id" }).select("*").single(), "Buyer profile");
+}
 
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {
@@ -215,7 +232,7 @@ export async function savePromptText(prompt, text) {
     return ok(await supabase.from("fo_prompts").update({ prompt: text, updated_at: new Date().toISOString() }).eq("id", prompt.id).select("*").single(), "Prompt");
   }
   // The new wording is saved first, so a failed save leaves the old prompt in place.
-  const row = { company_id: prompt.company_id, situation_id: prompt.situation_id, form: prompt.form, prompt: text, sort: prompt.sort, origin: prompt.origin, angle: prompt.angle };
+  const row = { company_id: prompt.company_id, situation_id: prompt.situation_id, form: prompt.form, prompt: text, sort: prompt.sort, origin: prompt.origin, angle: prompt.angle, angle_no: prompt.angle_no ?? null };
   const made = ok(await supabase.from("fo_prompts").insert(row).select("*").single(), "Prompt");
   ok(await supabase.from("fo_prompts").update({ archived_at: new Date().toISOString() }).eq("id", prompt.id), "Prompt");
   return made;
