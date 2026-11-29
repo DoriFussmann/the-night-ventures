@@ -117,6 +117,18 @@ export async function trackBrand(companyId, name, brands) {
   return ok(await supabase.from("pt_brands").insert(row).select("id, name, is_own").single(), "Brand");
 }
 
+/**
+ * Says that a name ChatGPT used is the company itself (a founder's name, a product name): it becomes another
+ * name of the company's own brand, so answers that use it count as naming the company.
+ */
+export async function aliasOwnBrand(companyId, name) {
+  const alias = String(name).trim().slice(0, 80);
+  const own = ok(await supabase.from("pt_brands").select("id, name, name_patterns").eq("company_id", companyId).eq("is_own", true).order("sort").limit(1).maybeSingle(), "Brand");
+  if (!own) throw new Error("This company has no brand of its own on the tracked list yet. Add it in AEO Playbook › Prompt Tests first.");
+  const names = [...new Set([...(own.name_patterns?.length ? own.name_patterns : [own.name]), alias])];
+  return ok(await supabase.from("pt_brands").update({ name_patterns: names }).eq("id", own.id).select("id, name, name_patterns").single(), "Brand");
+}
+
 /** The company's list of actions, from every Scenario: articles to write and changes to make by hand. */
 export async function loadActions(companyId) {
   return ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").limit(500), "Actions") || [];

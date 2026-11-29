@@ -78,3 +78,13 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Removed:** Query Groups, Opportunity / Win / Skip, the opportunity score, difficulty, the 80/20 marker, cards, the Insights bank, Moved / Not moved, and the push to AEO Generation. Their tables are kept, unread. Why: grouping searches by AI was the weakest part (broad, overlapping groups), and re-runs depended on sorting new searches into old groups. Prompts are frozen, so they compare cleanly.
 - **Pages that need a browser** are read through DataForSEO, the service the app already pays for (CEO suggested it). OpenVC's pages failed on every card before this.
 
+## 2026-11-29 · Fan-Out: fixes after the first real reading (F002) (CEO: go)
+- **What the first reading showed:** the counts were right, the recommendations were not usable. Two near-identical actions for the whole Scenario; three prompts with different gaps merged into them; three lessons forced onto every losing prompt; a one-answer lead (3 of 7 against 2 of 7) treated as a gap; no commercial page although ChatGPT cited providers' home and product pages.
+- **Close call:** a lead of fewer than 3 of 10 answers is not read and gets no action.
+- **The app rules on the kind of action**, from the kind of pages ChatGPT cited; the AI no longer chooses it. Why: the rule was in the AI's instructions and it did not follow it.
+- **Lessons:** at most one on a losing prompt, tied to a search of that prompt. Lessons are collapsed by reusing the wording on file.
+- **Actions:** one or two per prompt; merged only when the same kind and the same page.
+- **Ignored brands** are shown but are not competitors (Claude's proposal; the CEO did not object). They do not decide a result.
+- **How ChatGPT described each brand** is given to the AI with the pages. OpenVC and GMAV block the plain reader and DataForSEO alike (403), so their pages cannot be read; the answers still say why they were named.
+- **Cause:** a page that matches the prompt is not proof it is why the company was named (the old prompts carry the same words as the pages). The paired prompts show the effect of context directly: each card shows the count for the same question asked the other way.
+

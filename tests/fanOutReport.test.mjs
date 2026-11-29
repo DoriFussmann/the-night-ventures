@@ -47,10 +47,10 @@ test('the report covers steps 1 to 6 with the numbers the page shows', () => {
   for (const h of ['## 1. Situation', '## 2. Persona', '## 3. Prompts', '## 4. Run', '## 5. Results', '### Results by prompt', '## 6. Actions']) assert.ok(md.includes(h), h)
   assert.ok(md.includes('**Rupert** · Scenario F001 · Baseline of 2026-11-27 · 12 runs on ChatGPT (gpt-6)'))
   assert.ok(md.includes('### Bare ask') && md.includes('### With context') && md.includes('I am a founder \\| two months in') === false) // the prompt is quoted as written
-  assert.ok(md.includes('3 prompts. You are the brand named most on 1; others are named more on 1; ChatGPT recommends no companies on 1.'))
+  assert.ok(md.includes('3 prompts. You are the brand named most on 1; others are clearly named more on 1; 0 are close calls; ChatGPT recommends no companies on 1.'))
   // Others are named more: who, how, the funnel, the estimate and the actions.
   assert.ok(md.includes('#### Bare ask 1: Others are named more') && md.includes('- **Named most:** 1. RivalCo (4 of 4), 2. Rupert (you) (1 of 4)'))
-  assert.ok(md.includes('  - RivalCo: 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
+  assert.ok(md.includes('  - **RivalCo:** 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
   assert.ok(md.includes('  - A page of the company was found and not used: 3 of 3 (most often https://heyrupert.com/articles/a/)'))
   assert.ok(md.includes('- **What you need to have (AI estimate):**\n  - A page that offers outreach as a service') && md.includes('- **From what already works:** no lesson from the prompts you win fits this one.'))
   assert.ok(md.includes('  - New commercial page: A page for investor outreach (done)') && md.includes('- **Pages that could not be read:** heyrupert.com (the site answered 403)'))

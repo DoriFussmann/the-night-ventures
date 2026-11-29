@@ -29,6 +29,7 @@ import {
 } from "../../../lib/fan-out/core.js";
 import {
   addPrompt,
+  aliasOwnBrand,
   buildPersona,
   checkSituation,
   createSituation,
@@ -65,6 +66,10 @@ import {
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
+import { kindOfResult } from "../../../lib/fan-out/results.js";
+
+/** The kinds of result whose pages are read: where the company is named most, and where others are clearly named more. */
+const READ = new Set(["first", "gap"]);
 import CompareBlock from "./fanOut/Compare";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
@@ -754,14 +759,25 @@ export default function FanOut() {
     }
   });
 
+  // An ignored brand is still shown where it is named, but it no longer decides a prompt's result: the results are counted again.
   const doIgnore = (name) => guard("track", async () => {
     await ignoreBrand(companyId, name);
     setMap(await loadContentMap(companyId));
+    await refreshScore(situation.id);
   });
 
   const doRestore = (name) => guard("track", async () => {
     await restoreBrand(companyId, name);
     setMap(await loadContentMap(companyId));
+    await refreshScore(situation.id);
+  });
+
+  // A name ChatGPT used for the company itself (a founder, a product) becomes another name of its own brand.
+  const doOwn = (name) => guard("track", async () => {
+    if (!window.confirm(`Count "${name}" as ${map.brands.find((b) => b.is_own)?.name || "your company"}? Answers that use this name will count as naming you, in every Scenario.`)) return;
+    await aliasOwnBrand(companyId, name);
+    setMap(await loadContentMap(companyId));
+    await refreshScore(situation.id);
   });
 
   // Mentions the AI left without a label are asked again when the summary is opened, once per Run per visit.
@@ -806,12 +822,12 @@ export default function FanOut() {
       if (run) {
         const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId).map((r) => r.prompt_id));
         // The prompts the company wins are read first: their lessons are offered to the prompts where others are named more.
-        const rank = { first: 0, behind: 1, none: 2 };
-        const todo = [...run.prompts].sort((a, b) => rank[a.verdict] - rank[b.verdict]).filter((p) => !have.has(p.promptId));
+        const rank = { first: 0, gap: 1, close: 2, none: 3 };
+        const todo = [...run.prompts].sort((a, b) => rank[kindOfResult(a)] - rank[kindOfResult(b)]).filter((p) => !have.has(p.promptId));
         let n = 0;
         for (const p of todo) {
           n += 1;
-          if (p.verdict !== "none") setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
+          if (READ.has(kindOfResult(p))) setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
           // One prompt that fails does not stop the others; it can be read again from its own button.
           await analyzePrompt(companyId, runId, p.promptId).catch(() => null);
         }
@@ -828,7 +844,7 @@ export default function FanOut() {
   };
 
   const doAnalyze = () => guard("analyze", async () => {
-    const again = scoredRun.prompts.every((p) => p.verdict === "none" || results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId));
+    const again = scoredRun.prompts.every((p) => !READ.has(kindOfResult(p)) || results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId));
     if (again && read && !window.confirm("This reads the pages again, as they are now, and writes every estimate again. Actions that came from this Run and are still open are replaced; done ones are kept. Go on?")) return;
     await analyze(scoredRun.id, { again });
   });
@@ -1171,7 +1187,7 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} prompts, others named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
+              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} prompts, others clearly named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
                 {scenarioRuns.length === 0 && <p className="text-xs text-muted-foreground">The results appear after the first Run.</p>}
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1181,7 +1197,7 @@ export default function FanOut() {
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} />}
-                {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} />}
+                {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 

@@ -224,7 +224,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
  * The second card: brands ChatGPT named in the answers that are not on the tracked list. This is competition
  * the company has not listed yet. Track adds one to the list in a click; Ignore takes it off this card.
  */
-export function DiscoveredCard({ run, ignored = [], working, onTrack, onIgnore, onRestore }) {
+export function DiscoveredCard({ run, ignored = [], working, onTrack, onIgnore, onRestore, onOwn }) {
   if (!run) return null;
   const s = run.score;
   // An ignored brand stays ignored under any of its spellings.
@@ -251,6 +251,7 @@ export function DiscoveredCard({ run, ignored = [], working, onTrack, onIgnore, 
       <span className="flex gap-1.5">
         <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onTrack(d.name)}><Plus className="mr-1 h-3.5 w-3.5" />Track</Button>
         <Button type="button" size="sm" variant="ghost" disabled={working} onClick={() => onIgnore(d.name)}><EyeOff className="mr-1 h-3.5 w-3.5" />Ignore</Button>
+        {onOwn && <button type="button" className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} title="This name is your company (a founder, a product): answers that use it will count as naming you" onClick={() => onOwn(d.name)}>It&apos;s us</button>}
       </span>
     </li>
   );

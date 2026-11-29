@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { compareRuns } from "../../../../lib/fan-out/compare.js";
 import { SummaryCard, runName } from "./Score";
-import { VERDICTS } from "../../../../lib/fan-out/results.js";
+import { RESULTS } from "../../../../lib/fan-out/results.js";
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
@@ -82,9 +82,9 @@ export default function CompareBlock({ data, baselineId, actions = [] }) {
                   <span className="tabular-nums text-foreground">named in {p.before.named.x} of {p.before.named.n} then, {p.now.named.x} of {p.now.named.n} now</span>
                   <Verdict real={p.real} good={p.change > 0} />
                 </div>
-                {(p.before.verdict !== p.now.verdict || p.done.length > 0) && (
+                {(p.before.kind !== p.now.kind || p.done.length > 0) && (
                   <p className="mt-0.5 text-muted-foreground">
-                    {p.before.verdict !== p.now.verdict && <>{VERDICTS[p.before.verdict]} then, {VERDICTS[p.now.verdict].toLowerCase()} now{p.now.leader ? ` (${p.now.leader})` : ""}. </>}
+                    {p.before.kind !== p.now.kind && <>{RESULTS[p.before.kind]} then, {RESULTS[p.now.kind].toLowerCase()} now{p.now.leader ? ` (${p.now.leader})` : ""}. </>}
                     {p.done.length > 0 && <>Done in between: {p.done.map((d) => `${d.title} (${day(d.done_at)})`).join(" · ")}.</>}
                   </p>
                 )}
