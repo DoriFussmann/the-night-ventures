@@ -73,3 +73,28 @@ test('a later Run adds the comparison with the Baseline, prompt by prompt', () =
   // The pages of this Run were not read: the report says so instead of showing the earlier Run's estimate.
   assert.ok(md.includes('- *The pages were not read.*'))
 })
+
+test('the report of a new-format Scenario shows the Situation and Intent, the six personas, the prompts by persona, and results by persona', () => {
+  const keys = ['new', 'knows', 'veteran', 'speed', 'cost', 'quality']
+  const styles = ['polished', 'everyday', 'rough']
+  const ps = keys.flatMap((persona, pi) => styles.map((style, si) => ({ id: `${persona}-${style}`, form: 'medium', persona, style, origin: 'ai', sort: pi * 3 + si, prompt: `${persona} ${style}: who runs investor outreach?` })))
+  const caps = ps.flatMap((p) => Array.from({ length: 5 }, (_, i) => cap(p.id, 'medium', p.persona === 'cost' ? 'RivalCo.' : i < 3 ? 'Rupert is the **pick**.' : 'RivalCo.', [RIVAL_PAGE])))
+  const rs = promptResults(ps, caps, brands)
+  const run = { id: 'run9', seq: 1, status: 'done', legacy: false, started_at: '2026-11-29T12:00:00Z', takeaway: '', score: scoreRuns(caps, brands), prompts: rs, rollup: rollup(rs) }
+  const fresh = {
+    id: 's9', code: 'F009', title: '9 | Founder Stuck After Outreach | Intent: Comparison', description: 'A founder emailed investors for three weeks and got no reply.', intent: 'comparison', comments: '',
+    personas: keys.map((key) => ({ key, text: `The ${key} founder.` })), persona_confirmed_at: '2026-11-29T10:00:00Z', prompts_confirmed_at: '2026-11-29T10:05:00Z', baseline_run_id: 'run9',
+  }
+  const md = buildReport({ company: 'Rupert', situation: fresh, prompts: ps, run, allRuns: [run], scenarioRuns: [{ id: 'run9', seq: 1, runs_per_prompt: 5, prompt_ids: ps.map((p) => p.id), cost: 0.36, est_cost: 0.36 }], results: [], actions: [] })
+  assert.ok(md.includes('| Situation | A founder emailed investors for three weeks and got no reply. |') && md.includes('| Intent | Comparison: "Who are the providers? Which ones should I look at?" |'))
+  assert.ok(md.includes('## 2. Personas') && md.includes('### By experience') && md.includes('### By priority') && md.includes('- **Cost** (Watches the budget. Wants to know what it costs before anything else.) The cost founder.'))
+  assert.ok(md.includes('18 prompts, frozen 2026-11-29') && md.includes('### New to this\n\n**Polished**\n\n> new polished: who runs investor outreach?'))
+  assert.ok(md.includes('### Results by persona') && md.includes('6 personas. You are the brand named most on 5; others are clearly named more on 1'))
+  assert.ok(md.includes('#### Cost · By priority: Others are named more') && md.includes('> **Rough:** cost rough: who runs investor outreach?') && md.includes('- **You were named, by wording:** Polished 0 of 5 · Everyday 0 of 5 · Rough 0 of 5'))
+  // Every answer is of one prompt type: no split by type.
+  assert.ok(!md.includes('By prompt type') && !md.includes('| Medium |'))
+  assert.ok(!md.includes('Direction'))
+  // An earlier-format Scenario says so, and has no personas.
+  const old = buildReport({ company: 'Rupert', situation, prompts, run: run1, allRuns: [run1], scenarioRuns, results, actions })
+  assert.ok(old.includes('Written in an earlier format') && old.includes('it has no personas') && old.includes('| Situation | A founder. No replies. Raise a round. |') && old.includes('### Results by prompt'))
+})

@@ -7,11 +7,9 @@ import { loadEngineSettings, saveEngineSettings } from "../tools/fanOut/api";
 
 const inputClass = "h-8 w-20 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
 const PROMPTS = [
-  ["prompt_structure", "Sorting free text into the Situation fields", "{text}"],
-  ["prompt_check", "Naming a Situation and checking the bank for overlap", "{who} {trigger} {goal} {stage} {additional_comments} {bank}"],
-  ["prompt_profile", "Buyer profile: who the buyer is, taken once from the ICP", "{icp}"],
-  ["prompt_persona", "Prompt for the persona", "{profile} {who} {trigger} {goal} {stage} {additional_comments}"],
-  ["prompt_prompts", "Prompt for the prompts", "{who} {trigger} {goal} {stage} {additional_comments} {level} {vocabulary} {direction_rule} {angle_1} {angle_2} {angle_3} {bare_range} {context_range}"],
+  ["prompt_check", "Naming a Situation and finding close ones in the bank", "{situation} {intent} {additional_comments} {bank}"],
+  ["prompt_personas", "The six personas", "{situation} {intent} {intent_rule} {additional_comments} {types}"],
+  ["prompt_prompts", "The prompts: three styles per persona", "{situation} {intent} {intent_rule} {additional_comments} {personas} {styles} {sentences} {words}"],
   ["prompt_review", "Check before freezing (sees only the prompts)", "{prompts}"],
   ["prompt_labels", "Mention labels (Recommended / Listed / Qualified)", "{answers}"],
   ["prompt_works", "Results: what works, where the company is named most", "{runs} {named} {prompt} {pair} {searches} {quotes} {pages} {known}"],
@@ -42,6 +40,7 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
   const num = (key, min, max) => (
     <input type="number" min={min} max={max} className={inputClass} value={s[key]} onChange={(e) => setS({ ...s, [key]: Math.max(min, Math.min(max, Math.round(Number(e.target.value) || min))) })} />
   );
+  const text = (key) => <input className={inputClass} value={s[key]} onChange={(e) => setS({ ...s, [key]: e.target.value.slice(0, 12) })} />;
   const share = (group, key) => (
     <input type="number" min={1} max={100} className={inputClass} value={pct(s[group][key])} onChange={(e) => setS({ ...s, [group]: { ...s[group], [key]: Math.max(1, Math.min(100, Math.round(Number(e.target.value) || 1))) / 100 } })} />
   );
@@ -50,6 +49,7 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
     setNote("");
     try {
       if (s.signal.occasional >= s.signal.strong) throw new Error("Occasional must start below Strong.");
+      if (!String(s.prompt_sentences).trim() || !String(s.prompt_words).trim()) throw new Error("Fill in the sentences and the words per prompt.");
       for (const [key, label, fields] of PROMPTS) {
         const missing = fields.split(" ").filter((f) => !String(s[key]).includes(f));
         if (missing.length) throw new Error(`"${label}" is missing ${missing.join(", ")}. Put ${missing.length === 1 ? "it" : "them"} back, or reset the prompt.`);
@@ -83,9 +83,10 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
         <div className="mt-3 space-y-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Prompts and runs</p>
-            {row("Prompts per Scenario", <span className="text-foreground">6</span>, "Three angles (the persona's What matters), each as a Bare ask and an Ask with context.")}
-            {row("Sentence ranges", <span className="flex gap-2">{[["bare", "Bare ask"], ["context", "With context"]].map(([f, label]) => <label key={f} className="flex items-center gap-1 text-muted-foreground">{label}<input className={inputClass} value={s.ranges[f]} onChange={(e) => setS({ ...s, ranges: { ...s.ranges, [f]: e.target.value.slice(0, 12) } })} /></label>)}</span>)}
-            {row("Runs per prompt", num("runs_per_prompt", 1, 10), "For new Scenarios. Each Scenario can change its own.")}
+            {row("Prompts per Scenario", <span className="text-foreground">18</span>, "Six personas, three styles each. The three prompts of a persona ask the same question.")}
+            {row("Sentences per prompt", text("prompt_sentences"), "The same for every style.")}
+            {row("Words per prompt", text("prompt_words"), "About this many. The same for every style: style changes how a prompt is written, never how long it is.")}
+            {row("Runs per prompt", num("runs_per_prompt", 1, 10), "For new Scenarios. Each Scenario can change its own. With 5, each persona is read on 15 answers.")}
             {row("Re-run reminder", num("reminder_days", 1, 365), "days after the last Run. Shown in the tool only.")}
           </div>
           <div>
@@ -96,8 +97,8 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Results</p>
-            {row("Pages read per prompt", num("pages_per_prompt", 0, 8), "The pages behind the brands named most, and your own. A page that needs a browser is loaded through the scraping service.")}
-            {row("ChatGPT names companies when", <span className="text-foreground">3 of 10 answers</span>, "name at least one. Below that the prompt needs no action.")}
+            {row("Pages read per result", num("pages_per_prompt", 0, 8), "Per persona (or per prompt, for earlier Scenarios). The pages behind the brands named most, and your own. A page that needs a browser is loaded through the scraping service.")}
+            {row("ChatGPT names companies when", <span className="text-foreground">3 of 10 answers</span>, "name at least one. Below that there is nothing to do.")}
           </div>
           <div className="space-y-3">
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">AI prompts <span className="normal-case tracking-normal">· the words in {"{braces}"} are filled in by the app and must stay</span></p>

@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Fold, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
-import { ACTION_TYPES, HOW, RESULTS, RULINGS, funnelLines, kindOf, kindOfResult, readingCurrent } from "../../../../lib/fan-out/results.js";
+import { ACTION_TYPES, HOW, RESULTS, RULINGS, byPersona, funnelLines, kindOf, kindOfResult, readingCurrent, styleLine } from "../../../../lib/fan-out/results.js";
+import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
 
 const TONE = {
   none: "border-border bg-muted text-muted-foreground",
@@ -72,8 +73,8 @@ function Works({ r, saved }) {
             <ul className="mt-1 list-disc space-y-1 pl-4">
               {a.lessons.map((l) => <li key={l.lesson}>{l.lesson} <span className="text-muted-foreground">{l.evidence}</span></li>)}
             </ul>
-          ) : !a.fit && <span className="text-muted-foreground">No lesson could be drawn: no page of yours could be read for this prompt.</span>}
-          {(a.lessons || []).length > 0 && <span className="mt-1 block text-muted-foreground">These lessons are offered to the prompts where others are named more, and used there only when they fit.</span>}
+          ) : !a.fit && <span className="text-muted-foreground">No lesson could be drawn: no page of yours could be read here.</span>}
+          {(a.lessons || []).length > 0 && <span className="mt-1 block text-muted-foreground">These lessons are offered where others are named more, and used there only when they fit.</span>}
         </Line>
       )}
     </>
@@ -104,7 +105,7 @@ function Gap({ r, saved, actions }) {
       </Line>
       {(r.ownVoice?.reservations || []).length > 0 && (
         <Line label="What ChatGPT says about you">
-          <span className="block text-muted-foreground">Where it does name you, in this Run. A reservation that matches what this prompt asks for explains the gap better than any page.</span>
+          <span className="block text-muted-foreground">Where it does name you, in this Run. A reservation that matches what is asked here explains the gap better than any page.</span>
           <ul className="mt-0.5 space-y-0.5">{r.ownVoice.reservations.map((q) => <li key={q}>“{q}”</li>)}</ul>
         </Line>
       )}
@@ -127,7 +128,7 @@ function Gap({ r, saved, actions }) {
           <Line label="From what already works" by="ai">
             {(a.fromWins || []).length ? (
               <ul className="list-disc space-y-1 pl-4">{a.fromWins.map((w) => <li key={w.lesson}>{w.how} <span className="text-muted-foreground">Lesson{w.source ? ` from ${w.source}` : ""}: {w.lesson}{w.search ? ` It answers the search “${w.search}”.` : ""}</span></li>)}</ul>
-            ) : <span className="text-muted-foreground">No lesson from the prompts you win fits this one. That is normal: a lesson is used only when it helps.</span>}
+            ) : <span className="text-muted-foreground">No lesson from where you are named most fits this one. That is normal: a lesson is used only when it helps.</span>}
           </Line>
           <Line label="Actions">
             {actions.length ? (
@@ -154,16 +155,30 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
       <button type="button" className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
         <span className="shrink-0 text-xs font-medium text-foreground">{r.label}</span>
-        <span className="min-w-0 flex-1 basis-60 truncate text-xs text-muted-foreground">{r.text}</span>
+        {r.persona && <span className="shrink-0 text-xs text-muted-foreground">{PERSONA_SETS[r.set]?.label}</span>}
+        <span className="min-w-0 flex-1 basis-60 truncate text-xs text-muted-foreground">{r.persona ? styleLine(r) || r.prompts[0]?.text : r.text}</span>
         <Chip tone={TONE[kind]}>{RESULTS[kind]}</Chip>
         {r.own && r.recommends && <Chip>You: {r.own.x} of {r.runs}</Chip>}
       </button>
       {open && (
         <div className="border-t border-border px-3 pb-2.5">
           <div className="divide-y divide-border/60">
-            <Line label="The prompt"><span className="whitespace-pre-wrap">{r.text}</span>{r.angle && <span className="block text-muted-foreground">Angle{r.angleNo ? ` ${r.angleNo}` : ""}: {r.angle}</span>}</Line>
+            {r.persona ? (
+              <Line label="The prompts">
+                <span className="block text-muted-foreground">Three wordings of one question, typed by the same kind of person. Read together.</span>
+                <ul className="mt-1 space-y-1">
+                  {r.prompts.map((p) => {
+                    const count = (r.byStyle || []).find((b) => b.style === p.style && b.x != null);
+                    return <li key={p.id}><span className="font-medium">{p.style ? STYLE_BY_KEY[p.style].label : "Your own"}</span>{count && <span className="text-muted-foreground"> · you were named in {count.x} of {count.n}</span>}<span className="block whitespace-pre-wrap">{p.text}</span></li>;
+                  })}
+                </ul>
+                {styleLine(r) && <span className="mt-1 block text-muted-foreground">{styleLine(r)}</span>}
+              </Line>
+            ) : (
+              <Line label="The prompt"><span className="whitespace-pre-wrap">{r.text}</span>{r.angle && <span className="block text-muted-foreground">Angle{r.angleNo ? ` ${r.angleNo}` : ""}: {r.angle}</span>}</Line>
+            )}
             {r.verdict === "none" ? (
-              <Line label="Result">{r.onlyAside ? `ChatGPT named companies in ${r.namesAny} of ${r.runs} answers, but only ones you set aside (${r.ranking.filter((x) => x.ignored).map((x) => x.name).join(", ")}). None of them is a competitor for this prompt, so there is nothing to do here.` : `ChatGPT named a company in ${r.namesAny} of ${r.runs} answers. It does not answer this prompt by recommending companies, so there is nothing to do here.`}</Line>
+              <Line label="Result">{r.onlyAside ? `ChatGPT named companies in ${r.namesAny} of ${r.runs} answers, but only ones you set aside (${r.ranking.filter((x) => x.ignored).map((x) => x.name).join(", ")}). None of them is a competitor here, so there is nothing to do.` : `ChatGPT named a company in ${r.namesAny} of ${r.runs} answers. It does not answer ${r.persona ? "these prompts" : "this prompt"} by recommending companies, so there is nothing to do here.`}</Line>
             ) : (
               <>
                 <Line label="Named most">
@@ -191,17 +206,21 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
 }
 
 /**
- * Results, prompt by prompt: where ChatGPT names no companies (nothing to do), where the company is named most
- * (what works), and where others are named more (why, and what the company needs to have).
+ * Results, persona by persona (prompt by prompt for Scenarios written before personas): where ChatGPT names no
+ * companies (nothing to do), where the company is named most (what works), and where others are named more (why,
+ * and what the company needs to have).
  */
 export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead, startOpen = false }) {
   if (!run) return null;
   const list = run.prompts || [];
+  const perPersona = byPersona(list);
+  const unit = perPersona ? "persona" : "prompt";
+  const per = list[0]?.byStyle?.[0]?.n;
   // A reading counts only while the prompt still has the kind of result it was made for.
   const rowOf = (id) => results.find((x) => x.prompt_id === id && x.scenario_run_id === run.id) || null;
   const savedOf = (id) => { const row = rowOf(id); const r = list.find((x) => x.promptId === id); return readingCurrent(row, r) ? row : null; };
   const actionsOf = (saved) => (saved ? actions.filter((a) => (a.evidence || []).some((e) => e.result_id === saved.id)) : []);
-  // To read: prompts never read, and prompts whose result changed since they were read (a brand set aside, a new name for you).
+  // To read: results never read, and results that changed since they were read (a brand set aside, a new name for you).
   const unread = list.filter((r) => !savedOf(r.promptId) && (["first", "gap"].includes(kindOfResult(r)) || rowOf(r.promptId))).length;
   const changed = list.filter((r) => rowOf(r.promptId) && !savedOf(r.promptId)).length;
   const groups = [
@@ -212,15 +231,15 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
   ];
   return (
     <SummaryCard
-      title="Results by prompt"
-      hint={`${list.length} prompts, each asked ${list[0]?.runs ?? 0} times. The latest Run.`}
+      title={`Results by ${unit}`}
+      hint={perPersona ? `${list.length} ${list.length === 1 ? "persona" : "personas"}, each asked ${list[0]?.runs ?? 0} times: three wordings of one question${per ? `, ${per} times each` : ""}. The latest Run.` : `${list.length} prompts, each asked ${list[0]?.runs ?? 0} times. The latest Run.`}
       right={(
         <Button type="button" size="sm" variant={unread ? "default" : "outline"} disabled={working} onClick={onAnalyze}>
           {busy === "analyze" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{unread ? "Read the pages" : "Read all again"}
         </Button>
       )}
     >
-      {changed > 0 && !progress && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{changed === 1 ? "One prompt has" : `${changed} prompts have`} a reading that is out of date: the brand list changed, or the way pages are read did. Read the pages to bring the readings and the actions in step 6 up to date.</p>}
+      {changed > 0 && !progress && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{changed === 1 ? `One ${unit} has` : `${changed} ${unit}s have`} a reading that is out of date: the brand list changed, or the way pages are read did. Read the pages to bring the readings and the actions in step 6 up to date.</p>}
       {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
       <ul className="grid gap-2 sm:grid-cols-4">
         {groups.map(([kind, key, label]) => (
@@ -240,9 +259,10 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
           </div>
         );
       })}
-      <Fold title="How to read this" figure="what the three kinds of result mean, and what is counted or estimated">
-        <p className="text-foreground"><span className="font-medium">No companies recommended:</span> ChatGPT named a company in fewer than 3 of 10 answers. It is not thinking in terms of recommending, so there is nothing to do.</p>
-        <p className="text-foreground"><span className="font-medium">You are named most:</span> no brand is named in more answers than you. The card shows which of your pages ChatGPT cited, and the estimate of what on them fits the prompt.</p>
+      <Fold title="How to read this" figure="what the kinds of result mean, and what is counted or estimated">
+        {perPersona && <p className="text-foreground"><span className="font-medium">By persona:</span> a handful of answers to one prompt is too few to read, so each persona is read on its three prompts together. They ask the same question in three writing styles; the count for each style shows whether the wording changed the result.</p>}
+        <p className="text-foreground"><span className="font-medium">No companies recommended:</span> ChatGPT named a company in fewer than 3 of 10 answers. It is not thinking in terms of recommending, so there is nothing to do. On a Discovery Scenario this is common.</p>
+        <p className="text-foreground"><span className="font-medium">You are named most:</span> no brand is named in more answers than you. The card shows which of your pages ChatGPT cited, and the estimate of what on them fits what was asked.</p>
         <p className="text-foreground"><span className="font-medium">Others are named more:</span> a clear gap. The card shows up to three brands named in more answers than you, how ChatGPT described them, the pages cited in the answers that name them, and how far your own pages got: not found, found and not used, or cited without you being named. The app rules on the kind of action from the pages ChatGPT used; the AI writes it.</p>
         <p className="text-foreground"><span className="font-medium">Close call:</span> others lead by fewer than 3 of 10 answers. At this number of answers that is no more than chance produces, so nothing is read and no action is proposed.</p>
         <p className="text-muted-foreground">The counts are the app&apos;s. Lines marked “estimate” are the AI&apos;s reading of the pages ChatGPT cited: we can see what it searched and cited, not why it chose those pages. The next Run tests the estimate.</p>
@@ -262,7 +282,7 @@ function ActionRow({ a, working, onChange, startOpen = false }) {
           {!article && <Chip>{ACTION_TYPES[a.type]?.label || a.type}</Chip>}
           <span className={`min-w-0 font-medium ${a.status === "dismissed" ? "text-muted-foreground line-through" : "text-foreground"}`}>{a.title}</span>
         </button>
-        <span className="text-muted-foreground">{[...new Set((a.evidence || []).map((e) => e.code))].join(", ")}{(a.evidence || []).length > 1 ? ` · ${(a.evidence || []).length} prompts` : ""}</span>
+        <span className="text-muted-foreground">{[...new Set((a.evidence || []).map((e) => e.code))].join(", ")}{(a.evidence || []).length > 1 ? ` · from ${(a.evidence || []).length} results` : ""}</span>
         {a.status === "open" && !article && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>}
         {a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
         {a.status === "done" && <span className="text-emerald-800">Done {day(a.done_at)}</span>}
@@ -274,7 +294,7 @@ function ActionRow({ a, working, onChange, startOpen = false }) {
           <Line label="Why" by="ai">{a.why || "–"}</Line>
           {article && <Line label="What to cover" by="ai"><ul className="list-disc space-y-0.5 pl-4">{(a.cover || []).map((l) => <li key={l}>{l}</li>)}</ul></Line>}
           {article && <Line label="Searches it answers">{(a.searches || []).length ? <ul className="space-y-0.5 font-mono text-[11px]">{a.searches.map((q) => <li key={q}>{q}</li>)}</ul> : <span className="text-muted-foreground">None picked.</span>}</Line>}
-          {article && <Line label="Where you fit" by="ai">{a.angle || <span className="text-muted-foreground">Not written: none of your pages was read for this prompt.</span>}</Line>}
+          {article && <Line label="Where you fit" by="ai">{a.angle || <span className="text-muted-foreground">Not written: none of your pages was read for it.</span>}</Line>}
           <Line label="Where it comes from">
             <ul className="space-y-0.5">{(a.evidence || []).map((e) => <li key={e.result_id}>{e.code} · {e.prompt} <span className="text-muted-foreground">· you were named in {e.named} answers · {day(e.at)}</span></li>)}</ul>
           </Line>

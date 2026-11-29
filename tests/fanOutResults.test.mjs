@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS, entityNames } from '../lib/fan-out/core.js'
 import { scoreRuns } from '../lib/fan-out/score.js'
 import { htmlToText, privateAddress, readPageAny, readRendered, readableUrl, renderedText } from '../lib/fan-out/pages.js'
-import { ACTION_TYPES, RULINGS, buildGapPrompt, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, ownVoice, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
+import { ACTION_TYPES, RULINGS, buildGapPrompt, byPersona, styleLine, unitTitle, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, ownVoice, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -349,4 +349,77 @@ test('what ChatGPT says about the company across the Run reaches the reading of 
   assert.deepEqual(quotes, ['My take: OpenThing is a free investor database with a warm intro finder.', 'I would interview two providers and use OpenThing in parallel for this.'])
   // A lesson that was cut short is not kept as wording to reuse.
   assert.deepEqual(lessonBank([{ analysis: { lessons: [{ lesson: 'Cut short at the limit…' }, { lesson: 'Whole.' }] } }]).map((l) => l.lesson), ['Whole.'])
+})
+
+/* ---------- results by persona ---------- */
+
+const STYLE_ORDER = ['polished', 'everyday', 'rough']
+const PP = (persona, style, i, extra = {}) => ({ id: `${persona}-${style}`, form: 'medium', persona, style, origin: 'ai', angle: '', angle_no: null, sort: i, prompt: `${persona} asks, ${style}`, ...extra })
+const personaPrompts = (keys) => keys.flatMap((k, pi) => STYLE_ORDER.map((s, si) => PP(k, s, pi * 3 + si)))
+
+test('prompts written from personas are read by persona: one unit of three prompts, keyed by its first prompt, experience before priority', () => {
+  const prompts = personaPrompts(['quality', 'new', 'cost'])
+  // Five answers to each prompt. New to this: named in the polished ones only. Cost: never. Quality: always.
+  const runs = prompts.flatMap((p) => times(5, () => cap(p.id, { answer: p.persona === 'quality' || (p.persona === 'new' && p.style === 'polished') ? 'Rupert, then RivalCo.' : 'RivalCo.', cited: [RIVAL_HOME] })))
+  const rs = promptResults(prompts, runs, brands)
+  assert.deepEqual(rs.map((r) => [r.label, r.set, r.promptId, r.runs]), [['New to this', 'experience', 'new-polished', 15], ['Cost', 'priority', 'cost-polished', 15], ['Quality', 'priority', 'quality-polished', 15]])
+  assert.deepEqual(rs[0].byStyle, [{ style: 'polished', x: 5, n: 5 }, { style: 'everyday', x: 0, n: 5 }, { style: 'rough', x: 0, n: 5 }])
+  assert.deepEqual(rs[0].prompts.map((p) => [p.id, p.style]), [['new-polished', 'polished'], ['new-everyday', 'everyday'], ['new-rough', 'rough']])
+  assert.equal(rs[0].text, 'Polished: new asks, polished\nEveryday: new asks, everyday\nRough: new asks, rough')
+  assert.deepEqual([rs[0].own.x, kindOfResult(rs[0]), rs[0].lead], [5, 'gap', 10])
+  assert.deepEqual([kindOfResult(rs[1]), kindOfResult(rs[2])], ['gap', 'first'])
+  assert.ok(rs.every((r) => r.pair === null && r.type === 'Persona'))
+  assert.deepEqual(rollup(rs), { prompts: 3, none: 0, first: 1, behind: 2, close: 0 })
+  assert.deepEqual(byPersona(rs), true)
+  assert.equal(unitTitle(rs[1]), 'Cost · By priority')
+  assert.equal(styleLine(rs[0]), 'Polished 5 of 5 · Everyday 0 of 5 · Rough 0 of 5')
+  // A prompt not asked in this Run is not part of its unit; the unit is keyed by its first asked prompt.
+  const later = promptResults(prompts, runs.filter((r) => r.prompt_id !== 'new-polished'), brands)
+  assert.deepEqual([later[0].promptId, later[0].runs, later[0].byStyle.map((b) => b.style)], ['new-everyday', 10, ['everyday', 'rough']])
+  // With no own brand tracked, the counts by style are not counted.
+  assert.deepEqual(promptResults(prompts, runs, [RIVAL])[0].byStyle.map((b) => b.x), [null, null, null])
+  assert.equal(styleLine(promptResults(prompts, runs, [RIVAL])[0]), '')
+})
+
+test('a user\'s own prompt joins its persona\'s unit; prompts of the earlier formats stay one unit each, with their twin', () => {
+  const prompts = [...personaPrompts(['speed']), { id: 'mine', form: 'medium', persona: 'speed', style: null, origin: 'user', prompt: 'my own', sort: 99 }]
+  const runs = prompts.flatMap((p) => times(5, () => cap(p.id, { answer: p.id === 'mine' ? 'Rupert.' : 'RivalCo.' })))
+  const [speed] = promptResults(prompts, runs, brands)
+  assert.deepEqual([speed.promptId, speed.runs, speed.own.x], ['speed-polished', 20, 5])
+  assert.deepEqual(speed.prompts.map((p) => [p.id, p.style]), [['speed-polished', 'polished'], ['speed-everyday', 'everyday'], ['speed-rough', 'rough'], ['mine', '']])
+  assert.ok(speed.text.endsWith('Your own: my own') && speed.byStyle.length === 3)
+  // Earlier prompts: unchanged, pairs included.
+  const old = [P('b1'), P('c1', { form: 'context' })]
+  const rs = promptResults(old, [...times(4, () => cap('b1', { answer: 'RivalCo.' })), ...times(4, () => cap('c1', { answer: 'Rupert.' }))], brands)
+  assert.deepEqual(rs.map((r) => [r.label, r.promptId, r.persona, r.pair?.label]), [['Bare ask 1', 'b1', undefined, 'With context 1'], ['With context 1', 'c1', undefined, 'Bare ask 1']])
+  assert.equal(byPersona(rs), false)
+})
+
+test('the reading of a persona says it is three wordings of one question, with the count by wording', () => {
+  const prompts = personaPrompts(['cost'])
+  const runs = prompts.flatMap((p) => times(5, (_, i) => cap(p.id, { answer: p.style === 'polished' && i < 2 ? 'Rupert and RivalCo.' : 'RivalCo offers this.', searches: ['outreach prices'], cited: [RIVAL_HOME] })))
+  const [r] = promptResults(prompts, runs, brands)
+  const gap = buildGapPrompt({ result: r, pagesRead: [], how: [{ name: 'RivalCo', how: 'own_page', pages: [] }] })
+  assert.ok(!/\{[a-z0-9_]+\}/.test(gap), 'no unfilled field')
+  assert.ok(gap.includes('typed into ChatGPT 15 times in all') && gap.includes('this is all ChatGPT was given; it knew nothing else about the person): three wordings of one question, typed by the same kind of person.'))
+  assert.ok(gap.includes('- Polished: cost asks, polished\n- Everyday: cost asks, everyday\n- Rough: cost asks, rough'))
+  assert.ok(gap.includes('BY WORDING (counted by the app): the company was named in Polished 2 of 5, Everyday 0 of 5, Rough 0 of 5 answers.'))
+  const won = promptResults(prompts, prompts.flatMap((p) => times(5, () => cap(p.id, { answer: 'Rupert.', cited: [HOME] }))), brands)[0]
+  const works = buildWorksPrompt({ result: won, pagesRead: [] })
+  assert.ok(!/\{[a-z0-9_]+\}/.test(works) && works.includes('three wordings of one question') && works.includes('Rough 5 of 5'))
+})
+
+test('the takeaway speaks of personas when the results are read by persona', () => {
+  const prompts = personaPrompts(['new', 'cost'])
+  const runs = prompts.flatMap((p) => times(5, () => cap(p.id, { answer: p.persona === 'new' ? 'Rupert.' : 'RivalCo.' })))
+  const score = scoreRuns(runs, brands)
+  const results = promptResults(prompts, runs, brands)
+  const facts = takeawayFacts(score, results)
+  assert.ok(facts.includes('Personas: 2 read. Rupert is the brand named most on 1; others are clearly named more on 1; 0 are close calls; ChatGPT names no companies on 0'))
+  assert.ok(facts.includes('The largest gap: persona "Cost": Rupert is named in 0 of 15 answers; named most: RivalCo (15 of 15)'))
+  assert.ok(takeawayOk('Rupert is named in 50% of answers. RivalCo is named in 15 of 15 answers for the persona Cost. Work on that persona first.', facts))
+  assert.equal(plainTakeaway(score, results), 'Rupert is named in 50% of the answers (15 of 30). No tracked brand is named more often. The persona to work on first is "Cost": Rupert is named in 0 of 15 answers, RivalCo in 15 of 15.')
+  const fine = promptResults(prompts.slice(0, 3), runs.slice(0, 15), brands)
+  assert.ok(takeawayFacts(scoreRuns(runs.slice(0, 15), brands), fine).includes('There is no clear gap: no persona where others are clearly named more. Nothing here calls for action'))
+  assert.ok(plainTakeaway(scoreRuns(runs.slice(0, 15), brands), fine).endsWith('There is no persona where others are clearly named more.'))
 })

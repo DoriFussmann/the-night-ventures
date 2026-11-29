@@ -25,6 +25,9 @@ export default function CompareBlock({ data, baselineId, actions = [] }) {
   const before = against === "previous" && previous ? previous : baseline;
   const c = compareRuns(before, now, { actions, points: data.realMove });
   const head = c.scores.slice(0, 3);
+  // A row is a persona (its prompts read together) or, for earlier Scenarios, one prompt.
+  const unit = c.unit === "persona" ? "persona" : "prompt";
+  const Units = unit === "persona" ? "Personas" : "Prompts";
   return (
     <SummaryCard title="Did it move?">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -66,12 +69,12 @@ export default function CompareBlock({ data, baselineId, actions = [] }) {
           </tbody>
         </table>
       </div>
-      {c.rank && <p className="text-xs text-foreground">Rank among tracked brands: {c.rank.before ? `number ${c.rank.before}` : "not named"} then, {c.rank.now ? `number ${c.rank.now}` : "not named"} now, of {c.rank.of}. <span className="text-muted-foreground">A change is a real move when it is at least {c.points} points and larger than the noise of the two Runs. Scores by prompt type come from fewer answers, so they need a bigger change.</span></p>}
+      {c.rank && <p className="text-xs text-foreground">Rank among tracked brands: {c.rank.before ? `number ${c.rank.before}` : "not named"} then, {c.rank.now ? `number ${c.rank.now}` : "not named"} now, of {c.rank.of}. <span className="text-muted-foreground">A change is a real move when it is at least {c.points} points and larger than the noise of the two Runs.{c.scores.length > 3 ? " Scores by prompt type come from fewer answers, so they need a bigger change." : ""}</span></p>}
 
       <div className="text-xs">
-        <p className="font-medium text-foreground">2. Did each prompt move?</p>
+        <p className="font-medium text-foreground">2. Did each {unit} move?</p>
         {c.prompts.length === 0 ? (
-          <p className="text-muted-foreground">The two Runs asked different prompts, so there is nothing to compare prompt by prompt.</p>
+          <p className="text-muted-foreground">The two Runs asked different prompts, so there is nothing to compare {unit} by {unit}.</p>
         ) : (
           <ul className="mt-1 space-y-1">
             {c.prompts.map((p) => (
@@ -92,14 +95,14 @@ export default function CompareBlock({ data, baselineId, actions = [] }) {
             ))}
           </ul>
         )}
-        <p className="mt-1 text-muted-foreground">One prompt is a small sample, so only a large change counts as a real move. “Done in between” lists the manual changes marked done between the two Runs that came from that prompt: a link between the two, not a proven cause.</p>
+        <p className="mt-1 text-muted-foreground">One {unit} is a small sample, so only a large change counts as a real move. “Done in between” lists the manual changes marked done between the two Runs that came from that {unit}: a link between the two, not a proven cause.</p>
       </div>
 
       <div className="text-xs">
         <p className="font-medium text-foreground">3. What changed around us?</p>
         <ul className="mt-1 space-y-0.5 text-foreground">
-          <li>Prompts where you are now named most: {c.around.won.length ? c.around.won.map((x) => x.label).join(" · ") : <span className="text-muted-foreground">none new</span>}</li>
-          <li>Prompts where you no longer are: {c.around.lost.length ? c.around.lost.map((x) => `${x.label}${x.leader ? ` (now ${x.leader})` : ""}`).join(" · ") : <span className="text-muted-foreground">none</span>}</li>
+          <li>{Units} where you are now named most: {c.around.won.length ? c.around.won.map((x) => x.label).join(" · ") : <span className="text-muted-foreground">none new</span>}</li>
+          <li>{Units} where you no longer are: {c.around.lost.length ? c.around.lost.map((x) => `${x.label}${x.leader ? ` (now ${x.leader})` : ""}`).join(" · ") : <span className="text-muted-foreground">none</span>}</li>
           <li>Competitors that rose: {c.around.rose.length ? c.around.rose.map((x) => `${x.name} ${signed(x.change)} to ${x.now}%`).join(" · ") : <span className="text-muted-foreground">none by a real move</span>}</li>
           <li>Competitors that fell: {c.around.fell.length ? c.around.fell.map((x) => `${x.name} ${signed(x.change)} to ${x.now}%`).join(" · ") : <span className="text-muted-foreground">none by a real move</span>}</li>
         </ul>

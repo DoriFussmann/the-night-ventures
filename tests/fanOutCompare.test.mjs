@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { compareRuns, dueForRerun } from '../lib/fan-out/compare.js'
 import { share } from '../lib/fan-out/score.js'
 
-const brand = (id, name, own, x, n, rank, first = 0, rec = 0) => ({ id, name, own, rank, mentioned: share(x, n), first: share(first, n), recommended: share(rec, n), byType: { bare: share(Math.min(x, 30), 30) } })
+const brand = (id, name, own, x, n, rank, first = 0, rec = 0) => ({ id, name, own, rank, mentioned: share(x, n), first: share(first, n), recommended: share(rec, n), byType: { bare: share(Math.min(x, 30), 30), context: share(Math.max(0, x - 30), 30) } })
 const prompt = (id, verdict, x, leader = '') => ({ promptId: id, label: `Bare ask ${id}`, text: `prompt ${id}`, runs: 10, verdict, own: { x, rank: verdict === 'first' ? 1 : 2 }, above: leader ? [{ name: leader }] : [] })
 const scored = (model, brands, prompts, started) => ({ started_at: started, score: { runs: 60, model, brands, own: brands.find((b) => b.own) }, prompts })
 const T0 = '2026-11-27T00:00:00Z'
@@ -16,7 +16,12 @@ test('the comparison shows each score with Baseline, now, change and verdict, th
   const mentioned = c.scores.find((s) => s.label === 'Mentioned')
   assert.deepEqual([mentioned.before.pct, mentioned.now.pct, mentioned.change, mentioned.real], [40, 70, 30, true])
   assert.equal(c.scores.find((s) => s.label === 'Recommended').real, false) // +10 points: within noise
-  assert.ok(c.scores.some((s) => s.label === 'Mentioned, bare prompts'))
+  assert.ok(c.scores.some((s) => s.label === 'Mentioned, bare prompts') && c.scores.some((s) => s.label === 'Mentioned, context prompts'))
+  // Answers of one type only (prompts written from personas are all one type): no split by type.
+  const one = (r) => ({ ...r, score: { ...r.score, own: { ...r.score.own, byType: { medium: r.score.own.mentioned } } } })
+  assert.deepEqual(compareRuns(one(before), one(now)).scores.map((s) => s.label), ['Mentioned', 'First named', 'Recommended'])
+  assert.equal(c.unit, 'prompt')
+  assert.equal(compareRuns(before, { ...now, prompts: [{ ...prompt('1', 'first', 3), persona: 'cost', label: 'Cost' }] }).unit, 'persona')
   assert.deepEqual(c.rank, { before: 2, now: 1, of: 2 })
   assert.equal(c.brands.find((b) => b.name === 'RivalCo').real, false)
   assert.equal(c.modelChanged, false)

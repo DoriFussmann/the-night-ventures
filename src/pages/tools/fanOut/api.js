@@ -1,7 +1,7 @@
 // Reads and writes for the Fan-Out Engine page. Rows are read and edited through
 // Supabase directly; Claude and ChatGPT are reached through /api/fan-out.
 import { supabase } from "@/lib/supabase";
-import { mergeSettings, renumberName, scenarioNumber, situationText, sortPrompts } from "../../../../lib/fan-out/core.js";
+import { INTENT_STAGE, mergeSettings, renumberName, scenarioNumber, sortPrompts } from "../../../../lib/fan-out/core.js";
 
 const ENDPOINT = "/api/fan-out";
 /** Run columns the page lists; the full answer and raw reply are read per run, on demand. */
@@ -26,16 +26,13 @@ async function post(action, companyId, body = {}) {
   return out;
 }
 
-/** Free text sorted into the Situation fields. Nothing is saved. */
-export const structureText = (companyId, text) => post("structure", companyId, { text });
-/** A suggested name and the saved Situations these fields overlap with. Nothing is saved. */
-export const checkSituation = (companyId, fields, situationId = "") => post("check", companyId, { fields, situationId });
-export const buildPersona = (companyId, situationId) => post("persona", companyId, { situationId });
-/** Writes the company's buyer profile again from its ICP. */
-export const extractProfile = (companyId) => post("profile", companyId);
-/** The check before freezing: a reader who sees only the prompts flags any that steer, list kinds of solution, or repeat another angle. */
+/** A suggested name and the saved Situations close to this one. Nothing is saved. */
+export const checkSituation = (companyId, situation, situationId = "") => post("check", companyId, { situation, situationId });
+/** The six personas, or with `only` (a persona key) that one again. */
+export const writePersonas = (companyId, situationId, only = "") => post("personas", companyId, { situationId, only });
+/** The check before freezing: a reader who sees only the prompts flags any that steer, list kinds of solution, or ask a different question than the rest of their persona. */
 export const reviewPrompts = (companyId, situationId) => post("review", companyId, { situationId });
-/** All prompts again, or with promptId only that one, on a new angle. */
+/** All prompts again, or with promptId only that one, in new words. */
 export const writePrompts = (companyId, situationId, promptId = "") => post("prompts", companyId, { situationId, promptId });
 /** Opens a Run (the Baseline if the Scenario has none). Nothing is asked of ChatGPT yet. */
 export const startRun = (companyId, situationId) => post("start_run", companyId, { situationId });
@@ -45,22 +42,9 @@ export const finishRun = (companyId, scenarioRunId, stopped = false) => post("fi
 export const labelRun = (companyId, scenarioRunId) => post("label", companyId, { scenarioRunId });
 /** The score of every Run of a Scenario, calculated now from the stored answers and today's brand list. */
 export const loadScore = (companyId, situationId) => post("score", companyId, { situationId });
-/** Reads one prompt's result: the cited pages are read, then the AI's estimate of why and what to do. Its actions go to the company's list. */
+/** Reads one result (a persona, or a prompt of an earlier format): the cited pages are read, then the AI's estimate of why and what to do. Its actions go to the company's list. */
 export const analyzePrompt = (companyId, scenarioRunId, promptId) => post("analyze", companyId, { scenarioRunId, promptId });
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
-
-/** The company's buyer profile (who the buyer is, taken once from the ICP), or null. */
-export async function loadProfile(companyId) {
-  const res = await supabase.from("fo_buyer_profiles").select("*").eq("company_id", companyId).maybeSingle();
-  return res.error ? null : res.data;
-}
-
-/** Saves the user's edit of the buyer profile; with approve, marks it approved. */
-export async function saveProfile(companyId, profile, approve) {
-  const at = new Date().toISOString();
-  const row = { company_id: companyId, profile, updated_at: at, ...(approve ? { confirmed_at: at } : {}) };
-  return ok(await supabase.from("fo_buyer_profiles").upsert(row, { onConflict: "company_id" }).select("*").single(), "Buyer profile");
-}
 
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {
@@ -83,7 +67,7 @@ export async function lastRuns(companyId) {
 }
 
 export async function listSituations(companyId) {
-  return ok(await supabase.from("fo_situations").select("id, code, title, description, step, stale_from, created_at, version, variant_of").eq("company_id", companyId).order("created_at", { ascending: false }), "Situations") || [];
+  return ok(await supabase.from("fo_situations").select("id, code, title, description, intent, step, stale_from, created_at, version").eq("company_id", companyId).order("created_at", { ascending: false }), "Situations") || [];
 }
 
 export async function loadSituation(id) {
@@ -165,17 +149,18 @@ export async function loadContentMap(companyId) {
   };
 }
 
-/** The Situation fields as stored. The description is the same Situation as one paragraph, for lists. */
-export function situationRow(fields) {
-  const row = {
-    who: String(fields.who || "").trim(),
-    trigger_event: String(fields.trigger_event || "").trim(),
-    goal: String(fields.goal || "").trim(),
-    stage: fields.stage || null,
-    direction: fields.direction || "recommend",
-    comments: String(fields.comments || "").trim(),
+/**
+ * The three inputs of step 1 as stored. The legacy Stage and Direction columns still have constraints, so they are
+ * written from the Intent; nothing reads them for new Scenarios.
+ */
+export function situationRow(input) {
+  return {
+    description: String(input.description || "").trim(),
+    intent: input.intent,
+    comments: String(input.comments || "").trim(),
+    stage: INTENT_STAGE[input.intent] || null,
+    direction: "recommend",
   };
-  return { ...row, description: situationText(row) || "(no description)" };
 }
 
 /**
@@ -188,11 +173,10 @@ export async function nextScenarioNumber(companyId) {
 }
 
 /**
- * Saves a new Situation to the bank. variantOf is the id of the Situation it is a variant of, or "".
- * The serial number is taken from the database at this moment, and the code is unique per company: if two are
+ * Saves a new Situation to the bank. The serial number is taken from the database at this moment, and the code is unique per company: if two are
  * saved at once, the second takes the next number. A name in the standard form gets that number at its start.
  */
-export async function createSituation(companyId, { fields, title, variantOf = "" }) {
+export async function createSituation(companyId, { situation, title }) {
   const settings = await loadEngineSettings();
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const number = await nextScenarioNumber(companyId);
@@ -202,8 +186,7 @@ export async function createSituation(companyId, { fields, title, variantOf = ""
       version: 2,
       runs: settings.runs_per_prompt,
       title: renumberName(String(title || "").trim(), number).slice(0, 160),
-      variant_of: variantOf || null,
-      ...situationRow(fields),
+      ...situationRow(situation),
     };
     const res = await supabase.from("fo_situations").insert(row).select("*").single();
     if (!res.error) return res.data;
@@ -226,9 +209,9 @@ const hasRuns = async (promptId) => {
   return (res.count || 0) > 0;
 };
 
-/** The user's own prompt, added to a type. */
-export async function addPrompt(situation, form, prompt, sort) {
-  const row = { company_id: situation.company_id, situation_id: situation.id, form, prompt, sort, origin: "user", angle: "" };
+/** The user's own prompt, added to a persona. It is read with that persona's prompts. */
+export async function addPrompt(situation, persona, prompt, sort) {
+  const row = { company_id: situation.company_id, situation_id: situation.id, form: "medium", persona, style: null, prompt, sort, origin: "user", angle: "" };
   return ok(await supabase.from("fo_prompts").insert(row).select("*").single(), "Prompt");
 }
 
@@ -241,7 +224,7 @@ export async function savePromptText(prompt, text) {
     return ok(await supabase.from("fo_prompts").update({ prompt: text, updated_at: new Date().toISOString() }).eq("id", prompt.id).select("*").single(), "Prompt");
   }
   // The new wording is saved first, so a failed save leaves the old prompt in place.
-  const row = { company_id: prompt.company_id, situation_id: prompt.situation_id, form: prompt.form, prompt: text, sort: prompt.sort, origin: prompt.origin, angle: prompt.angle, angle_no: prompt.angle_no ?? null };
+  const row = { company_id: prompt.company_id, situation_id: prompt.situation_id, form: prompt.form, prompt: text, sort: prompt.sort, origin: prompt.origin, angle: prompt.angle, angle_no: prompt.angle_no ?? null, persona: prompt.persona ?? null, style: prompt.style ?? null };
   const made = ok(await supabase.from("fo_prompts").insert(row).select("*").single(), "Prompt");
   ok(await supabase.from("fo_prompts").update({ archived_at: new Date().toISOString() }).eq("id", prompt.id), "Prompt");
   return made;
