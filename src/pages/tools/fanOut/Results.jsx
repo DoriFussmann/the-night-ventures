@@ -128,8 +128,8 @@ function Gap({ r, saved, actions }) {
   );
 }
 
-function PromptCard({ r, saved, actions, working, onRead }) {
-  const [open, setOpen] = useState(false);
+function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen);
   const top = r.ranking.slice(0, 3);
   return (
     <div className="rounded-md border border-border">
@@ -173,7 +173,7 @@ function PromptCard({ r, saved, actions, working, onRead }) {
  * Results, prompt by prompt: where ChatGPT names no companies (nothing to do), where the company is named most
  * (what works), and where others are named more (why, and what the company needs to have).
  */
-export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead }) {
+export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead, startOpen = false }) {
   if (!run) return null;
   const list = run.prompts || [];
   const savedOf = (id) => results.find((x) => x.prompt_id === id && x.scenario_run_id === run.id) || null;
@@ -209,7 +209,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
         return (
           <div key={v} className="space-y-1.5">
             <p className="text-xs font-medium text-foreground">{label} <span className="font-normal text-muted-foreground">· {hint}</span></p>
-            {mine.map((r) => <PromptCard key={r.promptId} r={r} saved={savedOf(r.promptId)} actions={actionsOf(savedOf(r.promptId))} working={working} onRead={onRead} />)}
+            {mine.map((r) => <PromptCard key={r.promptId} r={r} saved={savedOf(r.promptId)} actions={actionsOf(savedOf(r.promptId))} working={working} onRead={onRead} startOpen={startOpen} />)}
           </div>
         );
       })}
@@ -223,8 +223,8 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
   );
 }
 
-function ActionRow({ a, working, onChange }) {
-  const [open, setOpen] = useState(false);
+function ActionRow({ a, working, onChange, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen);
   const article = a.type === "article";
   return (
     <li className={`rounded-md border ${a.status === "done" ? "border-emerald-300" : "border-border"} text-xs`}>
@@ -260,8 +260,8 @@ function ActionRow({ a, working, onChange }) {
  * The company's list of actions, from every Scenario, in two parts that never mix: articles to write (they will
  * go to AEO Generation; not wired yet) and changes to make by hand, each marked done by the user.
  */
-export function ActionsBlock({ actions, situationId, working, onChange }) {
-  const [all, setAll] = useState(false);
+export function ActionsBlock({ actions, situationId, working, onChange, startOpen = false }) {
+  const [all, setAll] = useState(startOpen);
   const mine = (a) => (a.evidence || []).some((e) => e.situation_id === situationId);
   const shown = actions.filter((a) => all || mine(a));
   const elsewhere = actions.filter((a) => !mine(a)).length;
@@ -271,7 +271,7 @@ export function ActionsBlock({ actions, situationId, working, onChange }) {
   const section = (title, hint, rows, empty) => (
     <div className="space-y-1.5">
       <p className="text-xs font-medium text-foreground">{title} <span className="font-normal text-muted-foreground">· {hint}</span></p>
-      {rows.length ? <ul className="space-y-1.5">{rows.map((a) => <ActionRow key={a.id} a={a} working={working} onChange={onChange} />)}</ul> : <p className="text-xs text-muted-foreground">{empty}</p>}
+      {rows.length ? <ul className="space-y-1.5">{rows.map((a) => <ActionRow key={a.id} a={a} working={working} onChange={onChange} startOpen={startOpen} />)}</ul> : <p className="text-xs text-muted-foreground">{empty}</p>}
     </div>
   );
   return (

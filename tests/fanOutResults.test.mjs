@@ -207,3 +207,14 @@ test('a page that needs a browser is read through the scraping service, and only
   const refused = await readPageAny('http://127.0.0.1/secret', fetchRendered)
   assert.deepEqual([refused.ok, refused.error, calls.length], [false, 'not a public web address', 1])
 })
+
+test('one place among the pages to read is kept for the company\'s own page, and a user\'s own prompt is not numbered like an angle', () => {
+  const third = (k) => Array.from({ length: 2 }, (_, i) => ({ ...page(`https://site${k}${i}.example.com/list`), runs: 3 }))
+  const result = { verdict: 'behind', ownUnused: [{ ...ARTICLE, runs: 5 }], ownCited: [], above: [1, 2, 3].map((k) => ({ name: `Brand${k}`, pages: [], otherPages: third(k) })) }
+  const read = pagesToRead(result, 6)
+  assert.equal(read.length, 6)
+  assert.deepEqual(read.filter((p) => p.role === 'own_unused').map((p) => p.url), [ARTICLE.url])
+  const prompts = [P('b1'), P('mine', { angle_no: null, origin: 'user' })]
+  const rs = promptResults(prompts, [cap('b1', { answer: 'RivalCo.' }), cap('mine', { answer: 'RivalCo.' })], brands)
+  assert.deepEqual(rs.map((r) => r.label).sort(), ['Bare ask 1', 'Bare ask, your own'])
+})

@@ -860,10 +860,10 @@ export default function FanOut() {
   // New prompts are shown as three pairs, one per angle; prompts of the earlier format, by type.
   const earlierFormat = prompts.length > 0 && !prompts.some((p) => NEW_FORMS.includes(p.form));
   const promptSections = earlierFormat
-    ? TYPE_ORDER.filter((f) => prompts.some((p) => p.form === f)).map((f) => ({ key: f, title: FORM_LABELS[f], items: prompts.filter((p) => p.form === f) }))
+    ? TYPE_ORDER.filter((f) => prompts.some((p) => p.form === f)).map((f) => ({ key: f, byAngle: false, title: FORM_LABELS[f], note: "", items: prompts.filter((p) => p.form === f) }))
     : [
         ...[1, 2, 3].map((n) => ({ key: `a${n}`, byAngle: true, title: `Angle ${n}`, note: prompts.find((p) => p.angle_no === n)?.angle || anglesOf(persona)[n - 1] || "", items: prompts.filter((p) => p.angle_no === n && p.origin !== "user") })).filter((x) => x.items.length),
-        { key: "own", title: "Other prompts", items: prompts.filter((p) => !p.angle_no || p.origin === "user") },
+        { key: "own", byAngle: false, title: "Other prompts", note: "", items: prompts.filter((p) => !p.angle_no || p.origin === "user") },
       ].filter((x) => x.items.length);
   const spent = runs.reduce((a, r) => a + Number(r.cost || 0), 0);
   const working = Boolean(busy);
