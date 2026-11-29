@@ -61,3 +61,20 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Own page:** counts as covering a search only when cited in at least 2 and a quarter of those runs.
 - **Later, agreed:** the same analysis for runs where the company is named but not recommended.
 - **Known:** the second pass still merges too much into the first groups (one group of 81 searches on F002, and no Win group); two of F002's four Opportunities overlap on the SEC rules.
+
+## 2026-11-28 · Fan-Out: reviewed against the goal, then revised (CEO)
+- **Review:** `claude/fan-out-engine-review-2026-11-28.md` in the project. Measurement was strong; the output half was weak and had never run on live data.
+- **Isolation:** the persona and the prompts must give a true picture of the person. Nothing of the company's offer may reach them.
+- **Buyer profile:** the persona is built from a neutral profile taken once from the ICP (who the buyer is), not from ICP text. Rejected: filtering ICP sections by heading on every persona (fragile, and "Buyer Situations" still carries the company's view).
+- **Prompts:** two types defined by content, not length: Bare ask (the question only) and Ask with context. Long is dropped: on Rupert F002 it behaved like Medium (named in 21 of 21 against 18 of 21) at a third of the cost. Three angles (the persona's What matters), each asked in both types: 6 prompts. 10 runs per prompt, 60 captures.
+- **The wiring to AEO Generation is on hold** until the flow up to the actions is confirmed.
+
+## 2026-11-29 · Fan-Out: results by prompt, not by groups of searches (CEO)
+- **Decision:** each prompt's answers are read as one of three results. ChatGPT names no companies (fewer than 3 of 10 answers): nothing to do. The company is named most: learn what works from the pages it cited. Others are named more: look at up to three of them, read the pages behind them, and say what the company needs to have.
+- **Lessons from wins supplement, never by force:** what works on the prompts the company wins is offered when reading a prompt it loses, and used only when it fits. None fitting is a normal outcome and is shown as such.
+- **Kept from Claude's proposal:** how far the company's own pages got in the answers that do not name it (not found / found and not used / cited and not named), because it decides between an article and a change to the site. On F002 a Rupert page was found in all 22 such answers and cited in 2.
+- **Actions:** two lists that never mix, one per company. Articles (for AEO Generation, later) and manual changes (new commercial page, change to a core page, FAQ entry, get listed elsewhere), each marked done by hand. The same action reached from several prompts is one entry.
+- **Real move:** at least 15 points (admin setting) and larger than the noise of the two Runs. Replaces "larger than the margin of either Run", which called a move about 1 time in 6 when nothing had changed.
+- **Removed:** Query Groups, Opportunity / Win / Skip, the opportunity score, difficulty, the 80/20 marker, cards, the Insights bank, Moved / Not moved, and the push to AEO Generation. Their tables are kept, unread. Why: grouping searches by AI was the weakest part (broad, overlapping groups), and re-runs depended on sorting new searches into old groups. Prompts are frozen, so they compare cleanly.
+- **Pages that need a browser** are read through DataForSEO, the service the app already pays for (CEO suggested it). OpenVC's pages failed on every card before this.
+

@@ -1,57 +1,62 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareRuns, dueForRerun, movedVerdict, sameUrl } from '../lib/fan-out/compare.js'
+import { compareRuns, dueForRerun } from '../lib/fan-out/compare.js'
 import { share } from '../lib/fan-out/score.js'
 
-const brand = (id, name, own, x, n, rank, first = 0, rec = 0) => ({ id, name, own, rank, mentioned: share(x, n), first: share(first, n), recommended: share(rec, n), byType: { short: share(Math.min(x, 21), 21) } })
-const scored = (model, brands, groups, started = '2026-12-27T00:00:00Z') => ({ started_at: started, score: { runs: 63, model, brands, own: brands.find((b) => b.own) }, groups: { all: groups } })
-const group = (id, verdict, named, of, extra = {}) => ({ id, label: `Group ${id}`, verdict, standing: { named, of }, signal: share(of, 63), ownCited: [], ...extra })
-
-test('Moved means going from under half to half or more of the runs for that Query Group', () => {
-  assert.equal(movedVerdict({ named: 4, of: 19 }, { named: 10, of: 20 }), true)
-  assert.equal(movedVerdict({ named: 4, of: 19 }, { named: 9, of: 20 }), false)
-  assert.equal(movedVerdict({ named: 10, of: 20 }, { named: 20, of: 20 }), false) // it was not an Opportunity
-  assert.equal(movedVerdict({ named: 0, of: 0 }, { named: 0, of: 0 }), false)
-})
+const brand = (id, name, own, x, n, rank, first = 0, rec = 0) => ({ id, name, own, rank, mentioned: share(x, n), first: share(first, n), recommended: share(rec, n), byType: { bare: share(Math.min(x, 30), 30) } })
+const prompt = (id, verdict, x, leader = '') => ({ promptId: id, label: `Bare ask ${id}`, text: `prompt ${id}`, runs: 10, verdict, own: { x, rank: verdict === 'first' ? 1 : 2 }, above: leader ? [{ name: leader }] : [] })
+const scored = (model, brands, prompts, started) => ({ started_at: started, score: { runs: 60, model, brands, own: brands.find((b) => b.own) }, prompts })
+const T0 = '2026-11-27T00:00:00Z'
+const T1 = '2026-12-27T00:00:00Z'
 
 test('the comparison shows each score with Baseline, now, change and verdict, the rank, and competitors beside us', () => {
-  const before = scored('gpt-6', [brand('r', 'RivalCo', false, 40, 63, 1), brand('o', 'Rupert', true, 10, 63, 2), brand('t', 'Thirdly', false, 5, 63, 3)], [group('a', 'Opportunity', 4, 19), group('w', 'Win', 12, 20)], '2026-11-27T00:00:00Z')
-  const now = scored('gpt-7', [brand('o', 'Rupert', true, 35, 63, 1), brand('r', 'RivalCo', false, 30, 63, 2), brand('t', 'Thirdly', false, 6, 63, 3)], [group('a', 'Win', 12, 20, { ownCited: [{ url: 'https://www.heyrupert.com/articles/outreach/' }] }), group('w', 'Opportunity', 5, 20), group('n', 'Opportunity', 0, 15, { isNew: true })])
-  const cards = [
-    { id: 'c1', kind: 'opportunity', status: 'acted_on', group_id: 'a', action: 'new_article', acted_on_at: '2026-12-05T00:00:00Z', acted_url: 'https://heyrupert.com/articles/outreach', stats: { label: 'Group a', standing: { named: 4, of: 19 } } },
-    { id: 'c2', kind: 'opportunity', status: 'pushed', group_id: 'w', stats: { standing: { named: 1, of: 9 } } }, // not live yet
-    { id: 'c3', kind: 'opportunity', status: 'done', group_id: 'gone', action: 'off_site', acted_on_at: '2026-12-28T00:00:00Z', stats: { standing: { named: 1, of: 9 } } }, // done after the Run
-  ]
-  const c = compareRuns(before, now, { cards })
-  const m = c.scores.find((s) => s.label === 'Mentioned')
-  assert.deepEqual([m.before.pct, m.now.pct, m.change, m.real], [16, 56, 40, true])
-  assert.equal(c.scores.find((s) => s.label === 'First named').real, false)
-  assert.deepEqual(c.rank, { before: 2, now: 1, of: 3 })
-  assert.equal(c.modelChanged, true)
-  assert.deepEqual(c.acted.map((x) => [x.cardId, x.moved, x.cited, x.before.named, x.now.named]), [['c1', true, true, 4, 12]])
-  assert.deepEqual(c.around.newGroups.map((g) => g.id), ['n'])
-  assert.deepEqual(c.around.slipped.map((g) => g.id), ['w'])
-  assert.deepEqual(c.around.fell.map((x) => x.name), ['RivalCo'])
-  assert.equal(c.together, false) // the rival moved the other way
-  const same = compareRuns(before, before)
-  assert.ok(same.scores.every((s) => !s.real) && !same.modelChanged)
+  const before = scored('gpt-6', [brand('own', 'Rupert', true, 24, 60, 2, 10, 6), brand('riv', 'RivalCo', false, 40, 60, 1)], [], T0)
+  const now = scored('gpt-6', [brand('own', 'Rupert', true, 42, 60, 1, 20, 12), brand('riv', 'RivalCo', false, 38, 60, 2)], [], T1)
+  const c = compareRuns(before, now)
+  const mentioned = c.scores.find((s) => s.label === 'Mentioned')
+  assert.deepEqual([mentioned.before.pct, mentioned.now.pct, mentioned.change, mentioned.real], [40, 70, 30, true])
+  assert.equal(c.scores.find((s) => s.label === 'Recommended').real, false) // +10 points: within noise
+  assert.ok(c.scores.some((s) => s.label === 'Mentioned, bare prompts'))
+  assert.deepEqual(c.rank, { before: 2, now: 1, of: 2 })
+  assert.equal(c.brands.find((b) => b.name === 'RivalCo').real, false)
+  assert.equal(c.modelChanged, false)
+  assert.equal(compareRuns(before, { ...now, score: { ...now.score, model: 'gpt-7' } }).modelChanged, true)
+  // A higher threshold from the admin turns the same change into noise.
+  assert.equal(compareRuns(before, now, { points: 35 }).scores[0].real, false)
 })
 
 test('when competitors moved the same way as us, the comparison says so', () => {
-  const before = scored('gpt-6', [brand('o', 'Rupert', true, 10, 63, 3), brand('r', 'RivalCo', false, 20, 63, 1), brand('t', 'Thirdly', false, 15, 63, 2)], [])
-  const now = scored('gpt-6', [brand('o', 'Rupert', true, 40, 63, 3), brand('r', 'RivalCo', false, 50, 63, 1), brand('t', 'Thirdly', false, 45, 63, 2)], [])
-  assert.equal(compareRuns(before, now).together, true)
-  // With no rival named in either Run there is no "everyone".
-  const alone = (x) => scored('gpt-6', [brand('o', 'Rupert', true, x, 63, 1), brand('r', 'RivalCo', false, 0, 63, 2), brand('t', 'Thirdly', false, 0, 63, 2)], [])
-  assert.equal(compareRuns(alone(10), alone(40)).together, false)
+  const before = scored('gpt-6', [brand('own', 'Rupert', true, 12, 60, 3), brand('a', 'A', false, 15, 60, 2), brand('b', 'B', false, 18, 60, 1)], [], T0)
+  const now = scored('gpt-6', [brand('own', 'Rupert', true, 36, 60, 3), brand('a', 'A', false, 39, 60, 2), brand('b', 'B', false, 42, 60, 1)], [], T1)
+  const c = compareRuns(before, now)
+  assert.equal(c.together, true)
+  assert.deepEqual(c.around.rose.map((x) => x.name), ['A', 'B'])
 })
 
-test('addresses match across protocol, www and trailing slash; the re-run reminder is due after a month', () => {
-  assert.equal(sameUrl('https://www.x.com/a/?utm=1', 'http://x.com/a'), true)
-  assert.equal(sameUrl('https://x.com/a', 'https://x.com/b'), false)
-  assert.equal(sameUrl('', ''), false)
+test('each prompt is compared with itself, with the actions marked done between the two Runs that came from it', () => {
+  const brands = [brand('own', 'Rupert', true, 30, 60, 1)]
+  const before = scored('gpt-6', brands, [prompt('1', 'behind', 0, 'RivalCo'), prompt('2', 'first', 9), prompt('3', 'behind', 3, 'RivalCo'), prompt('gone', 'first', 9)], T0)
+  const now = scored('gpt-6', brands, [prompt('1', 'first', 8), prompt('2', 'behind', 7, 'RivalCo'), prompt('3', 'behind', 5, 'RivalCo'), prompt('new', 'first', 9)], T1)
+  const actions = [
+    { id: 'x', type: 'commercial_page', title: 'A page for warm intros', status: 'done', done_at: '2026-12-10T00:00:00Z', evidence: [{ prompt_id: '1' }, { prompt_id: '3' }] },
+    { id: 'y', type: 'faq', title: 'Done before the Baseline', status: 'done', done_at: '2026-11-01T00:00:00Z', evidence: [{ prompt_id: '1' }] },
+    { id: 'z', type: 'faq', title: 'Done after the later Run', status: 'done', done_at: '2027-01-05T00:00:00Z', evidence: [{ prompt_id: '1' }] },
+    { id: 'o', type: 'faq', title: 'Still open', status: 'open', done_at: null, evidence: [{ prompt_id: '1' }] },
+  ]
+  const c = compareRuns(before, now, { actions })
+  // Only prompts both Runs asked are compared.
+  assert.deepEqual(c.prompts.map((p) => p.promptId), ['1', '2', '3'])
+  const [one, two, three] = c.prompts
+  assert.deepEqual([one.before.named.x, one.now.named.x, one.real, one.done.map((d) => d.title)], [0, 8, true, ['A page for warm intros']])
+  assert.deepEqual([two.change, two.real, two.done], [-20, false, []]) // 9 to 7 of 10 is noise
+  assert.deepEqual([three.change, three.real, three.done.length], [20, false, 1]) // 3 to 5 of 10 is noise too, even with an action done
+  assert.deepEqual(c.around.won, [{ label: 'Bare ask 1' }])
+  assert.deepEqual(c.around.lost, [{ label: 'Bare ask 2', leader: 'RivalCo' }])
+})
+
+test('the re-run reminder is due after a month', () => {
   const today = new Date('2026-12-28T00:00:00Z')
   assert.equal(dueForRerun('2026-11-27T00:00:00Z', 30, today), true)
-  assert.equal(dueForRerun('2026-12-10T00:00:00Z', 30, today), false)
+  assert.equal(dueForRerun('2026-12-01T00:00:00Z', 30, today), false)
   assert.equal(dueForRerun(null, 30, today), false)
 })

@@ -35,7 +35,6 @@ import {
   deleteSituation,
   extractProfile,
   finishRun,
-  groupRun,
   ignoreBrand,
   labelRun,
   lastRuns,
@@ -43,12 +42,11 @@ import {
   loadScore,
   listSituations,
   loadContentMap,
-  loadInsights,
+  loadActions,
   loadProfile,
   loadRunDetail,
   loadSituation,
   nextScenarioNumber,
-  pushCard,
   removePrompt,
   restoreBrand,
   reviewPrompts,
@@ -58,20 +56,18 @@ import {
   situationRow,
   startRun,
   trackBrand,
-  updateCard,
+  updateAction,
   structureText,
-  syncScenario,
   updateSituation,
-  writeCard,
+  analyzePrompt,
   writePrompts,
   writeTakeaway,
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
-import GroupsBlock, { InsightsBlock } from "./fanOut/Groups";
+import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
 import CompareBlock from "./fanOut/Compare";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
-import { CARD_ACTIONS, PUSHED_ACTIONS } from "../../../lib/fan-out/groups.js";
 
 const inputClass = "h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
 const PERSONA_FIELDS = [
@@ -363,9 +359,8 @@ export default function FanOut() {
   const [promptEdit, setPromptEdit] = useState({});
   const [adding, setAdding] = useState(null); // { form, text }: the user's own prompt being written
   const [progress, setProgress] = useState("");
-  const [pushNote, setPushNote] = useState(null);
   const [score, setScore] = useState(null);
-  const [insights, setInsights] = useState([]);
+  const [actions, setActions] = useState([]); // the company's list of actions, from every Scenario
   const [analysis, setAnalysis] = useState("");
   const [lastRun, setLastRun] = useState({}); // situation id -> when it was last run
   const [reminderDays, setReminderDays] = useState(30);
@@ -401,7 +396,7 @@ export default function FanOut() {
     Promise.all([listSituations(companyId), loadContentMap(companyId)])
       .then(([list, m]) => { if (live) { setSituations(list); setMap(m); } })
       .then(() => loadProfile(companyId).then((row) => live && showBuyer(row)).catch(() => null))
-      .then(() => loadInsights(companyId).then((rows) => live && setInsights(rows)).catch(() => null))
+      .then(() => loadActions(companyId).then((rows) => live && setActions(rows)).catch(() => null))
       .then(() => Promise.all([lastRuns(companyId), loadEngineSettings()]).then(([last, st]) => { if (live) { setLastRun(last); setReminderDays(st.reminder_days); } }).catch(() => null))
       .catch((err) => live && setError(err?.message || "Could not load"))
       .finally(() => live && setLoading(false));
@@ -428,7 +423,6 @@ export default function FanOut() {
   }, [show]);
 
   useEffect(() => {
-    setPushNote(null);
     setPickedRun("");
     open(currentId).catch((err) => setError(err?.message || "Could not load the situation"));
   }, [currentId, open]);
@@ -444,24 +438,21 @@ export default function FanOut() {
   useEffect(() => {
     setScore(null);
     if (!currentId) return;
-    // Opportunities whose article went live since the last visit are marked Acted on first, then everything is read.
-    syncScenario(companyId, currentId)
-      .then((out) => (out.marked || out.judged ? Promise.all([open(currentId), loadInsights(companyId).then(setInsights)]) : null))
-      .catch(() => null)
-      .then(() => refreshScore(currentId))
-      .catch((err) => setError(err?.message || "Could not calculate the score"));
-  }, [currentId, refreshScore, companyId]); // eslint-disable-line react-hooks/exhaustive-deps
+    refreshScore(currentId).catch((err) => setError(err?.message || "Could not calculate the score"));
+  }, [currentId, refreshScore, companyId]);
 
   const situation = data?.situation || null;
   const prompts = useMemo(() => data?.prompts || [], [data]);
   const scenarioRuns = useMemo(() => data?.scenarioRuns || [], [data]);
-  // The Run on the page is the latest one: its captures feed the list in step 4 and the topics in step 5.
+  // The Run on the page is the latest one: its captures feed the list in step 4 and the results in step 5.
   const latestRun = scenarioRuns[scenarioRuns.length - 1] || null;
   const openRun = latestRun?.status === "running" ? latestRun : null;
   const runs = useMemo(() => (latestRun ? (data?.runs || []).filter((r) => r.scenario_run_id === latestRun.id) : []), [data, latestRun]);
-  const cards = useMemo(() => data?.cards || [], [data]);
+  const results = useMemo(() => data?.results || [], [data]);
   const scoredRun = score?.runs?.length ? score.runs[score.runs.length - 1] : null;
-  const grouped = (scoredRun?.groups?.all?.length || 0) > 0;
+  // Read: the pages behind the latest Run's results have been read and the estimates written.
+  const read = Boolean(scoredRun) && results.some((r) => r.scenario_run_id === scoredRun.id);
+  const myActions = useMemo(() => actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === situation?.id)), [actions, situation?.id]);
   const okRuns = runs.filter((r) => r.status === "ok").length;
   const persona = situation?.persona || {};
   const newPersona = isPersona(persona);
@@ -469,7 +460,7 @@ export default function FanOut() {
   const gaps = situation ? missingFields(situation) : [];
   const frozen = Boolean(situation?.prompts_confirmed_at);
   const runOpen = scenarioRunsOpen(data);
-  const has = useMemo(() => ({ persona: newPersona || oldPersona, prompts: prompts.length > 0, run: runs.length > 0, topics: cards.length > 0, push: cards.length > 0 }), [newPersona, oldPersona, prompts, runs, cards]);
+  const has = useMemo(() => ({ persona: newPersona || oldPersona, prompts: prompts.length > 0, run: runs.length > 0, topics: results.length > 0, push: results.length > 0 }), [newPersona, oldPersona, prompts, runs, results]);
 
   const states = useMemo(() => {
     const done = {
@@ -477,8 +468,8 @@ export default function FanOut() {
       persona: has.persona,
       prompts: has.prompts,
       run: okRuns > 0,
-      topics: grouped || cards.length > 0,
-      push: cards.some((c) => ["pushed", "acted_on", "done"].includes(c.status)),
+      topics: read,
+      push: myActions.length > 0,
     };
     const staleAt = situation?.stale_from ? STEPS.indexOf(situation.stale_from) : -1;
     const out = {};
@@ -491,7 +482,7 @@ export default function FanOut() {
       else out[step] = "upcoming";
     });
     return out;
-  }, [situation, has, okRuns, cards, grouped]);
+  }, [situation, has, okRuns, read, myActions]);
 
   // Open by default: the step to act on. That is the first out-of-date step, or else the last finished
   // step (to read its result) and the one after it. Everything the user has moved past is folded.
@@ -701,7 +692,7 @@ export default function FanOut() {
     await labelRun(companyId, run.id).catch(() => null);
     await refreshScore(situation.id);
     setProgress("");
-    // Step 5 follows on its own: the searches are grouped and the top ones analyzed.
+    // Step 5 follows on its own: the pages behind each prompt's result are read.
     await analyze(run.id);
   };
 
@@ -796,7 +787,7 @@ export default function FanOut() {
     const run = shownRun;
     if (!run) return;
     const company = map.brands.find((b) => b.is_own)?.name || "";
-    const text = buildReport({ company, situation, prompts, run, allRuns: score.runs, scenarioRuns, cards, ignored: map.ignored || [], limits: score.limits, signal: score.signal, cutoff: score.cutoff, minMissed: score.minMissed });
+    const text = buildReport({ company, situation, prompts, run, allRuns: score.runs, scenarioRuns, results, actions, ignored: map.ignored || [], points: score.realMove });
     const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
@@ -807,22 +798,22 @@ export default function FanOut() {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
-  /* Step 5: the summary. The app measures; the AI groups the searches, reads the cited pages and writes the cards. */
+  /* Step 5: the results. The app counts, prompt by prompt; the AI reads the cited pages and writes the estimate. */
   const analyze = async (runId, { again = false } = {}) => {
     try {
-      setAnalysis("Grouping the searches ChatGPT ran…");
-      await groupRun(companyId, runId);
       const fresh = await refreshScore(situation.id);
       const run = fresh?.runs?.find((r) => r.id === runId);
       if (run) {
-        const have = new Set((await loadSituation(situation.id)).cards.filter((c) => c.scenario_run_id === runId && (!again || c.status !== "open")).map((c) => c.group_id));
-        const todo = [...run.groups.opportunities.slice(0, fresh.limits.opportunities), ...run.groups.wins.slice(0, fresh.limits.wins)].filter((g) => !have.has(g.id));
+        const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId).map((r) => r.prompt_id));
+        // The prompts the company wins are read first: their lessons are offered to the prompts where others are named more.
+        const rank = { first: 0, behind: 1, none: 2 };
+        const todo = [...run.prompts].sort((a, b) => rank[a.verdict] - rank[b.verdict]).filter((p) => !have.has(p.promptId));
         let n = 0;
-        for (const g of todo) {
+        for (const p of todo) {
           n += 1;
-          setAnalysis(`Reading the pages ChatGPT cited for “${g.label}” (${n} of ${todo.length})…`);
-          // One card that fails does not stop the others; it can be analyzed again from its own button.
-          await writeCard(companyId, runId, g.id).catch(() => null);
+          if (p.verdict !== "none") setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
+          // One prompt that fails does not stop the others; it can be read again from its own button.
+          await analyzePrompt(companyId, runId, p.promptId).catch(() => null);
         }
         setAnalysis("Writing the takeaway…");
         await writeTakeaway(companyId, runId);
@@ -830,50 +821,37 @@ export default function FanOut() {
     } finally {
       setAnalysis("");
     }
-    await syncScenario(companyId, situation.id).catch(() => null);
     await open(situation.id);
     await refreshScore(situation.id);
-    setInsights(await loadInsights(companyId).catch(() => insights));
+    setActions(await loadActions(companyId).catch(() => actions));
     setLastRun(await lastRuns(companyId).catch(() => lastRun));
   };
 
   const doAnalyze = () => guard("analyze", async () => {
-    const again = grouped && scoredRun.ungrouped === 0;
-    const open_ = cards.filter((c) => c.scenario_run_id === scoredRun.id && c.status === "open").length;
-    if (again && open_ && !window.confirm(`This writes the ${open_} open ${open_ === 1 ? "card" : "cards"} again, from the pages as they are now. Your edits to What to cover and Action on those cards are replaced. Cards already sent or done are not touched. Go on?`)) return;
+    const again = scoredRun.prompts.every((p) => p.verdict === "none" || results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId));
+    if (again && read && !window.confirm("This reads the pages again, as they are now, and writes every estimate again. Actions that came from this Run and are still open are replaced; done ones are kept. Go on?")) return;
     await analyze(scoredRun.id, { again });
   });
 
-  const doCard = (groupId) => guard("analyze", async () => {
-    if (cards.some((c) => c.group_id === groupId && c.scenario_run_id === scoredRun.id) && !window.confirm("This writes the card again, from the pages as they are now. Your edits to What to cover and Action are replaced. Go on?")) return;
+  const doRead = (promptId) => guard("analyze", async () => {
+    if (results.some((r) => r.prompt_id === promptId && r.scenario_run_id === scoredRun.id) && !window.confirm("This reads the pages again, as they are now. Open actions that came only from this prompt are replaced; done ones are kept. Go on?")) return;
     try {
       setAnalysis("Reading the pages ChatGPT cited…");
-      await writeCard(companyId, scoredRun.id, groupId);
+      await analyzePrompt(companyId, scoredRun.id, promptId);
     } finally {
       setAnalysis("");
     }
     await open(situation.id);
-    setInsights(await loadInsights(companyId).catch(() => insights));
+    setActions(await loadActions(companyId).catch(() => actions));
   });
 
-  const changeCard = (id, patch) => guard("card-edit", async () => {
-    const row = await updateCard(id, patch);
-    setData((d) => ({ ...d, cards: d.cards.map((c) => (c.id === id ? row : c)) }));
-  });
-
-  /* Step 6: "Write this" turns one Opportunity into a brief in AEO Generation. */
-  const doPush = (card, g, mergeId) => guard("push", async () => {
-    const also = mergeId ? cards.filter((c) => c.id === mergeId && c.status === "open") : [];
-    const out = await pushCard({ companyId, situation, card, stats: g, prompts, also });
-    setPushNote({ ok: out.ok, text: `${g.label}: ${out.message}` });
-    setMap(await loadContentMap(companyId));
-    await open(situation.id);
-    await patchSituation({ step: "push" });
+  const changeAction = (id, patch) => guard("action-edit", async () => {
+    const row = await updateAction(id, patch);
+    setActions((list) => list.map((a) => (a.id === id ? row : a)));
   });
 
   const remove = () => guard("delete", async () => {
-    if (cards.some((c) => c.brief_id)) throw new Error("This Scenario has Opportunities that were sent to AEO Generation. Its briefs stay there; the Scenario is kept as their record.");
-    if (!window.confirm(`Delete ${situation.code} with its prompts, Runs and cards?`)) return;
+    if (!window.confirm(`Delete ${situation.code} with its prompts, Runs and results? Actions already on the company's list stay there.`)) return;
     await deleteSituation(situation.id);
     setParams({});
     await reloadList();
@@ -882,14 +860,13 @@ export default function FanOut() {
   // New prompts are shown as three pairs, one per angle; prompts of the earlier format, by type.
   const earlierFormat = prompts.length > 0 && !prompts.some((p) => NEW_FORMS.includes(p.form));
   const promptSections = earlierFormat
-    ? TYPE_ORDER.filter((f) => prompts.some((p) => p.form === f)).map((f) => ({ key: f, title: FORM_LABELS[f], items: prompts.filter((p) => p.form === f) }))
+    ? TYPE_ORDER.filter((f) => prompts.some((p) => p.form === f)).map((f) => ({ key: f, byAngle: false, title: FORM_LABELS[f], note: "", items: prompts.filter((p) => p.form === f) }))
     : [
         ...[1, 2, 3].map((n) => ({ key: `a${n}`, byAngle: true, title: `Angle ${n}`, note: prompts.find((p) => p.angle_no === n)?.angle || anglesOf(persona)[n - 1] || "", items: prompts.filter((p) => p.angle_no === n && p.origin !== "user") })).filter((x) => x.items.length),
-        { key: "own", title: "Other prompts", items: prompts.filter((p) => !p.angle_no || p.origin === "user") },
+        { key: "own", byAngle: false, title: "Other prompts", note: "", items: prompts.filter((p) => !p.angle_no || p.origin === "user") },
       ].filter((x) => x.items.length);
   const spent = runs.reduce((a, r) => a + Number(r.cost || 0), 0);
   const working = Boolean(busy);
-  const todoCards = cards.filter((c) => c.kind === "opportunity" && c.action && !PUSHED_ACTIONS.has(c.action));
   const captures = prompts.length * (situation?.runs || 0);
   // Captures run four at a time, one run number after another: 9 prompts are 3 steps per run number.
   const minutes = (seconds) => Math.max(1, Math.round(((situation?.runs || 0) * Math.ceil(prompts.length / 4) * seconds) / 60));
@@ -1194,61 +1171,25 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin}${grouped ? ` · ${scoredRun.groups.opportunities.length} opportunities · ${scoredRun.groups.wins.length} wins` : ""}` : ""} did="Two halves that never mix: the measurement is counted by the app with fixed rules, the interpretation is written by the AI and never touches a number.">
-                {scenarioRuns.length === 0 && <p className="text-xs text-muted-foreground">The summary appears after the first Run.</p>}
+              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} prompts, others named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
+                {scenarioRuns.length === 0 && <p className="text-xs text-muted-foreground">The results appear after the first Run.</p>}
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <Button type="button" size="sm" variant="outline" disabled={working || Boolean(analysis)} onClick={downloadReport}><Download className="mr-1.5 h-3.5 w-3.5" />Download report (.md)</Button>
-                    <span className="text-muted-foreground">Steps 1 to 5 of this Scenario in one Markdown file: Situation, Persona, Prompts, Run and this summary.</span>
+                    <span className="text-muted-foreground">Steps 1 to 6 of this Scenario in one Markdown file: Situation, Persona, Prompts, Run, results and actions.</span>
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
+                {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} />}
                 {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} />}
-                {scoredRun && scoredRun.status !== "running" && (
-                  <>
-                    <GroupsBlock run={scoredRun} cards={cards} pillars={map.pillars} limits={score.limits} signal={score.signal} minMissed={score.minMissed} prompts={prompts} companyId={companyId} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onWrite={doCard} onChange={changeCard} onPush={doPush} />
-                    {pushNote && <p className={`rounded-md px-3 py-2 text-xs ${pushNote.ok ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}>{pushNote.text}</p>}
-                  </>
-                )}
-                {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} cards={cards} />}
-                <InsightsBlock insights={insights} />
+                {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 
-              <Panel {...panel("push")} summary={cards.some((c) => c.brief_id) ? `${new Set(cards.filter((c) => c.brief_id).map((c) => c.brief_id)).size} sent to AEO Generation` : ""} did="What was sent to AEO Generation, and what is left to do by hand. Only new articles and comparison articles are sent, and only when you click Write this on an Opportunity.">
-                {cards.filter((c) => c.brief_id && !c.merged_into).length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Nothing has been sent yet. Click Write this on an Opportunity in step 5.</p>
+              <Panel {...panel("push")} summary={myActions.length ? `${myActions.filter((a) => a.type === "article").length} articles · ${myActions.filter((a) => a.type !== "article" && a.status === "open").length} manual changes open, ${myActions.filter((a) => a.type !== "article" && a.status === "done").length} done` : ""} did="What follows from the results, in two lists that never mix: articles to write, and changes to make by hand. One list per company: the same action reached from several prompts is one entry.">
+                {actions.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nothing yet. Actions appear once the pages behind a prompt where others are named more have been read, in step 5.</p>
                 ) : (
-                  <ul className="space-y-1 text-xs">
-                    {cards.filter((c) => c.brief_id && !c.merged_into).map((c) => (
-                      <li key={c.id} className="rounded-md border border-border px-3 py-1.5">
-                        <span className="font-medium text-foreground">{c.stats?.label}</span>{" "}
-                        <span className="text-muted-foreground">· {map.groups.find((g) => g.id === c.aeo_group_id)?.code || "topic"} · sent {day(c.pushed_at)} · {c.status === "acted_on" ? `live${c.acted_url ? `: ${c.acted_url}` : ""}` : "not live yet"}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {cards.some((c) => c.brief_id) && (
-                  <p className="text-xs text-foreground">
-                    Open <Link className="underline underline-offset-2" to={`/company/${companyId}/aeo-generation`}>AEO Generation</Link>: the briefs are in the batch &quot;Fan-Out {situation.code}&quot;. Add your view with &quot;Connect my hot takes&quot; on each brief.
-                  </p>
-                )}
-                {todoCards.length > 0 && (
-                  <div className="text-xs">
-                    <p className="font-medium text-foreground">To do by hand <span className="font-normal text-muted-foreground">· these are not sent to AEO Generation: it writes articles only</span></p>
-                    <ul className="mt-1 space-y-1">
-                      {todoCards.map((c) => (
-                        <li key={c.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5">
-                          <Chip>{CARD_ACTIONS[c.action] || c.action}</Chip>
-                          <span className="min-w-0 flex-1 basis-60 text-foreground">{c.stats?.label}: <span className="text-muted-foreground">{c.action_line}</span></span>
-                          {c.status === "open" ? (
-                            <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => changeCard(c.id, { status: "done", acted_on_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>
-                          ) : (
-                            <span className="text-emerald-800">Done {day(c.acted_on_at)}</span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  <ActionsBlock actions={actions} situationId={situation.id} working={working} onChange={changeAction} />
                 )}
               </Panel>
             </>

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS } from '../lib/fan-out/core.js'
-import { brandKey, brandSites, buildLabelPrompt, labelBatches, quoteFits, margin, mentionExcerpt, mentionIndex, namedOrder, parseLabels, scoreRuns, share, signalLabel, unlabeled, verdict } from '../lib/fan-out/score.js'
+import { brandKey, brandSites, buildLabelPrompt, labelBatches, quoteFits, margin, mentionExcerpt, mentionIndex, namedOrder, parseLabels, scoreRuns, share, signalLabel, unlabeled, noiseOf, verdict } from '../lib/fan-out/score.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert', 'Hey Rupert'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], is_own: false }
@@ -25,10 +25,20 @@ test('the margin comes from the counts: about ±12 at 63 runs, about ±21 at 21,
   assert.deepEqual(share(4, 19), { x: 4, n: 19, pct: 21, margin: margin(4, 19) })
 })
 
-test('a change is a Real move only when it exceeds the margin', () => {
-  assert.deepEqual(verdict(share(20, 63), share(26, 63)), { change: 9, margin: 12, real: false })
-  assert.equal(verdict(share(10, 63), share(30, 63)).real, true)
-  assert.equal(verdict(share(30, 63), share(10, 63)).change, -32)
+test('a change is a Real move when it is at least the set points and larger than the noise of the two Runs', () => {
+  // 60 answers each way: the noise of the difference is about 17 points, so 15 points is not enough.
+  const v = verdict(share(30, 60), share(39, 60))
+  assert.equal(v.change, 15)
+  assert.ok(v.noise >= 16 && v.noise <= 18 && v.bar === v.noise + 1 && v.real === false, JSON.stringify(v))
+  assert.equal(verdict(share(30, 60), share(42, 60)).real, true) // +20
+  assert.equal(verdict(share(42, 60), share(30, 60)).real, true) // a drop counts the same way
+  // A larger threshold from the admin raises the bar; a small one never lowers it below the noise.
+  assert.equal(verdict(share(30, 60), share(42, 60), 25).real, false)
+  assert.equal(verdict(share(30, 60), share(36, 60), 1).real, false)
+  // Ten answers a prompt: only a large change is a real move.
+  assert.equal(verdict(share(2, 10), share(5, 10)).real, false)
+  assert.equal(verdict(share(0, 10), share(7, 10)).real, true)
+  assert.equal(noiseOf(share(30, 60), share(39, 60)), v.noise)
 })
 
 test('brands are ordered as they appear in the answer; a tagged brand that is an alias of a tracked one is not "discovered"', () => {

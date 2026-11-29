@@ -1,51 +1,75 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { scoreRuns } from '../lib/fan-out/score.js'
-import { runQueries, summarizeGroups } from '../lib/fan-out/groups.js'
+import { promptResults, rollup } from '../lib/fan-out/results.js'
 import { buildReport, reportFileName } from '../lib/fan-out/report.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
 const brands = [OWN, RIVAL]
+const prompts = [
+  { id: 'p1', form: 'bare', angle_no: 1, angle: 'finishing fast', sort: 0, prompt: 'Who can run investor outreach for me?' },
+  { id: 'p2', form: 'context', angle_no: 1, angle: 'finishing fast', sort: 0, prompt: 'I am a founder | two months in. Who can run investor outreach for me?' },
+  { id: 'p3', form: 'bare', angle_no: 2, angle: 'cost', sort: 1, prompt: 'What does a raise cost?' },
+]
 let n = 0
-const cap = (form, fanOut, answer, entities = []) => ({ id: `r${(n += 1)}`, status: 'ok', prompt_id: 'p1', prompt_form: form, fan_out: fanOut, answer, cited: [{ url: 'https://rivalco.com/x', domain: 'rivalco.com' }], brand_entities: entities.map((name) => ({ name })), mention_labels: { own: { label: 'recommended', quote: 'Rupert is the **pick**' } }, searched: fanOut.length > 0, model: 'gpt-6' })
-const make = (answers) => {
-  const caps = answers.map(([a, e]) => cap('short', ['investor outreach agency | pricing'], a, e))
-  const groups = [{ id: 'g1', label: 'Agencies that run investor outreach', norms: runQueries(caps).map((q) => q.norm), recommendation: true }]
-  return { caps, score: scoreRuns(caps, brands), groups: summarizeGroups(groups, caps, brands, { cutoffs: { min_missed: 2 } }) }
+const cap = (promptId, form, answer, cited = [], found = []) => ({ id: `r${(n += 1)}`, status: 'ok', prompt_id: promptId, prompt_form: form, fan_out: ['investor outreach agency | pricing'], answer, cited, search_results: found, brand_entities: [], mention_labels: answer.includes('Rupert') ? { own: { label: 'recommended', quote: 'Rupert is the **pick**' } } : {}, searched: true, model: 'gpt-6' })
+const RIVAL_PAGE = { url: 'https://rivalco.com/outreach', domain: 'rivalco.com', title: 'Outreach' }
+const HOME = { url: 'https://heyrupert.com/', domain: 'heyrupert.com', title: 'Rupert' }
+const ARTICLE = { url: 'https://heyrupert.com/articles/a/', domain: 'heyrupert.com', title: 'An article' }
+const make = (bare) => {
+  const caps = [
+    ...bare.map((a) => cap('p1', 'bare', a, a.includes('Rupert') ? [HOME, RIVAL_PAGE] : [RIVAL_PAGE], [ARTICLE])),
+    ...Array.from({ length: 4 }, () => cap('p2', 'context', 'Rupert is the **pick**. RivalCo is an option.', [HOME])),
+    ...Array.from({ length: 4 }, () => cap('p3', 'bare', 'It depends on the size of the round.')),
+  ]
+  const results = promptResults(prompts, caps, brands)
+  return { score: scoreRuns(caps, brands), prompts: results, rollup: rollup(results) }
 }
-const situation = { code: 'F001', title: '1 | Founder Ready to Raise | Stage: Exploring | Direction: Recommend', who: 'A founder', trigger_event: 'No replies', goal: 'Raise a round', stage: 'exploring', direction: 'recommend', comments: '', baseline_run_id: 'run1', persona: { knowledge_level: 'novice', what_matters: ['speed'], vocabulary: ['investors'] }, persona_confirmed_at: '2026-11-27T10:00:00Z', prompts_confirmed_at: '2026-11-27T10:05:00Z' }
-const prompts = [{ id: 'p1', form: 'short', sort: 0, angle: 'who does this', prompt: 'Who can run investor outreach for me?' }, { id: 'p2', form: 'long', sort: 0, origin: 'user', prompt: 'A long one | with a pipe.' }]
+const situation = { id: 's1', code: 'F001', title: '1 | Founder Ready to Raise | Stage: Exploring | Direction: Recommend', who: 'A founder', trigger_event: 'No replies', goal: 'Raise a round', stage: 'exploring', direction: 'recommend', comments: '', baseline_run_id: 'run1', persona: { knowledge_level: 'novice', what_matters: ['finishing fast', 'cost', 'fit'], vocabulary: ['investors'] }, persona_confirmed_at: '2026-11-27T10:00:00Z', prompts_confirmed_at: '2026-11-27T10:05:00Z' }
+const base = make(['RivalCo.', 'RivalCo.', 'RivalCo.', 'RivalCo and Rupert.'])
+const run1 = { id: 'run1', seq: 1, status: 'done', legacy: false, started_at: '2026-11-27T12:00:00Z', takeaway: 'Rupert is named in 5 of 12 answers.', ...base }
+const scenarioRuns = [{ id: 'run1', seq: 1, runs_per_prompt: 4, prompt_ids: ['p1', 'p2', 'p3'], cost: 0.048, est_cost: 0.048 }, { id: 'run2', seq: 2, runs_per_prompt: 4, prompt_ids: ['p1', 'p2', 'p3'], cost: 0.048, est_cost: 0.048 }]
+const results = [
+  { id: 'res1', scenario_run_id: 'run1', prompt_id: 'p1', verdict: 'behind', how: [{ name: 'RivalCo', how: 'own_page', pages: [{ ...RIVAL_PAGE, runs: 4 }] }], pages: [{ ...RIVAL_PAGE, ok: true }, { ...ARTICLE, ok: false, error: 'the site answered 403' }], analysis: { rivals: [{ name: 'RivalCo', why: 'Its page offers the service in the first line.' }], need: ['A page that offers outreach as a service', 'Fees, stated plainly', 'Who it is for'], fromWins: [] } },
+  { id: 'res2', scenario_run_id: 'run1', prompt_id: 'p2', verdict: 'first', how: [], pages: [{ ...HOME, ok: true }], analysis: { fit: 'The home page says what the prompt asks for.', lessons: [{ lesson: 'States the service in the first line.', evidence: 'Home page.' }] } },
+]
+const evidence = { result_id: 'res1', situation_id: 's1', prompt_id: 'p1', code: 'F001', prompt: 'Bare ask 1', named: '1 of 4', at: '2026-11-27T13:00:00Z' }
+const actions = [
+  { id: 'a1', type: 'commercial_page', title: 'A page for investor outreach', what: 'Add a page that presents the company as an outreach service.', why: 'Your article was found and not used in 3 of 3.', status: 'done', done_at: '2026-12-05T00:00:00Z', searches: [], cover: [], angle: '', page: '', evidence: [evidence] },
+  { id: 'a2', type: 'article', title: 'What an outreach agency costs', what: 'Write an article on pricing.', why: 'Nothing of yours answers the pricing search.', status: 'open', searches: ['investor outreach agency | pricing'], cover: ['What agencies charge', 'What is included', 'How to compare'], angle: 'A flat-fee option among them.', page: '', evidence: [evidence] },
+  { id: 'a3', type: 'faq', title: 'From another Scenario', what: 'x', why: 'y', status: 'open', evidence: [{ ...evidence, situation_id: 'other', result_id: 'zz' }] },
+  { id: 'a4', type: 'faq', title: 'A dismissed one', what: 'x', why: 'y', status: 'dismissed', evidence: [evidence] },
+]
 
-test('the report covers steps 1 to 5 with the numbers the page shows', () => {
-  const a = make([['RivalCo is good. Foundersuite too.', ['Foundersuite']], ['RivalCo again.', ['Foundersuite', 'Ignored Inc']], ['RivalCo, then Rupert is the pick.', []], ['Nobody.', []]])
-  const run = { id: 'run1', seq: 1, status: 'done', legacy: false, started_at: '2026-11-27T20:00:00Z', takeaway: 'Rupert is named in 25% of the answers.', score: a.score, groups: a.groups }
-  const cards = [{ id: 'c1', scenario_run_id: 'run1', group_id: 'g1', kind: 'opportunity', status: 'open', how: 'own_page', how_pages: [{ url: 'https://rivalco.com/x' }], pages: [{ ok: false, domain: 'x.com', error: 'the site answered 403' }], reasons: ['format'], why: 'They use a table.', your_page: { kind: 'none' }, cover: ['What an agency does', 'What it costs'], action: 'commercial_page', action_line: 'Say it on the pricing page.', stats: {} }]
-  const md = buildReport({ company: 'Rupert', situation, prompts, run, allRuns: [run], scenarioRuns: [{ id: 'run1', seq: 1, runs_per_prompt: 7, prompt_ids: ['p1', 'p2'], cost: 0.252, est_cost: 0.252 }], cards, ignored: [{ name: 'ignored inc' }], signal: { occasional: 0.2 }, cutoff: 0.5, generatedAt: '2026-11-27T21:00:00Z' })
-  for (const h of ['# Fan-Out report: 1 | Founder Ready to Raise', '## 1. Situation', '## 2. Persona', '## 3. Prompts', '## 4. Run', '## 5. Summary', '### Where you stand', '### Tracked brands', '### How Rupert is named', '### Discovered competition', '### Fan-Out search queries', '### Opportunities']) assert.ok(md.includes(h), h)
-  assert.ok(md.includes('**Rupert** · Scenario F001 · Baseline of 2026-11-27 · 4 runs on ChatGPT (gpt-6)'))
-  assert.ok(md.includes('> Rupert is named in 25% of the answers.'))
-  assert.ok(md.includes('| Mentioned | 25% ±') && md.includes('(1 of 4)'))
-  assert.ok(md.includes('| 1 | RivalCo | 75% (3 of 4) |') && md.includes('| 2 | Rupert (you) | 25% (1 of 4) |'))
-  assert.ok(md.includes('- **Recommended:** "Rupert is the pick"')) // markdown marks out of the quote
-  assert.ok(md.includes('| Foundersuite | 2 of 4 runs | Strong |') && md.includes('Ignored: Ignored Inc (1).') && !md.includes('| Ignored Inc |'))
-  assert.ok(md.includes('#### Agencies that run investor outreach') && md.includes('**Where you are missing:** searched in 3 of the 3 runs where you were not named, and in 1 where you were.') && md.includes('**Named instead of you:** Foundersuite (2), RivalCo (2)') && md.includes('**Triggered by:** Short (3)') && md.includes('You were not named in 3 of 4 runs') && md.includes('Who should I use'))
-  assert.ok(md.includes('- **Why (AI estimate):** Format. They use a table.') && md.includes('- **Action:** Commercial page or FAQ. Say it on the pricing page.') && md.includes('  - What it costs'))
-  assert.ok(md.includes('x.com (the site answered 403)') && md.includes('`investor outreach agency | pricing` · 3×'))
-  assert.ok(md.includes('> A long one | with a pipe.') && md.includes('**Long** (your own)'))
-  assert.ok(md.includes('| Captures | 4 returned of 14 |') && md.includes('$0.25 (estimated $0.25)'))
-  assert.ok(!md.includes('Did it move?') && !/undefined|NaN|\[object/.test(md))
-  assert.equal(reportFileName(situation, run, 'run1'), 'fan-out-F001-baseline-2026-11-27.md')
+test('the report covers steps 1 to 6 with the numbers the page shows', () => {
+  const md = buildReport({ company: 'Rupert', situation, prompts, run: run1, allRuns: [run1], scenarioRuns, results, actions, generatedAt: '2026-11-28T00:00:00Z' })
+  for (const h of ['## 1. Situation', '## 2. Persona', '## 3. Prompts', '## 4. Run', '## 5. Results', '### Results by prompt', '## 6. Actions']) assert.ok(md.includes(h), h)
+  assert.ok(md.includes('**Rupert** · Scenario F001 · Baseline of 2026-11-27 · 12 runs on ChatGPT (gpt-6)'))
+  assert.ok(md.includes('### Bare ask') && md.includes('### With context') && md.includes('I am a founder \\| two months in') === false) // the prompt is quoted as written
+  assert.ok(md.includes('3 prompts. You are the brand named most on 1; others are named more on 1; ChatGPT recommends no companies on 1.'))
+  // Others are named more: who, how, the funnel, the estimate and the actions.
+  assert.ok(md.includes('#### Bare ask 1: Others are named more') && md.includes('- **Named most:** 1. RivalCo (4 of 4), 2. Rupert (you) (1 of 4)'))
+  assert.ok(md.includes('  - RivalCo: 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
+  assert.ok(md.includes('  - A page of the company was found and not used: 3 of 3 (most often https://heyrupert.com/articles/a/)'))
+  assert.ok(md.includes('- **What you need to have (AI estimate):**\n  - A page that offers outreach as a service') && md.includes('- **From what already works:** no lesson from the prompts you win fits this one.'))
+  assert.ok(md.includes('  - New commercial page: A page for investor outreach (done)') && md.includes('- **Pages that could not be read:** heyrupert.com (the site answered 403)'))
+  // Named most: what works. No companies: nothing to do.
+  assert.ok(md.includes('#### With context 1: You are named most') && md.includes('- **What works (AI estimate):** The home page says what the prompt asks for.\n  - States the service in the first line. Home page.'))
+  assert.ok(md.includes('#### Bare ask 2: No companies recommended') && md.includes('ChatGPT named a company in 0 of 4 answers'))
+  // The actions of this Scenario, in two lists; another Scenario's and dismissed ones are left out.
+  assert.ok(md.includes('### Articles to write\n\n**What an outreach agency costs**') && md.includes('- **Searches it answers:**\n  - `investor outreach agency | pricing`') && md.includes('- **Where you fit (AI estimate):** A flat-fee option among them.'))
+  assert.ok(md.includes('### Changes to make by hand\n\n**A page for investor outreach** · New commercial page · done 2026-12-05') && md.includes('- **From:** F001 · Bare ask 1 (named in 1 of 4)'))
+  assert.ok(!md.includes('From another Scenario') && !md.includes('A dismissed one'))
+  assert.equal(reportFileName(situation, run1, 'run1'), 'fan-out-F001-baseline-2026-11-27.md')
 })
 
-test('a later Run adds the comparison with the Baseline', () => {
-  const before = make([['Nobody.', []], ['RivalCo.', []], ['RivalCo.', []], ['RivalCo.', []]])
-  const after = make([['Rupert is the pick.', []], ['Rupert is the pick.', []], ['Rupert is the pick. RivalCo.', []], ['Rupert is the pick.', []]])
-  const r1 = { id: 'run1', seq: 1, status: 'done', legacy: false, started_at: '2026-11-27T20:00:00Z', score: before.score, groups: before.groups }
-  const r2 = { id: 'run2', seq: 2, status: 'done', legacy: false, started_at: '2026-12-27T20:00:00Z', score: after.score, groups: after.groups }
-  const md = buildReport({ situation, prompts, run: r2, allRuns: [r1, r2], scenarioRuns: [] })
+test('a later Run adds the comparison with the Baseline, prompt by prompt', () => {
+  const run2 = { id: 'run2', seq: 2, status: 'done', legacy: false, started_at: '2026-12-27T12:00:00Z', takeaway: '', ...make(['Rupert.', 'Rupert.', 'Rupert and RivalCo.', 'Rupert.']) }
+  const md = buildReport({ company: 'Rupert', situation, prompts, run: run2, allRuns: [run1, run2], scenarioRuns, results, actions })
   assert.ok(md.includes('### Did it move? Run 2 versus the Baseline of 2026-11-27'))
-  assert.ok(/\| Mentioned \| 0% ±\d+ \| 100% ±\d+ \| \+100 points \| Real move \|/.test(md))
-  assert.ok(md.includes('### Wins') && !/undefined|NaN/.test(md))
-  assert.equal(reportFileName(situation, r2, 'run1'), 'fan-out-F001-run-2-2026-12-27.md')
+  assert.ok(md.includes('| Bare ask 1 | 1 of 4 | 4 of 4 | Real move | A page for investor outreach |'), md.split('### Did it move?')[1])
+  assert.ok(md.includes('Prompts where you are now named most: Bare ask 1'))
+  // The pages of this Run were not read: the report says so instead of showing the earlier Run's estimate.
+  assert.ok(md.includes('- *The pages were not read.*'))
 })
