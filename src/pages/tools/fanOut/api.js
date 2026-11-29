@@ -80,7 +80,7 @@ export async function loadSituation(id) {
   const all = ok(scenarioRuns, "Runs") || [];
   const latest = all[all.length - 1];
   // Only the captures of the latest Run are listed on the page; earlier Runs are read by the score.
-  const runs = latest ? ok(await supabase.from("fo_runs").select(RUN_COLS).eq("scenario_run_id", latest.id).order("run_no").limit(200), "Runs") || [] : [];
+  const runs = latest ? ok(await supabase.from("fo_runs").select(RUN_COLS).eq("scenario_run_id", latest.id).order("run_no").limit(1000), "Runs") || [] : [];
   return { situation: ok(situation, "Situation"), prompts: sortPrompts(ok(prompts, "Prompts") || []), runs, results: ok(results, "Results") || [], scenarioRuns: all };
 }
 

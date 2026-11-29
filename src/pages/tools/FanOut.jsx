@@ -343,6 +343,7 @@ export default function FanOut() {
     setPersonaEdit(Object.fromEntries(personasOf(loaded.situation).map((p) => [p.key, p.text])));
     setPromptEdit({});
     setAdding(null);
+    setCheckFailed(false);
   }, []);
 
   const open = useCallback(async (id) => {
@@ -463,6 +464,8 @@ export default function FanOut() {
       // A changed Situation (or Intent) makes the personas, and everything after them, out of date.
       stale_from: changed ? staleAfter("describe", has) : situation.stale_from,
       ...(changed ? { persona_confirmed_at: null, prompts_confirmed_at: null, baseline_run_id: null } : {}),
+      // The new flow asks 18 prompts, so a converted Scenario starts from the new default of runs per prompt.
+      ...(converting ? { runs: 5 } : {}),
     });
     setTitle(saved.title || "");
     setInput(situationInputs(saved));
@@ -850,7 +853,7 @@ export default function FanOut() {
                 <p className="text-xs text-muted-foreground">
                   {situations.length ? "Pick a Scenario above to check it again, or define a new Situation here. One Situation per Scenario: to compare Situations, create another Scenario." : "Define the Situation: the moment that makes this person open ChatGPT."}
                 </p>
-                <NewSituation companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row) => { await reloadList(); setParams({ s: row.id }); }} />
+                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row) => { await reloadList(); setParams({ s: row.id }); }} />
               </>
             )}
           </section>

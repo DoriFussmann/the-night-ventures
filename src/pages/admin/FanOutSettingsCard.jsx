@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { DEFAULT_SETTINGS } from "../../../lib/fan-out/core.js";
+import { DEFAULT_SETTINGS, placeholders } from "../../../lib/fan-out/core.js";
 import { loadEngineSettings, saveEngineSettings } from "../tools/fanOut/api";
 
 const inputClass = "h-8 w-20 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
@@ -53,6 +53,8 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
       for (const [key, label, fields] of PROMPTS) {
         const missing = fields.split(" ").filter((f) => !String(s[key]).includes(f));
         if (missing.length) throw new Error(`"${label}" is missing ${missing.join(", ")}. Put ${missing.length === 1 ? "it" : "them"} back, or reset the prompt.`);
+        const extra = placeholders(s[key]).filter((f) => !fields.split(" ").includes(f));
+        if (extra.length) throw new Error(`"${label}" has ${extra.join(", ")}, which the engine does not fill. Take ${extra.length === 1 ? "it" : "them"} out (text in curly braces is read as a field).`);
       }
       setS(await saveEngineSettings(overrides(s)));
       setNote("Saved. It applies to every company from the next action on.");
