@@ -10,8 +10,10 @@ const inputClass = "h-8 w-20 rounded-md border border-input bg-background px-2 t
 const PROMPTS = [
   ["prompt_structure", "Sorting free text into the Situation fields", "{text}"],
   ["prompt_check", "Naming a Situation and checking the bank for overlap", "{who} {trigger} {goal} {stage} {additional_comments} {bank}"],
-  ["prompt_persona", "Prompt for the persona", "{icp} {who} {trigger} {goal} {stage} {additional_comments}"],
-  ["prompt_prompts", "Prompt for the prompts", "{icp} {who} {trigger} {goal} {stage} {additional_comments} {level} {what_matters} {vocabulary} {direction_rule} {n_per_type} {short_range} {medium_range} {long_range}"],
+  ["prompt_profile", "Buyer profile: who the buyer is, taken once from the ICP", "{icp}"],
+  ["prompt_persona", "Prompt for the persona", "{profile} {who} {trigger} {goal} {stage} {additional_comments}"],
+  ["prompt_prompts", "Prompt for the prompts", "{who} {trigger} {goal} {stage} {additional_comments} {level} {vocabulary} {direction_rule} {angle_1} {angle_2} {angle_3} {bare_range} {context_range}"],
+  ["prompt_review", "Check before freezing (sees only the prompts)", "{prompts}"],
   ["prompt_labels", "Mention labels (Recommended / Listed / Qualified)", "{answers}"],
   ["prompt_groups", "Query grouping", "{person} {mode} {groups} {queries}"],
   ["prompt_card", "Cards: reasons, what to cover and the action", "{kind} {person} {group} {searches} {standing} {winner} {how} {action} {your_page} {pillars} {pages} {reasons}"],
@@ -90,8 +92,8 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
         <div className="mt-3 space-y-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Prompts and runs</p>
-            {row("Prompts per type", num("prompts_per_type", 1, 5), "Short, Medium and Long each get this many.")}
-            {row("Sentence ranges", <span className="flex gap-2">{["short", "medium", "long"].map((f) => <label key={f} className="flex items-center gap-1 text-muted-foreground">{f}<input className={inputClass} value={s.ranges[f]} onChange={(e) => setS({ ...s, ranges: { ...s.ranges, [f]: e.target.value.slice(0, 12) } })} /></label>)}</span>)}
+            {row("Prompts per Scenario", <span className="text-foreground">6</span>, "Three angles (the persona's What matters), each as a Bare ask and an Ask with context.")}
+            {row("Sentence ranges", <span className="flex gap-2">{[["bare", "Bare ask"], ["context", "With context"]].map(([f, label]) => <label key={f} className="flex items-center gap-1 text-muted-foreground">{label}<input className={inputClass} value={s.ranges[f]} onChange={(e) => setS({ ...s, ranges: { ...s.ranges, [f]: e.target.value.slice(0, 12) } })} /></label>)}</span>)}
             {row("Runs per prompt", num("runs_per_prompt", 1, 10), "For new Scenarios. Each Scenario can change its own.")}
             {row("Re-run reminder", num("reminder_days", 1, 365), "days after the last Run. Shown in the tool only.")}
           </div>

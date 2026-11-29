@@ -1,6 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  anglesOf,
+  buildProfilePrompt,
+  buildReviewPrompt,
+  cleanProfile,
+  hasProfile,
+  missingPairs,
+  parseProfile,
+  parseReview,
+  profileText,
+  REVIEW_ISSUES,
+  thinFields,
   DIRECTIONS,
   PROMPT_MAX,
   PUSHABLE,
@@ -22,6 +33,7 @@ import {
   buildStructurePrompt,
   isPersona,
   mergeSettings,
+  sortPrompts,
   missingFields,
   parseCheck,
   parseJsonReply,
@@ -120,54 +132,94 @@ test('the overlap check lists the bank and keeps at most three matches, "same" f
   assert.equal(out.matches[0].id, 'a')
 })
 
-test('the persona is three tight fields, built without the Alternatives of the ICP, and brand-blind', () => {
-  const req = buildPersonaPrompt({ situation: SITUATION, icpMd: '# ICP\nline\n## Buyer Situations\n| S1 | x |\n## Alternatives\nRivalCo' })
-  assert.ok(req.includes('| S1 | x |') && req.includes('Three weeks of cold outreach') && req.includes('/ Comparing'))
-  assert.ok(!req.includes('RivalCo'))
-  // The company's own arguments are not sent, and the request says its selling points are not this person's criteria.
-  const sold = buildPersonaPrompt({ situation: SITUATION, icpMd: '# ICP\nFounders who want to approve every message.\n## Ideal Customer\nFounder\n## Problem & Reasons to Buy\nWhy us: flat fee\n## Buyer Situations\n| S1 | x |' })
-  assert.ok(sold.includes('| S1 | x |') && !sold.includes('flat fee') && !sold.includes('approve every message'), sold)
-  assert.ok(/selling points, not this person's criteria/.test(sold) && sold.indexOf('SITUATION:') < sold.indexOf('BACKGROUND'))
-  assert.ok(buildPersonaPrompt({ situation: SITUATION, icpShort: 'Founders raising' }).includes('Founders raising'))
+test('the buyer profile is taken from the ICP without the company\'s arguments, and carries no brand', () => {
+  const md = '# ICP: Rupert\nFounders who want to approve every message.\n## Ideal Customer\nFounder of a small B2B company\n## Problem & Reasons to Buy\nWhy us: flat fee\n## Buyer Situations\n| S1 | x |\n## Alternatives\nRivalCo'
+  const req = buildProfilePrompt({ icpMd: md, names: ['Rupert', 'RivalCo'] })
+  assert.ok(req.includes('Founder of a small B2B company') && req.includes('| S1 | x |'))
+  assert.ok(!/flat fee|approve every message|RivalCo|Rupert/.test(req), req)
+  assert.ok(/Describe the person, not the company/.test(req) && !/\{[a-z_]+\}/.test(req))
+  assert.ok(buildProfilePrompt({ icpShort: 'Founders raising' }).includes('Founders raising'))
+  const p = parseProfile('{"role":"Founder and CEO","context":"A B2B startup of under ten people","knows":"Knows the product, not fundraising","vocabulary":["raise","Rupert outreach","investors"]}', ['Rupert'])
+  assert.deepEqual(p, { role: 'Founder and CEO', context: 'A B2B startup of under ten people', knows: 'Knows the product, not fundraising', vocabulary: ['raise', 'investors'] })
+  assert.ok(hasProfile(p) && !hasProfile({ vocabulary: ['x'] }) && !hasProfile(null))
+  assert.equal(cleanProfile({ role: 'A Rupert customer', context: 'Small' }, ['Rupert']).role, '')
+  assert.throws(() => parseProfile('{"role":"","context":"","knows":"","vocabulary":["x"]}'), /empty/)
+  assert.equal(profileText(p), 'Role: Founder and CEO\nContext: A B2B startup of under ten people\nWhat they know: Knows the product, not fundraising\nWords they use: raise, investors')
+})
+
+test('the persona is built from the Situation and the buyer profile, never the ICP, and needs three things that matter', () => {
+  const profile = { role: 'Founder and CEO', context: 'Small B2B startup', knows: 'New to fundraising', vocabulary: ['raise'] }
+  const req = buildPersonaPrompt({ situation: SITUATION, profile })
+  assert.ok(req.includes('Role: Founder and CEO') && req.includes('Three weeks of cold outreach') && req.includes('/ Comparing'))
+  assert.ok(req.indexOf('SITUATION:') < req.indexOf('WHO THIS KIND OF BUYER IS') && !/\{[a-z_]+\}/.test(req))
+  assert.ok(/what_matters comes from the Situation and the Additional context only/.test(req) && /exactly 3 short items/.test(req))
+  assert.ok(buildPersonaPrompt({ situation: SITUATION, profile: null }).includes('(no profile on file'))
   const p = parsePersona('{"knowledge_level":"Novice","what_matters":["speed","cost","not wasting time","a fourth"],"vocabulary":["raise money","investors","Rupert","pitch","warm intro","seed","extra"]}', ['Rupert'])
   assert.equal(p.knowledge_level, 'novice')
   assert.deepEqual(p.what_matters, ['speed', 'cost', 'not wasting time'])
-  assert.deepEqual(p.vocabulary, ['raise money', 'investors', 'pitch', 'warm intro'])
+  assert.deepEqual(p.vocabulary, ['raise money', 'investors', 'pitch', 'warm intro', 'seed'])
   assert.ok(isPersona(p) && !isPersona({ who: 'an older persona' }))
-  assert.equal(parsePersona('{"knowledge_level":"guru","what_matters":["x"],"vocabulary":[]}').knowledge_level, 'informed')
-  assert.throws(() => parsePersona('{"knowledge_level":"novice","what_matters":[],"vocabulary":[]}'), /empty/)
+  assert.deepEqual(anglesOf(p), ['speed', 'cost', 'not wasting time'])
+  assert.equal(parsePersona('{"knowledge_level":"guru","what_matters":["x","y","z"],"vocabulary":[]}').knowledge_level, 'informed')
+  // Three angles are needed: a persona with fewer cannot carry the three pairs of prompts.
+  assert.throws(() => parsePersona('{"knowledge_level":"novice","what_matters":["x","y"],"vocabulary":["a"]}'), /fewer than 3/)
+  assert.throws(() => parsePersona('{"knowledge_level":"novice","what_matters":["x","y","Rupert fit"],"vocabulary":["a"]}', ['Rupert']), /fewer than 3/)
 })
 
-test('the prompt request fills every dynamic field, follows the Direction, and can ask for one prompt on a new angle', () => {
-  const persona = { knowledge_level: 'novice', what_matters: ['speed', 'cost'], vocabulary: ['raise money', 'investors'] }
-  const req = buildPromptsPrompt({ situation: SITUATION, persona, icpShort: 'Founders raising a first round' })
-  assert.ok(!/\{[a-z_]+\}/.test(req), 'no unfilled field')
-  // The ICP is not sent with the prompts: it carries the company's selling points, and they came back as the person's demands.
-  assert.ok(!req.includes('Founders raising a first round') && req.includes('knowledge level novice; what matters: speed; cost; vocabulary: raise money, investors'))
-  assert.ok(/Do not add a requirement, a condition or an exclusion/.test(req) && /stays open to all of them/.test(req))
-  assert.ok(req.includes('Write 3 prompts of each type') && req.includes('SHORT: 1–2 sentences') && req.includes('LONG: 4–6 sentences'))
+test('the prompt request asks for one pair per angle, different questions, no menu of solutions, and can ask for one prompt again', () => {
+  const persona = { knowledge_level: 'novice', what_matters: ['speed', 'cost', 'choosing well'], vocabulary: ['raise money', 'investors'] }
+  const req = buildPromptsPrompt({ situation: SITUATION, persona })
+  assert.ok(!/\{[a-z0-9_]+\}/.test(req), 'no unfilled field')
+  assert.ok(req.includes('1. speed') && req.includes('2. cost') && req.includes('3. choosing well'))
+  assert.ok(req.includes('BARE: 1 sentence') && req.includes('CONTEXT: 2–4 sentences'))
+  assert.ok(/different versions, not rewrites/.test(req) && /DIFFERENT QUESTION/.test(req))
+  assert.ok(/Do not list kinds of provider or ways to solve the problem/.test(req) && /Do not add a requirement, a condition or an exclusion/.test(req))
   assert.ok(req.includes(DIRECTIONS.recommend.rule) && /Never name any company, product or brand/.test(req) && /% or \+/.test(req))
-  assert.ok(req.includes('ADDITIONAL CONTEXT: (none)'))
+  assert.ok(req.includes('ADDITIONAL CONTEXT: (none)') && req.includes('knowledge level novice; vocabulary: raise money, investors'))
   const adv = buildPromptsPrompt({ situation: { ...SITUATION, direction: 'advise' }, persona })
   assert.ok(adv.includes(DIRECTIONS.advise.rule) && !adv.includes(DIRECTIONS.recommend.rule))
   assert.ok(buildPromptsPrompt({ situation: { ...SITUATION, direction: 'nonsense' }, persona }).includes(DIRECTIONS.recommend.rule))
-  const custom = mergeSettings({ prompts_per_type: 2, ranges: { long: '5–7' }, prompt_prompts: '' })
+  const custom = mergeSettings({ ranges: { context: '3–5' }, prompt_prompts: '' })
   const req2 = buildPromptsPrompt({ situation: SITUATION, persona, settings: custom })
-  assert.ok(req2.includes('Write 2 prompts of each type') && req2.includes('LONG: 5–7 sentences') && req2.includes('SHORT: 1–2 sentences'))
-  const one = buildPromptsPrompt({ situation: SITUATION, persona, only: { form: 'medium', taken: ['cost of a raise', 'finding investors'] } })
-  assert.ok(one.includes('Write 1 prompts of each type') && one.includes('only ONE prompt, of type MEDIUM') && one.includes('- finding investors'))
+  assert.ok(req2.includes('CONTEXT: 3–5 sentences') && req2.includes('BARE: 1 sentence'))
+  assert.equal(custom.runs_per_prompt, 10)
+  const one = buildPromptsPrompt({ situation: SITUATION, persona, only: { form: 'context', angleNo: 2, other: 'What does it cost to get help raising?' } })
+  assert.ok(one.includes('only ONE prompt: angle 2, type CONTEXT') && one.includes('- What does it cost to get help raising?'))
 })
 
-test('the prompts reply is read as a list, capped per type and ordered Short, Medium, Long', () => {
-  const reply = '```json\n[{"type":"long","angle":"a","text":"l1"},{"type":"SHORT","angle":"b","text":"one\\nline"},{"type":"short","angle":"c","text":"s2"},{"type":"short","angle":"d","text":"s3"},{"type":"short","angle":"e","text":"s4"},{"type":"essay","angle":"f","text":"x"},{"type":"medium","angle":"g","text":""}]\n```'
-  const out = parsePrompts(reply, { perType: 3 })
-  assert.deepEqual(out.map((p) => [p.form, p.prompt]), [['short', 'one line'], ['short', 's2'], ['short', 's3'], ['long', 'l1']])
-  assert.equal(parsePrompts('{"prompts":[{"type":"short","angle":"a","text":"hi"}]}').length, 1)
+test('the prompts reply is read as pairs: one prompt per angle and type, ordered Bare then With context, and a missing one is named', () => {
+  const reply = '```json\n[{"angle":2,"type":"context","text":"c2"},{"angle":1,"type":"BARE","text":"one\\nline"},{"angle":1,"type":"bare","text":"a second bare for angle 1"},{"angle":2,"type":"bare","text":"b2"},{"angle":4,"type":"bare","text":"no such angle"},{"angle":1,"type":"long","text":"an earlier type"},{"angle":3,"type":"context","text":""}]\n```'
+  const out = parsePrompts(reply, { angles: ['speed', 'cost', 'choosing well'] })
+  assert.deepEqual(out.map((p) => [p.form, p.angle_no, p.angle, p.prompt, p.sort]), [['bare', 1, 'speed', 'one line', 0], ['bare', 2, 'cost', 'b2', 1], ['context', 2, 'cost', 'c2', 1]])
+  assert.deepEqual(missingPairs(out), ['angle 1, With context', 'angle 3, Bare ask', 'angle 3, With context'])
+  const full = [1, 2, 3].flatMap((n) => ['bare', 'context'].map((form) => ({ form, angle_no: n })))
+  assert.deepEqual(missingPairs(full), [])
+  assert.equal(parsePrompts('{"prompts":[{"angle":1,"type":"bare","text":"hi"}]}').length, 1)
   assert.throws(() => parsePrompts('[]'), /empty/)
   assert.throws(() => parsePrompts('no json here'), /incomplete/)
-  const three = [{ id: '2', form: 'short', sort: 1 }, { id: '1', form: 'short', sort: 0 }, { id: '3', form: 'long', sort: 0 }]
-  assert.equal(promptLabel(three[0], three), 'Short 2')
-  assert.equal(promptLabel(three[2], three), 'Long')
+  const three = [{ id: '2', form: 'bare', sort: 1 }, { id: '1', form: 'bare', sort: 0 }, { id: '3', form: 'context', sort: 0 }]
+  assert.equal(promptLabel(three[0], three), 'Bare ask 2')
+  assert.equal(promptLabel(three[2], three), 'With context')
+  // Prompts of Scenarios written before the pairs keep their types and their place after the new ones.
+  assert.deepEqual(sortPrompts([{ form: 'short', sort: 0 }, { form: 'context', sort: 0 }, { form: 'bare', sort: 0 }]).map((p) => p.form), ['bare', 'context', 'short'])
+})
+
+test('the check before freezing sees only the prompts, and keeps flags for known prompts and known issues', () => {
+  const prompts = [{ id: 'a', form: 'bare', angle_no: 1, sort: 0, prompt: 'Who can help me raise?' }, { id: 'b', form: 'context', angle_no: 1, sort: 0, prompt: 'I am a founder. Who can help me raise?' }, { id: 'c', form: 'bare', angle_no: 2, sort: 1, prompt: 'Is an outreach service better than an advisor?' }]
+  const req = buildReviewPrompt({ prompts })
+  assert.ok(req.includes('p1 · angle 1 · Bare ask\nWho can help me raise?') && req.includes('p2 · angle 2 · Bare ask') && req.includes('p3 · angle 1 · With context'))
+  assert.ok(!/\{[a-z_]+\}/.test(req) && !/SITUATION|PERSONA/.test(req))
+  const flags = parseReview('{"flags":[{"id":"p2","issue":"Lists","why":"names two kinds"},{"id":"p2","issue":"lists","why":"again"},{"id":"p9","issue":"steers","why":"no such prompt"},{"id":"p1","issue":"boring","why":"not an issue"}]}', prompts)
+  assert.deepEqual(flags, [{ promptId: 'c', issue: 'lists', why: 'names two kinds' }])
+  assert.deepEqual(parseReview('{"flags":[]}', prompts), [])
+  assert.ok(REVIEW_ISSUES.steers && REVIEW_ISSUES.lists && REVIEW_ISSUES.repeats)
+})
+
+test('a Situation too thin to write a prompt with context from is flagged, not blocked', () => {
+  assert.deepEqual(thinFields({ who: 'Founder & CEO', trigger_event: "Believes it's time to raise capital" }), ['Who'])
+  assert.deepEqual(thinFields({ who: 'CEO', trigger_event: 'Wants to raise' }), ['Who', 'Trigger'])
+  assert.deepEqual(thinFields({ who: 'Founder and CEO of a three-person B2B SaaS', trigger_event: 'Three weeks of cold outreach, no replies' }), [])
+  assert.deepEqual(thinFields({ who: '', trigger_event: '' }), [])
 })
 
 test('promptIssues blocks an over-long prompt and one that names any tracked brand, and warns on % and + and on length', () => {
@@ -347,14 +399,15 @@ test('a comparison article is pushable, never chosen by rule, and its brief comp
 test('brand names are scrubbed from what goes to the AI, and a prompt that names one is dropped', () => {
   const names = ['Rupert', 'Hey Rupert', 'RivalCo']
   assert.equal(scrubNames('Strategic ICP for Hey Rupert. Rupert sells to founders; rupert is a name. RivalCo too.', names), 'Strategic ICP for the company. the company sells to founders; rupert is a name. the company too.')
-  const persona = { knowledge_level: 'novice', what_matters: ['speed'], vocabulary: ['investors'] }
+  const persona = { knowledge_level: 'novice', what_matters: ['speed', 'cost', 'fit'], vocabulary: ['investors'] }
   const situation = { who: 'Founder who heard of Rupert', trigger_event: 'RivalCo raised prices', goal: 'Raise a seed round', stage: 'comparing', direction: 'recommend', comments: 'Rupert user' }
-  const a = buildPromptsPrompt({ situation, persona, icpShort: 'Rupert sells to founders', names })
-  const b = buildPersonaPrompt({ situation, icpMd: '# ICP: Rupert\nRupert sells to founders.\n## Ideal Customer\nFounders', names })
-  for (const req of [a, b]) assert.ok(!/Rupert|RivalCo/.test(req), req)
-  const out = parsePrompts('[{"type":"short","angle":"a","text":"Is Rupert good?"},{"type":"short","angle":"b","text":"Who helps founders raise?"}]', { names })
+  const a = buildPromptsPrompt({ situation, persona, names })
+  const b = buildPersonaPrompt({ situation, profile: { role: 'A Rupert customer', context: 'Founders' }, names })
+  const c = buildProfilePrompt({ icpMd: '# ICP: Rupert\nRupert sells to founders.\n## Ideal Customer\nFounders who left RivalCo', names })
+  for (const req of [a, b, c]) assert.ok(!/Rupert|RivalCo/.test(req), req)
+  const out = parsePrompts('[{"angle":1,"type":"bare","text":"Is Rupert good?"},{"angle":2,"type":"bare","text":"Who helps founders raise?"}]', { names })
   assert.deepEqual(out.map((p) => p.prompt), ['Who helps founders raise?'])
-  assert.equal(parsePrompts('Note {x}: [{"type":"short","angle":"a","text":"hi"}]').length, 1)
+  assert.equal(parsePrompts('Note {x}: [{"angle":1,"type":"bare","text":"hi"}]').length, 1)
 })
 
 test('a Scenario name is always "number | Title Case Name | Stage | Direction", and follows the Stage and Direction', () => {
@@ -373,4 +426,9 @@ test('a Scenario name is always "number | Title Case Name | Stage | Direction", 
   assert.equal(renumberName(name, 7), '7 | Founder Ready to Raise Funding Round | Stage: Exploring | Direction: Recommend')
   assert.equal(renumberName('Founder Ready | Stage: Exploring | Direction: Recommend', 3), '3 | Founder Ready | Stage: Exploring | Direction: Recommend')
   assert.equal(renumberName('My own name', 3), 'My own name')
+})
+
+test('a persona item that names a brand is dropped before the list is cut to three', () => {
+  const p = parsePersona('{"knowledge_level":"novice","what_matters":["speed","a Rupert-like service","cost","fit"],"vocabulary":["a"]}', ['Rupert'])
+  assert.deepEqual(p.what_matters, ['speed', 'cost', 'fit'])
 })
