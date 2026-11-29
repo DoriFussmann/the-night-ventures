@@ -66,7 +66,7 @@ import {
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
-import { kindOfResult } from "../../../lib/fan-out/results.js";
+import { kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
 
 /** The kinds of result whose pages are read: where the company is named most, and where others are clearly named more. */
 const READ = new Set(["first", "gap"]);
@@ -456,7 +456,7 @@ export default function FanOut() {
   const results = useMemo(() => data?.results || [], [data]);
   const scoredRun = score?.runs?.length ? score.runs[score.runs.length - 1] : null;
   // Read: the pages behind the latest Run's results have been read and the estimates written.
-  const read = Boolean(scoredRun) && results.some((r) => r.scenario_run_id === scoredRun.id);
+  const read = Boolean(scoredRun) && scoredRun.prompts.some((p) => results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId && readingCurrent(r, p)));
   const myActions = useMemo(() => actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === situation?.id)), [actions, situation?.id]);
   const okRuns = runs.filter((r) => r.status === "ok").length;
   const persona = situation?.persona || {};
@@ -820,7 +820,9 @@ export default function FanOut() {
       const fresh = await refreshScore(situation.id);
       const run = fresh?.runs?.find((r) => r.id === runId);
       if (run) {
-        const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId).map((r) => r.prompt_id));
+        // Already read: a saved reading made for the kind of result the prompt has now.
+        const now = Object.fromEntries(run.prompts.map((p) => [p.promptId, p]));
+        const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId && readingCurrent(r, now[r.prompt_id])).map((r) => r.prompt_id));
         // The prompts the company wins are read first: their lessons are offered to the prompts where others are named more.
         const rank = { first: 0, gap: 1, close: 2, none: 3 };
         const todo = [...run.prompts].sort((a, b) => rank[kindOfResult(a)] - rank[kindOfResult(b)]).filter((p) => !have.has(p.promptId));
@@ -844,7 +846,9 @@ export default function FanOut() {
   };
 
   const doAnalyze = () => guard("analyze", async () => {
-    const again = scoredRun.prompts.every((p) => !READ.has(kindOfResult(p)) || results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId));
+    const upToDate = (p) => results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId && readingCurrent(r, p));
+    const stale = (p) => !upToDate(p) && results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId);
+    const again = scoredRun.prompts.every((p) => upToDate(p) || (!READ.has(kindOfResult(p)) && !stale(p)));
     if (again && read && !window.confirm("This reads the pages again, as they are now, and writes every estimate again. Actions that came from this Run and are still open are replaced; done ones are kept. Go on?")) return;
     await analyze(scoredRun.id, { again });
   });

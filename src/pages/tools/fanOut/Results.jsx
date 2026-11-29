@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Fold, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
-import { ACTION_TYPES, HOW, RESULTS, RULINGS, funnelLines, kindOf, kindOfResult } from "../../../../lib/fan-out/results.js";
+import { ACTION_TYPES, HOW, RESULTS, RULINGS, funnelLines, kindOf, kindOfResult, readingCurrent } from "../../../../lib/fan-out/results.js";
 
 const TONE = {
   none: "border-border bg-muted text-muted-foreground",
@@ -128,7 +128,7 @@ function Gap({ r, saved, actions }) {
               <ul className="space-y-1">
                 {actions.map((x) => <li key={x.id}><Chip tone={kindOf(x.type) === "article" ? "border-sky-300 bg-sky-50 text-sky-800" : "border-foreground/30 bg-background text-foreground"}>{ACTION_TYPES[x.type]?.label || x.type}</Chip> {x.title}{x.status === "done" ? <span className="text-emerald-800"> · done {day(x.done_at)}</span> : x.status === "dismissed" ? <span className="text-muted-foreground"> · dismissed</span> : ""}</li>)}
               </ul>
-            ) : <span className="text-muted-foreground">No action came out of this reading.</span>}
+            ) : <span className="text-muted-foreground">{a.ruledOut ? "The AI proposed an article, which the app's ruling excludes here, so nothing was kept. Read again to get another proposal." : "No action came out of this reading."}</span>}
             {actions.length > 0 && <span className="mt-1 block text-muted-foreground">The full text of each is in step 6, Actions.</span>}
           </Line>
         </>
@@ -157,7 +157,7 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
           <div className="divide-y divide-border/60">
             <Line label="The prompt"><span className="whitespace-pre-wrap">{r.text}</span>{r.angle && <span className="block text-muted-foreground">Angle{r.angleNo ? ` ${r.angleNo}` : ""}: {r.angle}</span>}</Line>
             {r.verdict === "none" ? (
-              <Line label="Result">ChatGPT named a company in {r.namesAny} of {r.runs} answers. It does not answer this prompt by recommending companies, so there is nothing to do here.</Line>
+              <Line label="Result">{r.onlyAside ? `ChatGPT named companies in ${r.namesAny} of ${r.runs} answers, but only ones you set aside (${r.ranking.filter((x) => x.ignored).map((x) => x.name).join(", ")}). None of them is a competitor for this prompt, so there is nothing to do here.` : `ChatGPT named a company in ${r.namesAny} of ${r.runs} answers. It does not answer this prompt by recommending companies, so there is nothing to do here.`}</Line>
             ) : (
               <>
                 <Line label="Named most">
@@ -191,9 +191,13 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
 export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead, startOpen = false }) {
   if (!run) return null;
   const list = run.prompts || [];
-  const savedOf = (id) => results.find((x) => x.prompt_id === id && x.scenario_run_id === run.id) || null;
+  // A reading counts only while the prompt still has the kind of result it was made for.
+  const rowOf = (id) => results.find((x) => x.prompt_id === id && x.scenario_run_id === run.id) || null;
+  const savedOf = (id) => { const row = rowOf(id); const r = list.find((x) => x.promptId === id); return readingCurrent(row, r) ? row : null; };
   const actionsOf = (saved) => (saved ? actions.filter((a) => (a.evidence || []).some((e) => e.result_id === saved.id)) : []);
-  const unread = list.filter((r) => ["first", "gap"].includes(kindOfResult(r)) && !savedOf(r.promptId)).length;
+  // To read: prompts never read, and prompts whose result changed since they were read (a brand set aside, a new name for you).
+  const unread = list.filter((r) => !savedOf(r.promptId) && (["first", "gap"].includes(kindOfResult(r)) || rowOf(r.promptId))).length;
+  const changed = list.filter((r) => rowOf(r.promptId) && !savedOf(r.promptId)).length;
   const groups = [
     ["gap", "behind", "Others are named more", "a clear gap: who is named, through which pages, and what you need to have"],
     ["close", "close", "Close calls", "others lead by no more than chance produces: nothing to do yet"],
@@ -210,6 +214,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
         </Button>
       )}
     >
+      {changed > 0 && !progress && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{changed === 1 ? "One prompt has" : `${changed} prompts have`} a reading that is out of date: the brand list changed, or the way pages are read did. Read the pages to bring the readings and the actions in step 6 up to date.</p>}
       {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
       <ul className="grid gap-2 sm:grid-cols-4">
         {groups.map(([kind, key, label]) => (

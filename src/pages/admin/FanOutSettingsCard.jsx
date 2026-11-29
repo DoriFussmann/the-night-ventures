@@ -14,8 +14,8 @@ const PROMPTS = [
   ["prompt_prompts", "Prompt for the prompts", "{who} {trigger} {goal} {stage} {additional_comments} {level} {vocabulary} {direction_rule} {angle_1} {angle_2} {angle_3} {bare_range} {context_range}"],
   ["prompt_review", "Check before freezing (sees only the prompts)", "{prompts}"],
   ["prompt_labels", "Mention labels (Recommended / Listed / Qualified)", "{answers}"],
-  ["prompt_works", "Results: what works, where the company is named most", "{runs} {named} {person} {prompt} {searches} {pages}"],
-  ["prompt_gap", "Results: why others are named more, what the company needs, and the actions", "{runs} {named} {missed} {person} {prompt} {rivals} {funnel} {searches} {pages} {wins} {open_actions}"],
+  ["prompt_works", "Results: what works, where the company is named most", "{runs} {named} {person} {prompt} {pair} {searches} {quotes} {pages} {known}"],
+  ["prompt_gap", "Results: why others are named more, what the company needs, and the actions", "{company} {runs} {named} {missed} {person} {prompt} {pair} {rivals} {funnel} {searches} {pages} {ruling} {wins} {open_actions}"],
   ["prompt_takeaway", "The three-sentence takeaway", "{facts}"],
 ];
 const pct = (v) => Math.round(Number(v) * 100);

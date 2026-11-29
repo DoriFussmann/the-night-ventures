@@ -90,7 +90,7 @@ export async function loadSituation(id) {
   const [situation, prompts, results, scenarioRuns] = await Promise.all([
     supabase.from("fo_situations").select("*").eq("id", id).maybeSingle(),
     supabase.from("fo_prompts").select("*").eq("situation_id", id).is("archived_at", null),
-    supabase.from("fo_prompt_results").select("id, scenario_run_id, prompt_id, verdict, how, pages, analysis, details, updated_at").eq("situation_id", id),
+    supabase.from("fo_prompt_results").select("id, scenario_run_id, prompt_id, verdict, close:stats->close, v:analysis->v, how, pages, analysis, details, updated_at").eq("situation_id", id),
     supabase.from("fo_scenario_runs").select("*").eq("situation_id", id).order("seq"),
   ]);
   const all = ok(scenarioRuns, "Runs") || [];

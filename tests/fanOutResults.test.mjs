@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS, entityNames } from '../lib/fan-out/core.js'
 import { scoreRuns } from '../lib/fan-out/score.js'
 import { htmlToText, privateAddress, readPageAny, readRendered, readableUrl, renderedText } from '../lib/fan-out/pages.js'
-import { ACTION_TYPES, RULINGS, buildGapPrompt, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
+import { ACTION_TYPES, RULINGS, buildGapPrompt, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -125,7 +125,7 @@ test('searches worded differently are counted together, a brand is described in 
     { id: 'c', answer: 'OpenThing.' },
   ]
   assert.deepEqual(describedAs(answers, [/\bOpenThing\b/]), ['OpenThing | Free investor database with a warm intro finder | Best for self-serve', 'OpenThing is the fastest way to find who can introduce you to a seed investor.'])
-  assert.deepEqual(['https://x.com/', 'https://x.com/warm-intro-finder', 'https://x.com/blog/fees', 'https://x.com/a/b/c', 'nonsense'].map(pageKind), ['home', 'product', 'content', 'content', 'content'])
+  assert.deepEqual(['https://x.com/', 'https://x.com/warm-intro-finder', 'https://x.com/blog/fees', 'https://x.com/a/b/c', 'nonsense'].map(pageKind), ['home', 'product', 'content', 'product', 'content'])
   assert.deepEqual(entityNames({ brand_entities: [{ name: 'Fundex / Fidelman & Co' }, { name: 'gateways/' }, { name: '/' }, { name: 'fundex' }, { name: 'https://x.com' }] }), ['Fundex', 'Fidelman & Co', 'gateways'])
 })
 
@@ -300,4 +300,27 @@ test('one place among the pages to read is kept for the company\'s own page, and
   const prompts = [P('b1'), P('mine', { angle_no: null, origin: 'user' })]
   const rs = promptResults(prompts, [cap('b1', { answer: 'RivalCo.' }), cap('mine', { answer: 'RivalCo.' })], brands)
   assert.deepEqual(rs.map((r) => r.label).sort(), ['Bare ask 1', 'Bare ask, your own'])
+})
+
+test('a saved reading counts only for the kind of result it was made for and the current way of reading; names are not quantities', () => {
+  const gap = { verdict: 'behind', close: false }
+  const close = { verdict: 'behind', close: true }
+  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, gap), true)
+  assert.equal(readingCurrent({ verdict: 'behind', close: null }, gap), false) // read the earlier way
+  assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, close), false) // a gap then, a close call now
+  assert.equal(readingCurrent({ verdict: 'behind', close: true }, close), true) // nothing is read for a close call
+  assert.equal(readingCurrent({ verdict: 'first', v: 2 }, gap), false)
+  assert.equal(readingCurrent({ verdict: 'none' }, { verdict: 'none' }), true)
+  assert.equal(readingCurrent(null, gap), false)
+  // "Clutch" set aside covers "Clutch.co".
+  const r = promptResult(P('p'), times(10, () => cap('p', { answer: 'Clutch.co lists agencies.', tags: ['Clutch.co'] })), brands, { ignored: ['Clutch'] })
+  assert.deepEqual([r.verdict, r.onlyAside, r.ranking[0].ignored], ['none', true, true])
+  // A brand name with a number word in it does not fail the takeaway; a number word outside a name still does.
+  const facts = ["The company's name: Two Sigma", 'Mentioned: 40% (4 of 10 answers), margin ±30']
+  assert.ok(takeawayOk('Two Sigma is named in 40% of answers. Third Bridge leads. Work on the gap.', facts, ['Two Sigma', 'Third Bridge']))
+  assert.ok(!takeawayOk('Two Sigma is named in two of the answers. Third Bridge leads. Work on the gap.', facts, ['Two Sigma', 'Third Bridge']))
+  // A list number is stripped from a quote; a name that starts with a digit is kept.
+  assert.deepEqual(describedAs([{ id: 'a', answer: '3. 3M Consulting is a firm that helps founders plan a seed raise.' }], [/3M Consulting/]), ['3M Consulting is a firm that helps founders plan a seed raise.'])
+  assert.deepEqual(entityNames({ brand_entities: [{ name: '3M' }, { name: 'Q2' }, { name: '42' }, { name: 'x' }] }), ['3M', 'Q2'])
+  assert.deepEqual(['https://x.com/en/services/outreach', 'https://x.com/products/crm/pricing', 'https://x.com/how-to-raise-a-seed-round-fast', ''].map(pageKind), ['product', 'product', 'content', 'home'])
 })

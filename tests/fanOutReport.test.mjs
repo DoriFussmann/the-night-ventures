@@ -31,8 +31,8 @@ const base = make(['RivalCo.', 'RivalCo.', 'RivalCo.', 'RivalCo and Rupert.'])
 const run1 = { id: 'run1', seq: 1, status: 'done', legacy: false, started_at: '2026-11-27T12:00:00Z', takeaway: 'Rupert is named in 5 of 12 answers.', ...base }
 const scenarioRuns = [{ id: 'run1', seq: 1, runs_per_prompt: 4, prompt_ids: ['p1', 'p2', 'p3'], cost: 0.048, est_cost: 0.048 }, { id: 'run2', seq: 2, runs_per_prompt: 4, prompt_ids: ['p1', 'p2', 'p3'], cost: 0.048, est_cost: 0.048 }]
 const results = [
-  { id: 'res1', scenario_run_id: 'run1', prompt_id: 'p1', verdict: 'behind', how: [{ name: 'RivalCo', how: 'own_page', pages: [{ ...RIVAL_PAGE, runs: 4 }] }], pages: [{ ...RIVAL_PAGE, ok: true }, { ...ARTICLE, ok: false, error: 'the site answered 403' }], analysis: { rivals: [{ name: 'RivalCo', why: 'Its page offers the service in the first line.' }], need: ['A page that offers outreach as a service', 'Fees, stated plainly', 'Who it is for'], fromWins: [] } },
-  { id: 'res2', scenario_run_id: 'run1', prompt_id: 'p2', verdict: 'first', how: [], pages: [{ ...HOME, ok: true }], analysis: { fit: 'The home page says what the prompt asks for.', lessons: [{ lesson: 'States the service in the first line.', evidence: 'Home page.' }] } },
+  { id: 'res1', scenario_run_id: 'run1', prompt_id: 'p1', verdict: 'behind', v: 2, how: [{ name: 'RivalCo', how: 'own_page', pages: [{ ...RIVAL_PAGE, runs: 4 }] }], pages: [{ ...RIVAL_PAGE, ok: true }, { ...ARTICLE, ok: false, error: 'the site answered 403' }], analysis: { rivals: [{ name: 'RivalCo', why: 'Its page offers the service in the first line.' }], need: ['A page that offers outreach as a service', 'Fees, stated plainly', 'Who it is for'], fromWins: [] } },
+  { id: 'res2', scenario_run_id: 'run1', prompt_id: 'p2', verdict: 'first', v: 2, how: [], pages: [{ ...HOME, ok: true }], analysis: { fit: 'The home page says what the prompt asks for.', lessons: [{ lesson: 'States the service in the first line.', evidence: 'Home page.' }] } },
 ]
 const evidence = { result_id: 'res1', situation_id: 's1', prompt_id: 'p1', code: 'F001', prompt: 'Bare ask 1', named: '1 of 4', at: '2026-11-27T13:00:00Z' }
 const actions = [
