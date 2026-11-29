@@ -1191,6 +1191,12 @@ export default function FanOut() {
                 ) : (
                   <ActionsBlock actions={actions} situationId={situation.id} working={working} onChange={changeAction} />
                 )}
+                {shownRun && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
+                    <Button type="button" size="sm" variant="outline" disabled={working || Boolean(analysis)} onClick={downloadReport}><Download className="mr-1.5 h-3.5 w-3.5" />Download summary (.md)</Button>
+                    <span className="text-muted-foreground">Everything for this Scenario in one Markdown file: Situation, Persona, Prompts, the Run, the results prompt by prompt, and these actions.</span>
+                  </div>
+                )}
               </Panel>
             </>
           )}
