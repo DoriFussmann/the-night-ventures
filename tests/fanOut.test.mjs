@@ -157,7 +157,7 @@ test('the persona is built from the Situation and the buyer profile, never the I
   const p = parsePersona('{"knowledge_level":"Novice","what_matters":["speed","cost","not wasting time","a fourth"],"vocabulary":["raise money","investors","Rupert","pitch","warm intro","seed","extra"]}', ['Rupert'])
   assert.equal(p.knowledge_level, 'novice')
   assert.deepEqual(p.what_matters, ['speed', 'cost', 'not wasting time'])
-  assert.deepEqual(p.vocabulary, ['raise money', 'investors', 'pitch', 'warm intro'])
+  assert.deepEqual(p.vocabulary, ['raise money', 'investors', 'pitch', 'warm intro', 'seed'])
   assert.ok(isPersona(p) && !isPersona({ who: 'an older persona' }))
   assert.deepEqual(anglesOf(p), ['speed', 'cost', 'not wasting time'])
   assert.equal(parsePersona('{"knowledge_level":"guru","what_matters":["x","y","z"],"vocabulary":[]}').knowledge_level, 'informed')
@@ -426,4 +426,9 @@ test('a Scenario name is always "number | Title Case Name | Stage | Direction", 
   assert.equal(renumberName(name, 7), '7 | Founder Ready to Raise Funding Round | Stage: Exploring | Direction: Recommend')
   assert.equal(renumberName('Founder Ready | Stage: Exploring | Direction: Recommend', 3), '3 | Founder Ready | Stage: Exploring | Direction: Recommend')
   assert.equal(renumberName('My own name', 3), 'My own name')
+})
+
+test('a persona item that names a brand is dropped before the list is cut to three', () => {
+  const p = parsePersona('{"knowledge_level":"novice","what_matters":["speed","a Rupert-like service","cost","fit"],"vocabulary":["a"]}', ['Rupert'])
+  assert.deepEqual(p.what_matters, ['speed', 'cost', 'fit'])
 })

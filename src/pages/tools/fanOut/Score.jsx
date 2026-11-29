@@ -192,7 +192,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
                   <th className="py-1.5 pr-2 font-normal">Mentioned</th>
                   <th className="py-1.5 pr-2 font-normal">First named</th>
                   <th className="py-1.5 pr-2 font-normal">Recommended</th>
-                  {TYPE_ORDER.map((f) => <th key={f} className="py-1.5 pr-2 font-normal">{FORM_LABELS[f]}</th>)}
+                  {TYPE_ORDER.filter((t) => s.brands.some((x) => x.byType[t])).map((f) => <th key={f} className="py-1.5 pr-2 font-normal">{FORM_LABELS[f]}</th>)}
                 </tr>
               </thead>
               <tbody className="tabular-nums">
@@ -203,7 +203,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
                     <td className="py-1.5 pr-2">{b.mentioned.pct}% <span className="font-normal text-muted-foreground">±{b.mentioned.margin} · {b.mentioned.x} of {b.mentioned.n}</span></td>
                     <td className="py-1.5 pr-2">{b.first.pct}%</td>
                     <td className="py-1.5 pr-2">{b.recommended.pct}%</td>
-                    {TYPE_ORDER.map((f) => <td key={f} className="py-1.5 pr-2">{pct(b.byType[f])}</td>)}
+                    {TYPE_ORDER.filter((t) => s.brands.some((x) => x.byType[t])).map((f) => <td key={f} className="py-1.5 pr-2">{pct(b.byType[f])}</td>)}
                   </tr>
                 ))}
               </tbody>

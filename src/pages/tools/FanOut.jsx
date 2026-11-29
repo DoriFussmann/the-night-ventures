@@ -390,7 +390,7 @@ export default function FanOut() {
   const showBuyer = useCallback((row) => {
     setBuyer(row || null);
     const p = row?.profile || {};
-    setBuyerEdit({ role: p.role || "", context: p.context || "", knows: p.knows || "", vocabulary: (p.vocabulary || []).join(", ") });
+    setBuyerEdit({ role: p.role || "", context: p.context || "", knows: p.knows || "", vocabulary: (p.vocabulary || []).join("\n") });
   }, []);
 
   const reloadList = useCallback(async () => setSituations(await listSituations(companyId)), [companyId]);
@@ -564,7 +564,7 @@ export default function FanOut() {
   });
 
   /* The buyer profile: who the buyer is, taken once from the ICP. One per company; every persona is built from it. */
-  const buyerNext = cleanProfile({ ...buyerEdit, vocabulary: buyerEdit.vocabulary.split(/,|\n/) });
+  const buyerNext = cleanProfile({ ...buyerEdit, vocabulary: buyerEdit.vocabulary.split("\n") });
   const buyerDirty = Boolean(buyer) && JSON.stringify(buyerNext) !== JSON.stringify(cleanProfile(buyer.profile));
   const saveBuyer = () => guard("buyer", async () => {
     const named = [buyerNext.role, buyerNext.context, buyerNext.knows, ...buyerNext.vocabulary].filter((x) => x && promptIssues(x, map.allNames).block.length);
@@ -648,16 +648,27 @@ export default function FanOut() {
 
   // The check before freezing is tied to the prompts it read: any edit, addition or deletion clears it.
   const unchecked = () => ({ ...(situation.details || {}), review: null });
-  const checked = situation?.details?.review || null;
+  // A check counts only for the prompts it read: a different set of prompts (edited in another tab, say) is unchecked.
+  const reviewed = situation?.details?.review || null;
+  const checked = reviewed && (reviewed.prompts || []).join() === prompts.map((p) => p.id).sort().join() ? reviewed : null;
+  // The check is advice, never a block: if it cannot run, the next click freezes without it.
+  const [checkFailed, setCheckFailed] = useState(false);
   const flags = checked?.flags || [];
 
   const confirmPrompts = () => guard("prompt-check", async () => {
-    if (!checked) {
+    if (!checked && !checkFailed) {
       // First click: a reader who sees only the prompts checks them. Flags are shown; the second click freezes.
-      const out = await reviewPrompts(companyId, situation.id);
+      let out;
+      try {
+        out = await reviewPrompts(companyId, situation.id);
+      } catch (err) {
+        setCheckFailed(true);
+        throw new Error(`The check could not run (${err?.message || "no reply"}). Click again to freeze the prompts without it.`);
+      }
       setData((d) => ({ ...d, situation: out.situation }));
       if (out.flags.length) return;
     }
+    setCheckFailed(false);
     await patchSituation({ prompts_confirmed_at: new Date().toISOString(), stale_from: situation.stale_from === "prompts" ? staleAfter("prompts", has) : situation.stale_from });
   });
 
@@ -979,7 +990,7 @@ export default function FanOut() {
                     {!buyer && <p className="text-foreground">It is written from the ICP the first time you write a persona. You can also write it now.</p>}
                     {buyer && (
                       <div className="grid gap-2 md:grid-cols-2">
-                        {[["role", "Who they are"], ["context", "Their organisation"], ["knows", "What they know and do not know"], ["vocabulary", "Words they use · separated by commas"]].map(([k, label]) => (
+                        {[["role", "Who they are"], ["context", "Their organisation"], ["knows", "What they know and do not know"], ["vocabulary", "Words they use · one per line"]].map(([k, label]) => (
                           <div key={k}>
                             <label className="font-medium text-foreground" htmlFor={`fo-buyer-${k}`}>{label}</label>
                             <Textarea id={`fo-buyer-${k}`} className="mt-1 min-h-[56px] text-xs md:text-xs" value={buyerEdit[k]} disabled={working} onChange={(e) => setBuyerEdit((b) => ({ ...b, [k]: e.target.value }))} />
@@ -1103,7 +1114,7 @@ export default function FanOut() {
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   {has.prompts && !locked && (
-                    <Button type="button" size="sm" disabled={working || blocked || unsaved} onClick={confirmPrompts}>{busy === "prompt-check" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}{!checked ? "Check and freeze the prompts" : flags.length ? "Freeze them as they are" : "Freeze the prompts"}</Button>
+                    <Button type="button" size="sm" disabled={working || blocked || unsaved} onClick={confirmPrompts}>{busy === "prompt-check" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}{checkFailed ? "Freeze without the check" : !checked ? "Check and freeze the prompts" : flags.length ? "Freeze them as they are" : "Freeze the prompts"}</Button>
                   )}
                   {!locked && (
                     <Button type="button" size="sm" variant={has.prompts ? "outline" : "default"} disabled={working || !newPersona || anglesOf(persona).length < 3 || gaps.length > 0} onClick={doPrompts}>
