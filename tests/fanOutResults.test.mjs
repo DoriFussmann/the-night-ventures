@@ -363,7 +363,7 @@ test('prompts written from personas are read by persona: one unit of three promp
   const runs = prompts.flatMap((p) => times(5, () => cap(p.id, { answer: p.persona === 'quality' || (p.persona === 'new' && p.style === 'polished') ? 'Rupert, then RivalCo.' : 'RivalCo.', cited: [RIVAL_HOME] })))
   const rs = promptResults(prompts, runs, brands)
   assert.deepEqual(rs.map((r) => [r.label, r.set, r.promptId, r.runs]), [['New to this', 'experience', 'new-polished', 15], ['Cost', 'priority', 'cost-polished', 15], ['Quality', 'priority', 'quality-polished', 15]])
-  assert.deepEqual(rs[0].byStyle.map((b) => [b.style, b.x, b.n, b.top?.name, b.found, b.cited]), [['polished', 5, 5, 'RivalCo', 0, 0], ['everyday', 0, 5, 'RivalCo', 0, 0], ['rough', 0, 5, 'RivalCo', 0, 0]])
+  assert.deepEqual(rs[0].byStyle.map((b) => [b.style, b.x, b.n, b.top?.name, b.found, b.cited]), [['polished', 5, 5, 'Rupert', 0, 0], ['everyday', 0, 5, 'RivalCo', 0, 0], ['rough', 0, 5, 'RivalCo', 0, 0]])
   assert.deepEqual(rs[0].prompts.map((p) => [p.id, p.style]), [['new-polished', 'polished'], ['new-everyday', 'everyday'], ['new-rough', 'rough']])
   assert.equal(rs[0].text, 'Polished: new asks, polished\nEveryday: new asks, everyday\nRough: new asks, rough')
   assert.deepEqual([rs[0].own.x, kindOfResult(rs[0]), rs[0].lead], [5, 'gap', 10])

@@ -214,14 +214,14 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
 /** One persona as a closed card: the result, the company's count, who leads, and how far its pages got. */
 function PersonaCard({ r, open, onToggle }) {
   const kind = kindOfResult(r);
-  const lead = r.ranking.find((x) => !x.ignored && !x.own);
+  const lead = r.ranking.find((x) => !x.ignored);
   return (
     <button type="button" aria-expanded={open} onClick={onToggle} className={`flex h-full flex-col gap-1 rounded-md border px-2.5 py-2 text-left ${open ? "border-foreground" : "border-border hover:border-foreground/40"}`}>
       <span className={`w-fit rounded border px-1.5 py-0.5 text-[11px] ${TONE[kind]}`}>{RESULTS[kind]}</span>
       <span className="text-xs font-medium text-foreground">{r.label}</span>
       <span className="text-[11px] text-muted-foreground">{PERSONA_SETS[r.set]?.label}</span>
       {r.own ? <span className="text-2xl font-medium tabular-nums leading-none text-foreground">{r.own.x} <span className="text-xs font-normal text-muted-foreground">of {r.runs} name you</span></span> : <span className="text-xs text-muted-foreground">{r.runs} answers</span>}
-      <span className="truncate text-xs text-muted-foreground">{lead ? `Top: ${lead.name} ${lead.runs}` : "No company named"}</span>
+      <span className="truncate text-xs text-muted-foreground">{lead ? `Top: ${lead.own ? "You" : lead.name} ${lead.runs}` : "No company named"}</span>
       {r.reach?.hasOwn && <span className="text-xs text-muted-foreground">Page retrieved {r.reach.found.x} · cited {r.reach.cited.x}</span>}
       <span className="mt-auto flex items-center gap-1 pt-1 text-[11px] text-muted-foreground">{open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}{open ? "Close" : "Open"}</span>
     </button>
@@ -249,15 +249,15 @@ function StyleTable({ r }) {
             <tr key={b.style} className="border-b border-border/60">
               <td className="py-1.5 pr-2 font-medium">{STYLE_BY_KEY[b.style]?.label || b.style}</td>
               <td className="py-1.5 pr-2">{b.x == null ? "–" : `${b.x} of ${b.n}`}</td>
-              <td className="py-1.5 pr-2">{b.top ? `${b.top.name} · ${b.top.runs} of ${b.n}` : "No company"}</td>
+              <td className="py-1.5 pr-2">{b.top ? `${b.top.own ? "You" : b.top.name} · ${b.top.runs} of ${b.n}` : "No company"}</td>
               <td className="py-1.5 pr-2">{b.x == null ? "–" : `${b.found} of ${b.n}`}</td>
               <td className="py-1.5 pr-2">{b.x == null ? "–" : `${b.cited} of ${b.n}`}</td>
             </tr>
           ))}
           <tr className="font-medium">
-            <td className="py-1.5 pr-2">All three</td>
+            <td className="py-1.5 pr-2">All prompts</td>
             <td className="py-1.5 pr-2">{r.own ? `${r.own.x} of ${r.runs}` : "–"}</td>
-            <td className="py-1.5 pr-2">{(() => { const l = r.ranking.find((x) => !x.ignored && !x.own); return l ? `${l.name} · ${l.runs} of ${r.runs}` : "No company"; })()}</td>
+            <td className="py-1.5 pr-2">{(() => { const l = r.ranking.find((x) => !x.ignored); return l ? `${l.own ? "You" : l.name} · ${l.runs} of ${r.runs}` : "No company"; })()}</td>
             <td className="py-1.5 pr-2">{r.reach?.hasOwn ? `${r.reach.found.x} of ${r.runs}` : "–"}</td>
             <td className="py-1.5 pr-2">{r.reach?.hasOwn ? `${r.reach.cited.x} of ${r.runs}` : "–"}</td>
           </tr>
