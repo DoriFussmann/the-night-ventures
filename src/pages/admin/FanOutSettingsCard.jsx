@@ -7,10 +7,10 @@ import { loadEngineSettings, saveEngineSettings } from "../tools/fanOut/api";
 
 const inputClass = "h-8 w-20 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
 const PROMPTS = [
-  ["prompt_check", "Naming a Situation and finding close ones in the bank", "{situation} {intent} {additional_comments} {bank}"],
-  ["prompt_personas", "The six personas", "{situation} {intent} {intent_rule} {additional_comments} {types}"],
-  ["prompt_prompts", "The prompts: three styles per persona", "{situation} {intent} {intent_rule} {additional_comments} {personas} {styles} {sentences} {words}"],
-  ["prompt_review", "Check before freezing (sees only the prompts)", "{prompts}"],
+  ["prompt_check", "Naming a Situation and finding close ones in the bank", "{situation} {intent} {intent_must} {additional_comments} {bank}"],
+  ["prompt_personas", "One persona (asked six times, once per type; no Intent)", "{situation} {additional_comments} {type_name} {type_definition}"],
+  ["prompt_prompts", "The prompts of one persona in three styles (asked six times, once per persona)", "{situation} {additional_comments} {persona_name} {persona} {intent} {intent_must} {intent_must_not} {styles} {sentences} {words}"],
+  ["prompt_review", "Check before freezing (sees the prompts and the Intent)", "{intent} {intent_must} {intent_must_not} {prompts}"],
   ["prompt_labels", "Mention labels (Recommended / Listed / Qualified)", "{answers}"],
   ["prompt_works", "Results: what works, where the company is named most", "{runs} {named} {prompt} {pair} {searches} {quotes} {pages} {known}"],
   ["prompt_gap", "Results: why others are named more, what the company needs, and the actions", "{company} {runs} {named} {missed} {prompt} {pair} {rivals} {own_voice} {funnel} {searches} {pages} {ruling} {wins} {open_actions}"],

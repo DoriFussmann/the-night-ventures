@@ -6,6 +6,7 @@ import {
   INTENT_STAGE,
   PERSONAS,
   PERSONA_KEYS,
+  PERSONA_BY_KEY,
   PROMPT_KEYS,
   PROMPT_MAX,
   REVIEW_ISSUES,
@@ -14,7 +15,7 @@ import {
   STAGE_TIER,
   THIN_WARNING,
   buildCheckPrompt,
-  buildPersonasPrompt,
+  buildPersonaPrompt,
   buildPromptsPrompt,
   buildReviewPrompt,
   isNewFormat,
@@ -23,7 +24,7 @@ import {
   missingPrompts,
   parseCheck,
   parseJsonReply,
-  parsePersonas,
+  parsePersona,
   parsePrompts,
   parseReview,
   personLine,
@@ -184,56 +185,61 @@ test('the name and closeness check reads the bank, carries no brand, and keeps a
   assert.deepEqual(out.matches.map((m) => [m.code, m.why]), [['F004', 'same moment'], ['F001', 'same person'], ['F002', 'older']])
   assert.deepEqual(Object.keys(out.matches[0]).sort(), ['code', 'id', 'title', 'why'])
   assert.deepEqual(parseCheck('{"name":"x","close":[]}', bank).matches, [])
+  assert.equal(parseCheck('{"name":"x","close":[],"conflict":"The text says \\"where to start\\".\\n Cut it."}', bank).conflict, 'The text says "where to start". Cut it.')
+  assert.equal(parseCheck('{"name":"x","close":[]}', bank).conflict, '')
+  assert.ok(buildCheckPrompt({ situation: { ...SITUATION, intent: 'decision' }, bank: [] }).includes(`INTENT: Decision. Every prompt written for this Situation will ${INTENTS.decision.must}`))
 })
 
-test('the personas request carries the Situation, the Intent rule, the comments and the six type definitions, and no brand', () => {
-  const req = buildPersonasPrompt({ situation: SITUATION, names: NAMES })
+test('a persona is written on its own: the Situation, the comments and its one type, with no Intent and no brand', () => {
+  const req = buildPersonaPrompt({ situation: SITUATION, key: 'speed', names: NAMES })
   assert.ok(!unfilled(req), 'no unfilled field')
   assert.ok(!/Rupert|RivalCo/.test(req), req)
-  assert.ok(req.includes('three weeks emailing investors') && req.includes('the company came up once') && req.includes('She has heard the company is expensive.'))
-  assert.ok(req.includes(`INTENT: Comparison. ${INTENTS.comparison.rule}`))
-  for (const p of PERSONAS) assert.ok(req.includes(`${p.key} · ${p.label}`) && req.includes(p.definition), p.key)
-  assert.ok(req.includes('speed · Speed (by priority; knows the options)') && req.includes('new · New to this (by experience)'))
-  assert.ok(/two or three sentences, in the third person/.test(req) && /No company, product or brand names/.test(req) && /Invent no facts/.test(req) && /unless the Situation itself does/.test(req))
-  assert.ok(!/ICP|buyer profile/i.test(req))
-  assert.ok(buildPersonasPrompt({ situation: { ...SITUATION, comments: '' } }).includes('ADDITIONAL COMMENTS: (none)'))
-  const one = buildPersonasPrompt({ situation: SITUATION, names: NAMES, only: 'cost', current: [...allPersonas.slice(0, 2), { key: 'speed', text: 'A Rupert fan in a hurry.' }] })
-  assert.ok(one.includes('only ONE persona: Cost (cost)') && one.includes('- New to this: ') && one.includes('- Speed: A the company fan in a hurry.') && !/Rupert/.test(one))
+  assert.ok(req.includes('three weeks emailing investors') && req.includes('She has heard the company is expensive.'))
+  assert.ok(req.includes('2. THE TYPE OF PERSON: Speed (a type by priority') && req.includes(PERSONA_BY_KEY.speed.definition))
+  assert.ok(buildPersonaPrompt({ situation: SITUATION, key: 'new' }).includes('New to this (a type by experience'))
+  // Only its own type, and nothing about what the person will ask.
+  for (const p of PERSONAS.filter((x) => x.key !== 'speed')) assert.ok(!req.includes(p.definition), p.key)
+  assert.ok(!/INTENT|Comparison/.test(req) && !req.includes(INTENTS.comparison.rule) && /Describe the person, not their question/.test(req))
+  assert.ok(/two or three sentences, in the third person/.test(req) && /No company, product or brand names/.test(req) && /Invent no facts/.test(req) && /the type wins/.test(req))
+  assert.ok(buildPersonaPrompt({ situation: { ...SITUATION, comments: '' }, key: 'cost' }).includes('ADDITIONAL COMMENTS: (none)'))
 })
 
-test('the personas reply must hold all six, in the fixed order; one that names a tracked brand is dropped and refuses the reply', () => {
-  const shuffled = [...allPersonas].reverse().map((p) => ({ ...p, key: p.key.toUpperCase() }))
-  const out = parsePersonas(JSON.stringify({ personas: [...shuffled, { key: 'extra', text: 'no such type' }, { key: 'new', text: 'a second new' }] }), { names: NAMES })
-  assert.deepEqual(out.map((p) => p.key), PERSONA_KEYS)
-  assert.equal(out[0].text, PERSONA_TEXTS.new)
-  assert.throws(() => parsePersonas(JSON.stringify({ personas: allPersonas.slice(0, 5) })), /left out Quality\. Nothing was changed/)
-  const branded = allPersonas.map((p) => (p.key === 'cost' ? { ...p, text: 'Compares prices with Rupert first.' } : p))
-  assert.throws(() => parsePersonas(JSON.stringify({ personas: branded }), { names: NAMES }), /left out Cost/)
-  // One persona again: only that one is needed and returned.
-  assert.deepEqual(parsePersonas('[{"key":"cost","text":"Watches the budget.\\n Two lines."}]', { only: 'cost' }), [{ key: 'cost', text: 'Watches the budget. Two lines.' }])
-  assert.throws(() => parsePersonas('[{"key":"speed","text":"x"}]', { only: 'cost' }), /left out Cost/)
+test('the reply of a persona: its text under its key; an empty one or one that names a tracked brand is refused', () => {
+  assert.deepEqual(parsePersona('{"text":"Watches the budget.\\n Two lines."}', { key: 'cost' }), { key: 'cost', text: 'Watches the budget. Two lines.' })
+  assert.deepEqual(parsePersona('```json\n{"personas":[{"key":"cost","text":"x"}]}\n```', { key: 'cost' }), { key: 'cost', text: 'x' })
+  assert.throws(() => parsePersona('{"text":""}', { key: 'cost' }), /left out Cost/)
+  assert.throws(() => parsePersona('not json', { key: 'quality' }), /left out Quality/)
+  assert.throws(() => parsePersona('{"text":"Compares prices with Rupert first."}', { key: 'cost', names: NAMES }), /Cost came back naming a company/)
   // As stored: known keys only, in the fixed order.
   assert.deepEqual(personasOf({ personas: [{ key: 'quality', text: 'q' }, { key: 'bogus', text: 'b' }, { key: 'new', text: 'n' }] }), [{ key: 'new', text: 'n' }, { key: 'quality', text: 'q' }])
   assert.ok(personasComplete({ personas: allPersonas }) && !personasComplete({ personas: allPersonas.slice(1) }) && !personasComplete({ personas: [...allPersonas.slice(1), { key: 'new', text: '' }] }) && !personasComplete(null))
 })
 
-test('the prompts request asks for six personas in three styles, one length from the settings, the Intent, and no menu, brand or added requirement', () => {
-  const req = buildPromptsPrompt({ situation: SITUATION, personas: allPersonas, names: NAMES })
+test('the prompts of a persona are asked on their own: Situation, that persona, the Intent as a hard rule, the styles, in that order', () => {
+  const cost = allPersonas.find((p) => p.key === 'cost')
+  const req = buildPromptsPrompt({ situation: SITUATION, persona: cost, names: NAMES })
   assert.ok(!unfilled(req), 'no unfilled field')
   assert.ok(!/Rupert|RivalCo/.test(req), req)
-  for (const p of PERSONAS) assert.ok(req.includes(`${p.key} · ${p.label}: ${PERSONA_TEXTS[p.key]}`), p.key)
+  assert.ok(req.includes(`2. THE PERSONA (who is asking): Cost\n${PERSONA_TEXTS.cost}`))
+  for (const p of PERSONAS.filter((x) => x.key !== 'cost')) assert.ok(!req.includes(PERSONA_TEXTS[p.key]), `only its own persona, not ${p.key}`)
+  const order = ['1. THE SITUATION', '2. THE PERSONA', '3. THE INTENT: Comparison', '4. THE THREE WRITING STYLES'].map((h) => req.indexOf(h))
+  assert.ok(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), `order ${order}`)
+  assert.ok(req.includes(`- The question MUST ${INTENTS.comparison.must}`) && req.includes(`- The question MUST NOT ${INTENTS.comparison.mustNot}`))
   assert.ok(req.includes('polished · Polished') && req.includes('everyday · Everyday') && req.includes('rough · Rough'))
   assert.ok(req.includes('is 2–3 sentences and about 40–70 words, whatever the style') && /never how long it is/.test(req))
-  assert.ok(req.includes(`INTENT: Comparison. ${INTENTS.comparison.rule}`) && /asks what the Intent calls for/.test(req))
   assert.ok(/does not list kinds of provider or ways to solve the problem/.test(req) && /adds no requirement, condition or exclusion/.test(req))
-  assert.ok(/never names any company, product or brand/.test(req) && /% or \+/.test(req) && /ask the SAME question/.test(req) && /18 items/.test(req))
+  assert.ok(/never names any company, product or brand/.test(req) && /% or \+/.test(req) && /same message written three ways/.test(req) && /the Intent wins/.test(req))
   assert.ok(/never a caricature/.test(req) && /uses only facts from the Situation/.test(req))
-  const disc = buildPromptsPrompt({ situation: { ...SITUATION, intent: 'discovery' }, personas: allPersonas })
-  assert.ok(disc.includes(INTENTS.discovery.rule) && !disc.includes(INTENTS.comparison.rule))
+  const dec = buildPromptsPrompt({ situation: { ...SITUATION, intent: 'decision' }, persona: cost })
+  assert.ok(dec.includes('3. THE INTENT: Decision') && dec.includes(INTENTS.decision.must) && /an approach, a path, a strategy/.test(dec) && !dec.includes(INTENTS.comparison.must))
+  for (const k of Object.keys(INTENTS)) assert.ok(INTENTS[k].must && INTENTS[k].mustNot, k)
   const custom = mergeSettings({ prompt_sentences: '3–4', prompt_words: '60–90' })
-  assert.ok(buildPromptsPrompt({ situation: SITUATION, personas: allPersonas, settings: custom }).includes('is 3–4 sentences and about 60–90 words'))
-  const one = buildPromptsPrompt({ situation: SITUATION, personas: allPersonas, names: NAMES, only: { persona: 'cost', style: 'rough', others: ['What does it cost to get help raising? Rupert seems pricey.'] } })
-  assert.ok(one.includes('only ONE prompt: persona cost (Cost), style rough (Rough)') && one.includes('- What does it cost to get help raising? the company seems pricey.') && !/Rupert/.test(one))
+  assert.ok(buildPromptsPrompt({ situation: SITUATION, persona: cost, settings: custom }).includes('is 3–4 sentences and about 60–90 words'))
+  const one = buildPromptsPrompt({ situation: SITUATION, persona: cost, names: NAMES, only: { style: 'rough', others: ['What does it cost to get help raising? Rupert seems pricey.'] } })
+  assert.ok(one.includes('only ONE prompt: style rough (Rough)') && one.includes('- What does it cost to get help raising? the company seems pricey.') && !/Rupert/.test(one))
+  // The reply of one persona carries styles only; the persona is the one asked for.
+  const three = parsePrompts('[{"style":"rough","text":"c"},{"style":"polished","text":"a"},{"persona":"new","style":"everyday","text":"b"}]', { persona: 'cost' })
+  assert.deepEqual(three.map((p) => [p.persona, p.style, p.prompt, p.sort]), [['cost', 'polished', 'a', 12], ['cost', 'everyday', 'b', 13], ['cost', 'rough', 'c', 14]])
 })
 
 test('the prompts reply needs all 18; a missing one is named, one that names a brand is dropped, and they come back in order with their labels', () => {
@@ -267,17 +273,17 @@ test('the prompts reply needs all 18; a missing one is named, one that names a b
   assert.deepEqual(sortPrompts([{ form: 'short', sort: 0 }, { form: 'context', sort: 0 }, { form: 'bare', sort: 0 }, { form: 'medium', persona: 'new', style: 'rough' }]).map((p) => p.form), ['medium', 'bare', 'context', 'short'])
 })
 
-test('the check before freezing sees only the prompts, grouped by persona and style, and flags steers, lists and differs', () => {
+test('the check before freezing sees the prompts and the Intent, grouped by persona and style, and flags steers, lists, differs and intent', () => {
   const rows = parsePrompts(reply18()).map((p, i) => ({ id: `p${i}`, ...p, origin: 'ai' }))
   const mine = { id: 'own', persona: 'new', style: null, origin: 'user', prompt: 'Is an outreach service better than an advisor?' }
-  const req = buildReviewPrompt({ prompts: [...rows, mine] })
+  const req = buildReviewPrompt({ prompts: [...rows, mine], situation: { intent: 'decision' } })
   assert.ok(!unfilled(req), 'no unfilled field')
   assert.ok(req.includes('p1 · New to this · Polished\nnew polished: who can help me raise a seed round?') && req.includes('p4 · New to this, your own\nIs an outreach service') && req.includes('p5 · Knows the options · Polished'))
-  assert.ok(!/SITUATION|PERSONA|INTENT/.test(req) && /differs: it asks a different question than the other prompts of its kind of person/.test(req) && !/repeats/.test(req))
-  const flags = parseReview('{"flags":[{"id":"p4","issue":"Lists","why":"names two kinds"},{"id":"p4","issue":"lists","why":"again"},{"id":"p2","issue":"differs","why":"asks about cost"},{"id":"p99","issue":"steers","why":"no such prompt"},{"id":"p1","issue":"repeats","why":"no longer an issue"}]}', [...rows, mine])
-  assert.deepEqual(flags, [{ promptId: 'own', issue: 'lists', why: 'names two kinds' }, { promptId: 'p1', issue: 'differs', why: 'asks about cost' }])
+  assert.ok(!/SITUATION|PERSONA/.test(req) && req.includes(`THE INTENT of every prompt: Decision. Its final question must ${INTENTS.decision.must} It must not ${INTENTS.decision.mustNot}`) && /- intent: its final question is not what the Intent requires/.test(req) && /differs: it asks a different question than the other prompts of its kind of person/.test(req) && !/repeats/.test(req))
+  const flags = parseReview('{"flags":[{"id":"p4","issue":"Lists","why":"names two kinds"},{"id":"p4","issue":"lists","why":"again"},{"id":"p2","issue":"differs","why":"asks about cost"},{"id":"p99","issue":"steers","why":"no such prompt"},{"id":"p1","issue":"repeats","why":"no longer an issue"},{"id":"p5","issue":"intent","why":"asks for an approach"}]}', [...rows, mine])
+  assert.deepEqual(flags, [{ promptId: 'own', issue: 'lists', why: 'names two kinds' }, { promptId: 'p1', issue: 'differs', why: 'asks about cost' }, { promptId: 'p3', issue: 'intent', why: 'asks for an approach' }])
   assert.deepEqual(parseReview('{"flags":[]}', rows), [])
-  assert.deepEqual(Object.keys(REVIEW_ISSUES), ['steers', 'lists', 'differs'])
+  assert.deepEqual(Object.keys(REVIEW_ISSUES), ['steers', 'lists', 'differs', 'intent'])
 })
 
 test('settings: 5 runs per prompt, one prompt length for every style, and a saved prompt of an earlier design falls back to the default', () => {
@@ -295,10 +301,10 @@ test('settings: 5 runs per prompt, one prompt length for every style, and a save
   assert.equal(mergeSettings({ prompt_review: 'Check these.' }).prompt_review, DEFAULT_SETTINGS.prompt_review)
   assert.equal(mergeSettings({ prompt_check: '' }).prompt_check, DEFAULT_SETTINGS.prompt_check)
   // The fields each template carries (the admin card names the same ones).
-  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_check), ['{situation}', '{intent}', '{additional_comments}', '{bank}'])
-  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_personas), ['{situation}', '{intent}', '{intent_rule}', '{additional_comments}', '{types}'])
-  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_prompts), ['{situation}', '{intent}', '{intent_rule}', '{additional_comments}', '{personas}', '{styles}', '{sentences}', '{words}'])
-  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_review), ['{prompts}'])
+  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_check), ['{situation}', '{intent}', '{intent_must}', '{additional_comments}', '{bank}'])
+  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_personas), ['{situation}', '{additional_comments}', '{type_name}', '{type_definition}'])
+  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_prompts), ['{situation}', '{additional_comments}', '{persona_name}', '{persona}', '{intent}', '{intent_must}', '{intent_must_not}', '{styles}', '{sentences}', '{words}'])
+  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_review), ['{intent}', '{intent_must}', '{intent_must_not}', '{prompts}'])
 })
 
 test('brand names are scrubbed from what goes to the AI', () => {
