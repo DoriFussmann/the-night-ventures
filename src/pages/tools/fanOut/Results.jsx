@@ -144,24 +144,14 @@ function Gap({ r, saved, actions }) {
   );
 }
 
-function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
-  const [open, setOpen] = useState(startOpen);
+/** Everything about one result: the prompts, who is named, the reading and the actions. */
+function Detail({ r, saved, actions, working, onRead, framed = true }) {
   const kind = kindOfResult(r);
   // Brands set aside are shown where they are named, without a rank: they do not decide the result.
   const top = r.ranking.filter((x) => !x.ignored).slice(0, 3);
   const aside = r.ranking.filter((x) => x.ignored);
   return (
-    <div className="rounded-md border border-border">
-      <button type="button" className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-        <span className="shrink-0 text-xs font-medium text-foreground">{r.label}</span>
-        {r.persona && <span className="shrink-0 text-xs text-muted-foreground">{PERSONA_SETS[r.set]?.label}</span>}
-        <span className="min-w-0 flex-1 basis-60 truncate text-xs text-muted-foreground">{r.persona ? styleLine(r) || r.prompts[0]?.text : r.text}</span>
-        <Chip tone={TONE[kind]}>{RESULTS[kind]}</Chip>
-        {r.own && r.recommends && <Chip>You: {r.own.x} of {r.runs}</Chip>}
-      </button>
-      {open && (
-        <div className="border-t border-border px-3 pb-2.5">
+        <div className={framed ? "border-t border-border px-3 pb-2.5" : ""}>
           <div className="divide-y divide-border/60">
             {r.persona ? (
               <Line label="The prompts">
@@ -200,7 +190,79 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
             </div>
           )}
         </div>
-      )}
+  );
+}
+
+function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen);
+  const kind = kindOfResult(r);
+  return (
+    <div className="rounded-md border border-border">
+      <button type="button" className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+        <span className="shrink-0 text-xs font-medium text-foreground">{r.label}</span>
+        {r.persona && <span className="shrink-0 text-xs text-muted-foreground">{PERSONA_SETS[r.set]?.label}</span>}
+        <span className="min-w-0 flex-1 basis-60 truncate text-xs text-muted-foreground">{r.persona ? styleLine(r) || r.prompts[0]?.text : r.text}</span>
+        <Chip tone={TONE[kind]}>{RESULTS[kind]}</Chip>
+        {r.own && r.recommends && <Chip>You: {r.own.x} of {r.runs}</Chip>}
+      </button>
+      {open && <Detail r={r} saved={saved} actions={actions} working={working} onRead={onRead} />}
+    </div>
+  );
+}
+
+/** One persona as a closed card: the result, the company's count, who leads, and how far its pages got. */
+function PersonaCard({ r, open, onToggle }) {
+  const kind = kindOfResult(r);
+  const lead = r.ranking.find((x) => !x.ignored && !x.own);
+  return (
+    <button type="button" aria-expanded={open} onClick={onToggle} className={`flex h-full flex-col gap-1 rounded-md border px-2.5 py-2 text-left ${open ? "border-foreground" : "border-border hover:border-foreground/40"}`}>
+      <span className={`w-fit rounded border px-1.5 py-0.5 text-[11px] ${TONE[kind]}`}>{RESULTS[kind]}</span>
+      <span className="text-xs font-medium text-foreground">{r.label}</span>
+      <span className="text-[11px] text-muted-foreground">{PERSONA_SETS[r.set]?.label}</span>
+      {r.own ? <span className="text-2xl font-medium tabular-nums leading-none text-foreground">{r.own.x} <span className="text-xs font-normal text-muted-foreground">of {r.runs} name you</span></span> : <span className="text-xs text-muted-foreground">{r.runs} answers</span>}
+      <span className="truncate text-xs text-muted-foreground">{lead ? `Top: ${lead.name} ${lead.runs}` : "No company named"}</span>
+      {r.reach?.hasOwn && <span className="text-xs text-muted-foreground">Page retrieved {r.reach.found.x} · cited {r.reach.cited.x}</span>}
+      <span className="mt-auto flex items-center gap-1 pt-1 text-[11px] text-muted-foreground">{open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}{open ? "Close" : "Open"}</span>
+    </button>
+  );
+}
+
+/** The three writing styles of a persona side by side, each measured the same four ways. */
+function StyleTable({ r }) {
+  const rows = (r.byStyle || []);
+  if (!rows.length) return null;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[480px] text-left text-xs">
+        <thead className="text-muted-foreground">
+          <tr className="border-b border-border">
+            <th className="py-1.5 pr-2 font-normal">Writing style</th>
+            <th className="py-1.5 pr-2 font-normal">You named</th>
+            <th className="py-1.5 pr-2 font-normal">Named most</th>
+            <th className="py-1.5 pr-2 font-normal">Your page retrieved</th>
+            <th className="py-1.5 pr-2 font-normal">Your page cited</th>
+          </tr>
+        </thead>
+        <tbody className="tabular-nums text-foreground">
+          {rows.map((b) => (
+            <tr key={b.style} className="border-b border-border/60">
+              <td className="py-1.5 pr-2 font-medium">{STYLE_BY_KEY[b.style]?.label || b.style}</td>
+              <td className="py-1.5 pr-2">{b.x == null ? "–" : `${b.x} of ${b.n}`}</td>
+              <td className="py-1.5 pr-2">{b.top ? `${b.top.name} · ${b.top.runs} of ${b.n}` : "No company"}</td>
+              <td className="py-1.5 pr-2">{b.x == null ? "–" : `${b.found} of ${b.n}`}</td>
+              <td className="py-1.5 pr-2">{b.x == null ? "–" : `${b.cited} of ${b.n}`}</td>
+            </tr>
+          ))}
+          <tr className="font-medium">
+            <td className="py-1.5 pr-2">All three</td>
+            <td className="py-1.5 pr-2">{r.own ? `${r.own.x} of ${r.runs}` : "–"}</td>
+            <td className="py-1.5 pr-2">{(() => { const l = r.ranking.find((x) => !x.ignored && !x.own); return l ? `${l.name} · ${l.runs} of ${r.runs}` : "No company"; })()}</td>
+            <td className="py-1.5 pr-2">{r.reach?.hasOwn ? `${r.reach.found.x} of ${r.runs}` : "–"}</td>
+            <td className="py-1.5 pr-2">{r.reach?.hasOwn ? `${r.reach.cited.x} of ${r.runs}` : "–"}</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -211,6 +273,7 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
  * and what the company needs to have).
  */
 export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead, startOpen = false }) {
+  const [picked, setPicked] = useState(null);
   if (!run) return null;
   const list = run.prompts || [];
   const perPersona = byPersona(list);
@@ -223,6 +286,8 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
   // To read: results never read, and results that changed since they were read (a brand set aside, a new name for you).
   const unread = list.filter((r) => !savedOf(r.promptId) && (["first", "gap"].includes(kindOfResult(r)) || rowOf(r.promptId))).length;
   const changed = list.filter((r) => rowOf(r.promptId) && !savedOf(r.promptId)).length;
+  // Closed by default; `startOpen` (used when rendering for a check) shows the first one.
+  const shown = picked === "" ? null : list.find((r) => r.promptId === picked) || (startOpen && perPersona ? list[0] : null);
   const groups = [
     ["gap", "behind", "Others are named more", "a clear gap: who is named, through which pages, and what you need to have"],
     ["close", "close", "Close calls", "others lead by no more than chance produces: nothing to do yet"],
@@ -241,6 +306,22 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
     >
       {changed > 0 && !progress && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{changed === 1 ? `One ${unit} has` : `${changed} ${unit}s have`} a reading that is out of date: the brand list changed, or the way pages are read did. Read the pages to bring the readings and the actions in step 6 up to date.</p>}
       {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
+      {perPersona ? (
+        <>
+          <p className="text-xs text-muted-foreground">{groups.filter(([, key]) => run.rollup[key]).map(([, key, label]) => `${label}: ${run.rollup[key]}`).join(" · ")}. Open a persona to see its three writing styles and the detail.</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {list.map((r) => <PersonaCard key={r.promptId} r={r} open={shown?.promptId === r.promptId} onToggle={() => setPicked(shown?.promptId === r.promptId ? "" : r.promptId)} />)}
+          </div>
+          {shown && (
+            <div className="space-y-3 rounded-md border border-foreground px-3 py-3">
+              <p className="text-sm font-medium text-foreground">{shown.label} <span className="text-xs font-normal text-muted-foreground">· {PERSONA_SETS[shown.set]?.label} · {RESULTS[kindOfResult(shown)]}</span></p>
+              <StyleTable r={shown} />
+              <Detail r={shown} saved={savedOf(shown.promptId)} actions={actionsOf(savedOf(shown.promptId))} working={working} onRead={onRead} framed={false} />
+            </div>
+          )}
+        </>
+      ) : (
+        <>
       <ul className="grid gap-2 sm:grid-cols-4">
         {groups.map(([kind, key, label]) => (
           <li key={kind} className="rounded-md border border-border px-3 py-2">
@@ -259,6 +340,8 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
           </div>
         );
       })}
+        </>
+      )}
       <Fold title="How to read this" figure="what the kinds of result mean, and what is counted or estimated">
         {perPersona && <p className="text-foreground"><span className="font-medium">By persona:</span> a handful of answers to one prompt is too few to read, so each persona is read on its three prompts together. They ask the same question in three writing styles; the count for each style shows whether the wording changed the result.</p>}
         <p className="text-foreground"><span className="font-medium">No companies recommended:</span> ChatGPT named a company in fewer than 3 of 10 answers. It is not thinking in terms of recommending, so there is nothing to do. On a Discovery Scenario this is common.</p>

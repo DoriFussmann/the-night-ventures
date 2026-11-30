@@ -76,6 +76,31 @@ function Tile({ label, hint, value }) {
   );
 }
 
+/** One measure of how far the company's pages got: a share of the answers, and how many different pages. */
+function ReachTile({ label, hint, value, pages }) {
+  return (
+    <div className="rounded-md border border-border px-3 py-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-3xl font-medium tabular-nums leading-none text-foreground">{value.pct}<span className="text-lg">%</span></p>
+      <div className="mt-2.5"><Meter value={value} band={false} /></div>
+      <p className="mt-2 text-xs text-muted-foreground">{value.x} of {value.n} answers{pages == null ? "" : ` · ${pages} ${pages === 1 ? "page" : "pages"}`} · {hint}</p>
+    </div>
+  );
+}
+
+function PageList({ pages, n }) {
+  return (
+    <ul className="space-y-1">
+      {pages.map((p) => (
+        <li key={p.url || p.domain} className="flex gap-2">
+          <span className="w-20 shrink-0 tabular-nums text-muted-foreground">{p.runs} of {n}</span>
+          {p.url ? <a className="min-w-0 break-all text-foreground underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.url}</a> : <span className="text-foreground">{p.domain}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Brands side by side on one scale: name, bar, figure. The company's own row is marked in words and in weight, not by colour alone. */
 function BrandBars({ brands }) {
   return (
@@ -130,11 +155,30 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
         <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This company has no own brand on the tracked list, so there is no score for it. Add it in AEO Playbook › Prompt Tests.</p>
       ) : (
         <>
+          <p className="text-xs font-medium text-foreground">Are you named?</p>
           <div className="grid gap-2 sm:grid-cols-3">
             <Tile label="Mentioned" hint="named in the answer" value={own.mentioned} />
             <Tile label="First named" hint="named before any other brand" value={own.first} />
             <Tile label="Recommended" hint="explicitly favoured" value={own.recommended} />
           </div>
+          {run.reach && (
+            <>
+              <p className="pt-1 text-xs font-medium text-foreground">Did ChatGPT reach your pages? <span className="font-normal text-muted-foreground">· over all {run.reach.n} answers, whether or not you were named</span></p>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <ReachTile label="Searched the web" hint="search is not forced" value={run.reach.searched} />
+                <ReachTile label="Your page retrieved" hint="found by ChatGPT, cited or not" value={run.reach.found} pages={run.reach.found.pages.length} />
+                <ReachTile label="Your page cited" hint="used as a source" value={run.reach.cited} pages={run.reach.cited.pages.length} />
+              </div>
+              {run.reach.found.pages.length > 0 && (
+                <Fold title="Your pages ChatGPT reached" figure={`${run.reach.found.pages.length} retrieved · ${run.reach.cited.pages.length} cited`}>
+                  {run.reach.cited.pages.length > 0 && <><p className="font-medium text-foreground">Cited</p><PageList pages={run.reach.cited.pages} n={run.reach.n} /></>}
+                  <p className="font-medium text-foreground">Retrieved (cited or not)</p>
+                  <PageList pages={run.reach.found.pages} n={run.reach.n} />
+                  <p className="text-muted-foreground">Retrieved and not cited means ChatGPT found the page and passed it over: the page is the thing to fix. Never retrieved means there is nothing of yours for what it searched: that calls for an article.</p>
+                </Fold>
+              )}
+            </>
+          )}
           <div className="rounded-md border border-border px-3 py-3">
             <p className="mb-2.5 text-xs text-foreground">
               <span className="font-medium">{own.mentioned.x === 0 ? "Not named in this Run" : `Number ${own.rank} of ${s.brands.length} tracked brands`}</span>
