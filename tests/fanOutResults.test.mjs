@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS, entityNames } from '../lib/fan-out/core.js'
 import { scoreRuns } from '../lib/fan-out/score.js'
 import { htmlToText, privateAddress, readPageAny, readRendered, readableUrl, renderedText } from '../lib/fan-out/pages.js'
-import { ACTION_TYPES, RULINGS, buildGapPrompt, byPersona, styleLine, unitTitle, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, ownVoice, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
+import { ACTION_TYPES, RULINGS, buildGapPrompt, byPersona, styleLine, unitTitle, buildWorksPrompt, describedAs, funnelLines, howNamed, kindOf, kindOfResult, lessonBank, namedAfter, ownVoice, readingCurrent, ownsDomain, pageKind, pagesToRead, parseGap, parseWorks, plainTakeaway, promptResult, promptResults, reachOf, rollup, searchThemes, takeawayFacts, takeawayOk } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -363,7 +363,7 @@ test('prompts written from personas are read by persona: one unit of three promp
   const runs = prompts.flatMap((p) => times(5, () => cap(p.id, { answer: p.persona === 'quality' || (p.persona === 'new' && p.style === 'polished') ? 'Rupert, then RivalCo.' : 'RivalCo.', cited: [RIVAL_HOME] })))
   const rs = promptResults(prompts, runs, brands)
   assert.deepEqual(rs.map((r) => [r.label, r.set, r.promptId, r.runs]), [['New to this', 'experience', 'new-polished', 15], ['Cost', 'priority', 'cost-polished', 15], ['Quality', 'priority', 'quality-polished', 15]])
-  assert.deepEqual(rs[0].byStyle, [{ style: 'polished', x: 5, n: 5 }, { style: 'everyday', x: 0, n: 5 }, { style: 'rough', x: 0, n: 5 }])
+  assert.deepEqual(rs[0].byStyle.map((b) => [b.style, b.x, b.n, b.top?.name, b.found, b.cited]), [['polished', 5, 5, 'Rupert', 0, 0], ['everyday', 0, 5, 'RivalCo', 0, 0], ['rough', 0, 5, 'RivalCo', 0, 0]])
   assert.deepEqual(rs[0].prompts.map((p) => [p.id, p.style]), [['new-polished', 'polished'], ['new-everyday', 'everyday'], ['new-rough', 'rough']])
   assert.equal(rs[0].text, 'Polished: new asks, polished\nEveryday: new asks, everyday\nRough: new asks, rough')
   assert.deepEqual([rs[0].own.x, kindOfResult(rs[0]), rs[0].lead], [5, 'gap', 10])
@@ -433,4 +433,19 @@ test('a persona keeps its key when every answer to its first prompt failed in a 
   assert.equal(a.promptId, 'new-polished')
   assert.equal(b.promptId, 'new-polished')
   assert.equal(b.runs, 10)
+})
+
+test('reach counts the answers where a page of the company was retrieved and where one was cited, named or not', () => {
+  const fees = page('https://www.heyrupert.com/articles/fees/')
+  const runs = [
+    cap('a', { answer: 'RivalCo.', found: [fees] }),
+    cap('a', { answer: 'RivalCo.', found: [fees], cited: [fees] }),
+    cap('a', { answer: 'Rupert.', cited: [HOME] }),
+    cap('a', { answer: 'RivalCo.', searches: [] }),
+    { ...cap('a', { cited: [HOME] }), status: 'error' },
+  ]
+  const r = reachOf(runs, brands)
+  assert.deepEqual([r.n, r.searched.x, r.found.x, r.cited.x], [4, 3, 3, 2])
+  assert.deepEqual(r.found.pages.map((p) => [p.url, p.runs]), [[fees.url, 2], [HOME.url, 1]])
+  assert.equal(reachOf(runs, [RIVAL]).hasOwn, false)
 })
