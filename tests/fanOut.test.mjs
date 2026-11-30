@@ -283,6 +283,8 @@ test('the check before freezing sees the prompts and the Intent, grouped by pers
   const flags = parseReview('{"flags":[{"id":"p4","issue":"Lists","why":"names two kinds"},{"id":"p4","issue":"lists","why":"again"},{"id":"p2","issue":"differs","why":"asks about cost"},{"id":"p99","issue":"steers","why":"no such prompt"},{"id":"p1","issue":"repeats","why":"no longer an issue"},{"id":"p5","issue":"intent","why":"asks for an approach"}]}', [...rows, mine])
   assert.deepEqual(flags, [{ promptId: 'own', issue: 'lists', why: 'names two kinds' }, { promptId: 'p1', issue: 'differs', why: 'asks about cost' }, { promptId: 'p3', issue: 'intent', why: 'asks for an approach' }])
   assert.deepEqual(parseReview('{"flags":[]}', rows), [])
+  const old = buildReviewPrompt({ prompts: rows, situation: { intent: null } })
+  assert.ok(!/THE INTENT|- intent:|\(none\)/.test(old) && /- differs:/.test(old))
   assert.deepEqual(Object.keys(REVIEW_ISSUES), ['steers', 'lists', 'differs', 'intent'])
 })
 

@@ -527,13 +527,15 @@ export default function FanOut() {
   // Prompts written from the personas, and prompts of an earlier format (kept, read-only, until the prompts are written).
   const personaPrompts = useMemo(() => prompts.filter((p) => PERSONA_BY_KEY[p.persona]), [prompts]);
   const earlierPrompts = useMemo(() => prompts.filter((p) => !PERSONA_BY_KEY[p.persona]), [prompts]);
-  const canFreeze = personaPrompts.length > 0 && earlierPrompts.length === 0;
+  // Every persona needs at least one prompt: a Run on part of the personas would not compare with any other.
+  const lackingPersonas = PERSONAS.filter((p) => !personaPrompts.some((x) => x.persona === p.key)).map((p) => p.label);
+  const canFreeze = personaPrompts.length > 0 && earlierPrompts.length === 0 && lackingPersonas.length === 0;
 
   const doPrompts = () => guard("prompts", async () => {
     if (!okToReset("Writing the prompts again replaces them.")) return;
     const out = await writePrompts(companyId, situation.id);
     await open(situation.id);
-    if (out?.failed?.length) throw new Error(`Not written: the prompts of ${out.failed.join(", ")}. The others are saved. Write the prompts again to retry.`);
+    if (out?.failed?.length) throw new Error(`Not written: the prompts of ${out.failed.join(", ")}. The others are saved. Writing the prompts again writes all six personas again.`);
   });
 
   const hasRunsOf = (p) => runs.some((r) => r.prompt_id === p.id) || scenarioRuns.some((r) => (r.prompt_ids || []).includes(p.id));
@@ -1037,6 +1039,7 @@ export default function FanOut() {
                   {!newFormat && <span className="text-xs text-muted-foreground">Confirm the Situation in step 1 first.</span>}
                   {newFormat && !personasDone && <span className="text-xs text-muted-foreground">Write the six personas in step 2 first.</span>}
                   {personasDone && !personasFrozen && !personaPrompts.length && <span className="text-xs text-amber-800">The personas are not confirmed yet. You can still go on.</span>}
+                  {personaPrompts.length > 0 && lackingPersonas.length > 0 && !locked && <span className="text-xs text-amber-800">No prompts yet for {lackingPersonas.join(", ")}. Write the prompts again before freezing.</span>}
                   {blocked && canFreeze && <span className="text-xs text-destructive">A prompt cannot be confirmed yet; see the note under it.</span>}
                 </div>
               </Panel>
