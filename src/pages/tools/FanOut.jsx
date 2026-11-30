@@ -259,6 +259,7 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
             <label className="text-xs font-medium text-foreground" htmlFor="fo-name">Name <span className="font-normal text-muted-foreground">· suggested; edit or accept</span></label>
             <input id="fo-name" className={`${inputClass} mt-1 h-9 w-full text-sm`} value={name} disabled={working} onChange={(e) => setName(e.target.value)} />
           </div>
+          {current.conflict && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900"><span className="font-medium">The Situation and the Intent pull apart.</span> {current.conflict} The Situation should say who the person is and what moment they are in; the Intent alone decides what they ask.</p>}
           {current.matches.length === 0 ? (
             <p className="text-xs text-emerald-800">Nothing in this company&apos;s Situations is close to this one.</p>
           ) : (
@@ -456,14 +457,19 @@ export default function FanOut() {
     if (!INTENTS[input.intent]) throw new Error("Choose the Intent first.");
     const converting = !newFormat;
     const changed = converting || !sameInputs(input, situationInputs(situation));
+    // Personas are written without the Intent, so a change of Intent alone leaves them as they are: only the
+    // prompts, and everything after them, go out of date.
+    const before = situationInputs(situation);
+    const textChanged = converting || ["description", "comments"].some((k) => String(input[k] || "").trim() !== String(before[k] || "").trim());
     if (converting && scenarioRuns.length && !window.confirm("This moves the Scenario to the new flow. Its Runs and results stay stored, but the personas and prompts are written new and the next Run is a new Baseline. Go on?")) return;
     const saved = await patchSituation({
       ...situationRow(input),
       // A name in the standard form follows the Intent it carries.
       title: renameForFields(title.trim(), input.intent).slice(0, 160),
       // A changed Situation (or Intent) makes the personas, and everything after them, out of date.
-      stale_from: changed ? staleAfter("describe", has) : situation.stale_from,
-      ...(changed ? { persona_confirmed_at: null, prompts_confirmed_at: null, baseline_run_id: null } : {}),
+      stale_from: textChanged ? staleAfter("describe", has) : changed ? (situation.stale_from === "persona" ? "persona" : staleAfter("persona", has) || situation.stale_from) : situation.stale_from,
+      ...(textChanged ? { persona_confirmed_at: null } : {}),
+      ...(changed ? { prompts_confirmed_at: null, baseline_run_id: null } : {}),
       // The new flow asks 18 prompts, so a converted Scenario starts from the new default of runs per prompt.
       ...(converting ? { runs: 5 } : {}),
     });
@@ -487,6 +493,7 @@ export default function FanOut() {
     setData((d) => ({ ...d, situation: out.situation }));
     const fresh = Object.fromEntries(personasOf(out.situation).map((p) => [p.key, p.text]));
     setPersonaEdit((e) => (only ? { ...e, [only]: fresh[only] } : fresh));
+    if (out.failed?.length) throw new Error(`Not written: ${out.failed.join(", ")}. The others are saved. Write ${out.failed.length === 1 ? "that one" : "those"} again.`);
   });
 
   const confirmPersonas = () => guard("persona-edit", async () => {
@@ -520,12 +527,15 @@ export default function FanOut() {
   // Prompts written from the personas, and prompts of an earlier format (kept, read-only, until the prompts are written).
   const personaPrompts = useMemo(() => prompts.filter((p) => PERSONA_BY_KEY[p.persona]), [prompts]);
   const earlierPrompts = useMemo(() => prompts.filter((p) => !PERSONA_BY_KEY[p.persona]), [prompts]);
-  const canFreeze = personaPrompts.length > 0 && earlierPrompts.length === 0;
+  // Every persona needs at least one prompt: a Run on part of the personas would not compare with any other.
+  const lackingPersonas = PERSONAS.filter((p) => !personaPrompts.some((x) => x.persona === p.key)).map((p) => p.label);
+  const canFreeze = personaPrompts.length > 0 && earlierPrompts.length === 0 && lackingPersonas.length === 0;
 
   const doPrompts = () => guard("prompts", async () => {
     if (!okToReset("Writing the prompts again replaces them.")) return;
-    await writePrompts(companyId, situation.id);
+    const out = await writePrompts(companyId, situation.id);
     await open(situation.id);
+    if (out?.failed?.length) throw new Error(`Not written: the prompts of ${out.failed.join(", ")}. The others are saved. Writing the prompts again writes all six personas again.`);
   });
 
   const hasRunsOf = (p) => runs.some((r) => r.prompt_id === p.id) || scenarioRuns.some((r) => (r.prompt_ids || []).includes(p.id));
@@ -890,7 +900,7 @@ export default function FanOut() {
                 </div>
               </Panel>
 
-              <Panel {...panel("persona")} summary={!newFormat ? "Earlier format: no personas" : personas.length ? `${personas.filter((p) => p.text).length} of 6 written · ${personasFrozen ? `confirmed ${day(situation.persona_confirmed_at)}` : "not confirmed yet"}` : ""} details={situation.details?.personas} did="Six kinds of person in this Situation, written from the Situation, the Intent and the comments only. Three differ by experience, three by priority. Confirmed once, then reused on every Run.">
+              <Panel {...panel("persona")} summary={!newFormat ? "Earlier format: no personas" : personas.length ? `${personas.filter((p) => p.text).length} of 6 written · ${personasFrozen ? `confirmed ${day(situation.persona_confirmed_at)}` : "not confirmed yet"}` : ""} details={situation.details?.personas} did="Six kinds of person in this Situation, each written on its own from the Situation and the comments only. A persona says who is asking, never what they ask: the Intent is not part of it. Three differ by experience, three by priority.">
                 {!newFormat ? (
                   <p className="text-xs text-muted-foreground">Confirm the Situation in step 1 first. The personas are written from it.</p>
                 ) : (
@@ -935,7 +945,7 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("prompts")} summary={personaPrompts.length ? `${personaPrompts.length} prompts · six personas, three styles each · ${frozen ? "frozen" : "not confirmed yet"}` : earlierPrompts.length ? `${earlierPrompts.length} earlier prompts${frozen ? " · frozen" : ""}` : ""} details={situation.details?.prompts} did="What each persona would type into ChatGPT: one question, written in three styles (Polished, Everyday, Rough), all the same length. 18 prompts.">
+              <Panel {...panel("prompts")} summary={personaPrompts.length ? `${personaPrompts.length} prompts · six personas, three styles each · ${frozen ? "frozen" : "not confirmed yet"}` : earlierPrompts.length ? `${earlierPrompts.length} earlier prompts${frozen ? " · frozen" : ""}` : ""} details={situation.details?.prompts} did="What each persona would type into ChatGPT, written one persona at a time: the same message in three styles (Polished, Everyday, Rough), all the same length. The Intent decides the final question of every prompt. 18 prompts.">
                 {frozen && (
                   <p className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
                     <Lock className="h-3.5 w-3.5" /> Frozen on {day(situation.prompts_confirmed_at)}. Every Run of this Scenario asks exactly these prompts.{runOpen ? " A Run is open: end it before unlocking." : ""}
@@ -1029,6 +1039,7 @@ export default function FanOut() {
                   {!newFormat && <span className="text-xs text-muted-foreground">Confirm the Situation in step 1 first.</span>}
                   {newFormat && !personasDone && <span className="text-xs text-muted-foreground">Write the six personas in step 2 first.</span>}
                   {personasDone && !personasFrozen && !personaPrompts.length && <span className="text-xs text-amber-800">The personas are not confirmed yet. You can still go on.</span>}
+                  {personaPrompts.length > 0 && lackingPersonas.length > 0 && !locked && <span className="text-xs text-amber-800">No prompts yet for {lackingPersonas.join(", ")}. Write the prompts again before freezing.</span>}
                   {blocked && canFreeze && <span className="text-xs text-destructive">A prompt cannot be confirmed yet; see the note under it.</span>}
                 </div>
               </Panel>
