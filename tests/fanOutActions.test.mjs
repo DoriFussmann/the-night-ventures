@@ -591,14 +591,16 @@ test('a company searched by name that is not tracked: one decision for the Scena
   const got = scenarioCandidates({ ...c, brands: c.brands.filter((b) => b.name !== 'OpenVC'), inventory: c.inventory.filter((p) => p.url !== ALT.url) })
   assert.ok(!got.some((x) => x.rules.includes('E2') && x.spec.brand === 'OpenVC'))
   assert.ok(!got.some((x) => x.key === altKey('OpenVC')))
-  const d = got.filter((x) => x.key === untrackedKey('sit-2'))
+  const d = got.filter((x) => x.key === untrackedKey('sit-2', ['OpenVC']))
   assert.equal(d.length, 1)
   assert.deepEqual([d[0].type, d[0].fixedTitle, d[0].spec.names], ['decision', 'Competitor or not: OpenVC', ['OpenVC']])
   assert.ok(d[0].ruleTexts[0].includes('none is on the list of tracked competitors'))
   // Tracked, as in the case itself: no such decision.
-  assert.ok(!scenarioCandidates(case2()).some((x) => x.key === untrackedKey('sit-2')))
+  assert.ok(!scenarioCandidates(case2()).some((x) => x.key.startsWith('decision:untracked-names:')))
   // It is never cut by the cap.
-  assert.ok(prepareCandidates(got, 1).some((x) => x.key === untrackedKey('sit-2')))
+  assert.ok(prepareCandidates(got, 1).some((x) => x.key === untrackedKey('sit-2', ['OpenVC'])))
+  // Other names later: another key, so a dismissed decision does not hide them.
+  assert.notEqual(untrackedKey('sit-2', ['OpenVC']), untrackedKey('sit-2', ['Carta', 'OpenVC']))
 })
 
 test('searches about a topic: at most two new articles a Scenario, none about a named company, and an article that came back is upgraded instead', async () => {
