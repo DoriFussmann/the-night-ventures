@@ -4,7 +4,7 @@ import { Fold, SearchTable, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
 import { ACTION_TYPES, APPEARS, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, ROUTES, RULINGS, SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE, SHOULD_HAVE, asksIfOurs, companySearchLine, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, readingKind, styleLine, whyWeWin } from "../../../../lib/fan-out/results.js";
 import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
-import { ACTION_KINDS, actionCodes, actionsFromResult, evidenceLine, groupActions } from "../../../../lib/fan-out/actions.js";
+import { ACTION_KINDS, OTHERS_FACTS_NOTE, actionCodes, actionsFromResult, evidenceLine, groupActions } from "../../../../lib/fan-out/actions.js";
 
 const TONE = {
   none: "border-border bg-muted text-muted-foreground",
@@ -824,6 +824,7 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
             <ul className="space-y-0.5">{(a.evidence || []).map((e, i) => <li key={`${e.result_id}-${e.prompt_id}-${i}`}>{evidenceLine(e)}</li>)}</ul>
           </Line>
           {(spec.quotes || []).length > 0 && <Quotes label="ChatGPT's words" quotes={spec.quotes} />}
+          {ai && <p className="py-1.5 text-muted-foreground">{OTHERS_FACTS_NOTE}</p>}
           {a.type === "new_article" && (
             <div className="flex flex-wrap items-center gap-2 py-1.5">
               <Button type="button" size="sm" variant="outline" disabled>Send to AEO Generation</Button>

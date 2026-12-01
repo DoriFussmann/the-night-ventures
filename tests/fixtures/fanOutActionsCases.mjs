@@ -17,6 +17,10 @@ export const CONSULT = page('https://heyrupert.com/articles/startup-fundraising-
 export const ALT = page('https://heyrupert.com/articles/openvc-alternatives/', 'OpenVC alternatives for founders')
 export const LIST = page('https://www.seedtable.example/best-investor-databases-seed-round-2026', 'Best Investor Databases for a Seed Round (2026)')
 export const OPENVC_HOME = page('https://openvc.app/', 'OpenVC')
+export const FS_ALT = page('https://heyrupert.com/articles/foundersuite-alternatives/', 'Foundersuite alternatives for founders')
+export const STRIPE = page('https://stripe.com/resources/more/startup-help', "Stripe's startup help resources")
+export const VC_BLOG = page('https://www.vcblog.example/fundraising-tools', 'Fundraising tools we like')
+export const FS_SEARCH = 'FounderSuite investor CRM fundraising platform features pricing 2026'
 export const RIVAL_HOME = page('https://rivalco.com/', 'RivalCo')
 
 const STYLES = ['polished', 'everyday', 'rough']
@@ -97,7 +101,8 @@ export function case2() {
         answer: `${ovc}${i < 10 ? `\n${fs}` : ''}`,
         tags: i < 10 ? ['Foundersuite'] : [],
         searches: i < 14 ? [i % 2 ? 'OpenVC investor database review' : 'OpenVC investor database free 2026'] : ['seed round investor database'],
-        cited: [OPENVC_HOME, ...(i < 10 ? [LIST] : [])],
+        // Two pages of others cited in 2 answers only: too few for an off-site action.
+        cited: [OPENVC_HOME, ...(i < 10 ? [LIST] : []), ...(i === 10 || i === 11 ? [STRIPE] : []), ...(i === 12 || i === 13 ? [VC_BLOG] : [])],
         found: [OPENVC_HOME, ...(i < 10 ? [LIST] : []), ...(i === 3 ? [ALT] : [])],
       }))
     }
@@ -108,7 +113,8 @@ export function case2() {
       runs.push(cap(p, i, {
         answer: `${ovc}\n${fs}`,
         tags: ['Foundersuite'],
-        searches: [i === 0 ? 'OpenVC pricing 2026' : 'best investor outreach services 2026'],
+        // A search that names one brand with a word asking for options: rule E2's, on the company's page about it.
+        searches: [i === 0 ? 'OpenVC pricing 2026' : i >= 11 ? FS_SEARCH : 'best investor outreach services 2026'],
         cited: [OPENVC_HOME, page('https://www.foundersuite.com/pricing', 'Foundersuite pricing')],
         found: [OPENVC_HOME, ...(i < 8 ? [ARTICLE] : [])],
       }))
@@ -139,7 +145,11 @@ export function case2() {
   const readings = results.map((r) => {
     const f = r.absent
     const pagesRead = [
-      ...(r.outcome === 'not_retrieved' ? [{ ...LIST, role: 'list', ok: true, runs: 10, text: 'Best Investor Databases for a Seed Round (2026). 1. OpenVC: free. 2. Foundersuite: CRM.' }] : []),
+      ...(r.outcome === 'not_retrieved' ? [
+        { ...LIST, role: 'list', ok: true, runs: 10, text: 'Best Investor Databases for a Seed Round (2026). 1. OpenVC: free. 2. Foundersuite: CRM.' },
+        { ...STRIPE, role: 'list', ok: true, runs: 2, text: 'Startup help: SCORE mentors, and Foundersuite for investor CRM.' },
+        { ...VC_BLOG, role: 'list', ok: true, runs: 2, text: 'Tools we like: OpenVC.' },
+      ] : []),
       ...(r.outcome === 'cited' ? [{ ...(r.persona === 'cost' ? ARTICLE : CONSULT), role: 'own_cited', ok: true, runs: 9, text: r.persona === 'cost' ? 'Best investor outreach services: OpenVC, Foundersuite and Rupert compared.' : 'What a startup fundraising consultant does. By Rupert. Options: OpenVC, Foundersuite.' }] : []),
       ...(r.outcome === 'retrieved' ? [{ ...ARTICLE, role: 'own_retrieved', ok: true, runs: 8, text: 'Best investor outreach services: Rupert writes outreach.' }] : []),
       { ...OPENVC_HOME, role: 'rival', brand: 'OpenVC', ok: true, runs: 15, text: 'OpenVC: free investor database.' },
@@ -151,7 +161,7 @@ export function case2() {
     const { ownSeen: _seen, ...kept } = f
     return row(r, { kind: 'absent', facts: { ...kept, winners }, checks: absentChecks(pagesRead, winners, brands, ourCited), fit: { verdict: 'ours', why: '' }, lists: [], ourPage, ourCited })
   })
-  const inventory = ownInventory(runs, OWN, [HOME.url, HOW.url, ARTICLE.url, CONSULT.url, ALT.url])
+  const inventory = ownInventory(runs, OWN, [HOME.url, HOW.url, ARTICLE.url, CONSULT.url, ALT.url, FS_ALT.url]).map((p) => (p.url === FS_ALT.url ? { ...p, title: FS_ALT.title } : p))
   return { situation: { id: 'sit-2', code: 'F011', title: 'Founder Looking for an Investor Database' }, runId: 'run-1', brands, runs, results, readings, inventory }
 }
 
