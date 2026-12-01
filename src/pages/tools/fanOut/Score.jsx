@@ -123,7 +123,8 @@ const pct = (v) => (v ? `${v.pct}%` : "–");
  * What ChatGPT searched, by theme: the wording run most, its kind, and over the answers in which it ran, in how
  * many a page of the company was retrieved, cited, and the company named. `rec` is a `searchRecord`.
  */
-export function SearchTable({ rec, max = 10 }) {
+/** `named`: false leaves out the column "You named" (over answers that do not name the company it is always 0). */
+export function SearchTable({ rec, max = 10, named = true }) {
   const [all, setAll] = useState(false);
   const themes = rec?.themes || [];
   if (!themes.length) return <p className="text-muted-foreground">ChatGPT ran no web search in these answers.</p>;
@@ -140,7 +141,7 @@ export function SearchTable({ rec, max = 10 }) {
               <th className="py-1.5 pr-2 font-normal">Answers</th>
               <th className="py-1.5 pr-2 font-normal">Page retrieved</th>
               <th className="py-1.5 pr-2 font-normal">Page cited</th>
-              <th className="py-1.5 pr-2 font-normal">You named</th>
+              {named && <th className="py-1.5 pr-2 font-normal">You named</th>}
             </tr>
           </thead>
           <tbody className="tabular-nums text-foreground">
@@ -151,7 +152,7 @@ export function SearchTable({ rec, max = 10 }) {
                 <td className="py-1.5 pr-2">{t.answers}</td>
                 <td className="py-1.5 pr-2">{of(t.retrieved, t)}</td>
                 <td className="py-1.5 pr-2">{of(t.cited, t)}</td>
-                <td className="py-1.5 pr-2">{of(t.named, t)}</td>
+                {named && <td className="py-1.5 pr-2">{of(t.named, t)}</td>}
               </tr>
             ))}
           </tbody>
