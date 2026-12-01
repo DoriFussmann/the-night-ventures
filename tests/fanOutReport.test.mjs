@@ -89,7 +89,11 @@ test('the report of a new-format Scenario shows the Situation and Intent, the si
   assert.ok(md.includes('| Situation | A founder emailed investors for three weeks and got no reply. |') && md.includes('| Intent | Comparison: "Who are the providers? Which ones should I look at?" |'))
   assert.ok(md.includes('## 2. Personas') && md.includes('### By experience') && md.includes('### By priority') && md.includes('- **Cost** (Watches the budget. Wants to know what it costs before anything else.) The cost founder.'))
   assert.ok(md.includes('18 prompts, frozen 2026-11-29') && md.includes('### New to this\n\n**Polished**\n\n> new polished: who runs investor outreach?'))
-  assert.ok(md.includes('### Results by persona') && md.includes('6 personas. You are the brand named most on 5; others are clearly named more on 1'))
+  // The old sentence by kind of result (with its close calls) is gone for personas: the outcomes replace it.
+  assert.ok(md.includes('### Results by persona') && md.includes('6 personas. By outcome: You lead 5') && !md.includes('close call') && !md.includes('clearly named more'))
+  // "Why you win here", over the five personas that lead, before the personas.
+  assert.ok(md.includes('#### Why you win here') && md.includes('The 5 personas where you lead: New to this (9 of 15)') && md.includes('- **Why these pages fit (AI estimate):** not read yet.'))
+  assert.ok(md.indexOf('#### Why you win here') < md.indexOf('#### New to this · By experience'))
   assert.ok(md.includes('#### Cost · By priority: Should have been named · page not retrieved') && md.includes('> **Rough:** cost rough: who runs investor outreach?') && md.includes('- **You were named, by wording:** Polished 0 of 5 · Everyday 0 of 5 · Rough 0 of 5'))
   // The outcome of each persona, the split, the question "should you have been named", and the searches.
   assert.ok(md.includes('By outcome: You lead 5 · Should have been named 1 (not retrieved 1).'))

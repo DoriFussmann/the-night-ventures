@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Fold, SearchTable, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
-import { ACTION_TYPES, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, RULINGS, SHOULD_HAVE, asksIfOurs, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, styleLine } from "../../../../lib/fan-out/results.js";
+import { ACTION_TYPES, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, RULINGS, SEARCH_KINDS, SEARCH_NOTE, SHOULD_HAVE, asksIfOurs, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, readingKind, styleLine, whyWeWin } from "../../../../lib/fan-out/results.js";
 import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
 
 const TONE = {
@@ -31,7 +31,7 @@ function Chip({ children, tone = "border-border bg-muted text-muted-foreground" 
 function Line({ label, by, children }) {
   return (
     <div className="grid gap-x-3 gap-y-0.5 py-1.5 text-xs sm:grid-cols-[11rem_1fr]">
-      <p className="text-muted-foreground">{label}{by === "ai" && <span className="ml-1 rounded bg-muted px-1 text-[10px] uppercase tracking-wider">estimate</span>}</p>
+      <p className="text-muted-foreground">{label}{by === "ai" && <span className="ml-1 rounded bg-muted px-1 text-[10px] uppercase tracking-wider">AI estimate</span>}</p>
       <div className="min-w-0 text-foreground">{children}</div>
     </div>
   );
@@ -107,7 +107,7 @@ function Gap({ r, saved, actions }) {
               {saved && how[x.name] && <span className="block text-muted-foreground">{HOW[how[x.name].how]}</span>}
               {(how[x.name]?.pages?.length ? how[x.name].pages : x.pages).length > 0 && <span className="block">{pageList(how[x.name]?.pages?.length ? how[x.name].pages : x.pages, x.runs, 3)}</span>}
               {(x.quotes || []).slice(0, 2).map((q) => <span key={q} className="block text-muted-foreground">ChatGPT: “{q}”</span>)}
-              {why[x.name] && <span className="mt-0.5 block">{why[x.name]} <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wider text-muted-foreground">estimate</span></span>}
+              {why[x.name] && <span className="mt-0.5 block">{why[x.name]} <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wider text-muted-foreground">AI estimate</span></span>}
             </li>
           ))}
         </ul>
@@ -154,11 +154,148 @@ function Gap({ r, saved, actions }) {
   );
 }
 
+/** Whether the company's page that was read states a point ChatGPT makes about a brand ahead of it (the AI's check). */
+const ON_PAGE = {
+  yes: ["Your page says this", "border-emerald-300 bg-emerald-50 text-emerald-800"],
+  no: ["Your page does not say this", "border-amber-300 bg-amber-50 text-amber-900"],
+  unclear: ["Not checked", "border-border bg-muted text-muted-foreground"],
+};
+
+/** The searches of a persona where the company is named less often than in the persona's other answers. Counts of the app. */
+export function DropTable({ drops }) {
+  if (!(drops || []).length) return <span className="text-muted-foreground">No search ran in at least 2 of these answers with you named in a smaller share of them than of the other answers.</span>;
+  return (
+    <div className="space-y-1">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[480px] text-left text-xs">
+          <thead className="text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="py-1.5 pr-2 font-normal">Search</th>
+              <th className="py-1.5 pr-2 font-normal">Kind</th>
+              <th className="py-1.5 pr-2 font-normal">You named where it ran</th>
+              <th className="py-1.5 pr-2 font-normal">You named elsewhere</th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums text-foreground">
+            {drops.map((d) => (
+              <tr key={d.id} className="border-b border-border/60 align-top">
+                <td className="py-1.5 pr-2 font-mono text-[11px]" title={d.wordings?.length > 1 ? d.wordings.join("\n") : undefined}>{d.query}{d.wordings?.length > 1 && <span className="font-sans text-muted-foreground"> · {d.wordings.length} wordings</span>}</td>
+                <td className="whitespace-nowrap py-1.5 pr-2">{SEARCH_KINDS[d.kind]?.label}</td>
+                <td className="py-1.5 pr-2">{d.here.named} of {d.here.answers}</td>
+                <td className="py-1.5 pr-2">{d.elsewhere.named} of {d.elsewhere.answers}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-muted-foreground">Searches that ran in at least 2 of this persona&apos;s answers, where you are named in a smaller share of those answers than of its other answers; the widest difference first. {SEARCH_NOTE}</p>
+    </div>
+  );
+}
+
+/**
+ * A persona where the company is named and another brand in more answers: who is ahead, where the company drops,
+ * and what ChatGPT says about each. No action and no list of what to have: that is a later step.
+ */
+function Behind({ r, saved }) {
+  const a = saved?.analysis || null;
+  const leaders = a?.leaders?.length ? a.leaders : r.above.slice(0, 2).map((x) => ({ name: x.name, runs: x.runs, first: x.first, pages: x.pages, quotes: x.quotes }));
+  const names = leaders.map((l) => l.name).join(" or ");
+  const strengths = (a?.aboutUs || []).filter((x) => x.kind === "strength");
+  const doubts = (a?.aboutUs || []).filter((x) => x.kind === "reservation");
+  return (
+    <>
+      <Line label="Who is ahead">
+        <ul className="space-y-2">
+          {leaders.map((l) => (
+            <li key={l.name}>
+              <span className="font-medium">{l.name}</span> <span className="text-muted-foreground">· named in {l.runs} of {r.runs} answers{l.first ? `, first in ${l.first}` : ""}</span>
+              {a && l.how && <span className="block text-muted-foreground">{HOW[l.how]}</span>}
+              {(l.pages || []).length > 0 && <span className="block">{pageList(l.pages, l.runs, 3)}</span>}
+            </li>
+          ))}
+        </ul>
+        <span className="mt-1 block text-muted-foreground">You: named in {r.own.x} of {r.runs} answers{r.own.first ? `, first in ${r.own.first}` : ""}.</span>
+        <Unread pages={saved?.pages} />
+      </Line>
+      <Line label="Your pages ChatGPT cited">{r.ownCited.length ? pageList(r.ownCited, r.own.x) : "None of your pages was cited in the answers that name you."}</Line>
+      {a ? (
+        <>
+          <Line label="Where you drop"><DropTable drops={a.drops} /></Line>
+          <Line label={`What ChatGPT says about ${names} and not about you`} by="ai">
+            {(a.missing || []).length ? (
+              <ul className="space-y-1.5">
+                {a.missing.map((m) => (
+                  <li key={`${m.leader}-${m.point}`}>
+                    {m.point} <Chip tone={(ON_PAGE[m.onOurPage] || ON_PAGE.unclear)[1]}>{(ON_PAGE[m.onOurPage] || ON_PAGE.unclear)[0]}</Chip>
+                    <span className="block text-muted-foreground">ChatGPT on {m.leader}: “{m.quote}”</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <span className="text-muted-foreground">Nothing ChatGPT says about {names} stands out against what it says about you.</span>}
+            {!a.ownPageRead && (a.missing || []).length > 0 && <span className="mt-1 block text-muted-foreground">No page of yours could be read, so none of these was checked against your page.</span>}
+          </Line>
+          <Line label="What ChatGPT says about you" by="ai">
+            {strengths.length + doubts.length ? (
+              <ul className="space-y-1.5">
+                {strengths.map((x) => <li key={x.point}>{x.point}<span className="block text-muted-foreground">“{x.quote}”</span></li>)}
+                {doubts.map((x) => <li key={x.point} className="border-l-2 border-amber-400 pl-2"><Chip tone="border-amber-300 bg-amber-50 text-amber-900">Reservation</Chip> {x.point}<span className="block text-muted-foreground">“{x.quote}”</span></li>)}
+              </ul>
+            ) : <span className="text-muted-foreground">No point could be drawn from what ChatGPT says about you here.</span>}
+          </Line>
+          <Line label="Where you lose most" by="ai">
+            {a.drop ? <>{a.drop.why} <span className="block font-mono text-[11px] text-muted-foreground">{a.drop.query}</span></> : <span className="text-muted-foreground">No search above explains it.</span>}
+          </Line>
+        </>
+      ) : <Line label="Where you drop"><span className="text-muted-foreground">Shown once the pages are read: the searches where you are named less often, and what ChatGPT says about {names} and about you.</span></Line>}
+      <Line label="What ChatGPT searched">{r.searchRecord ? <SearchTable rec={r.searchRecord} /> : <Searches rows={r.searchesMissed.length ? r.searchesMissed : r.searchesNamed} />}</Line>
+    </>
+  );
+}
+
+/**
+ * "Why you win here": every persona where the company leads, together. The pages, searches and quotes are the
+ * app's counts and ChatGPT's own words; the reasons are the AI's, from the saved readings.
+ */
+export function WhyYouWin({ w }) {
+  if (!w) return null;
+  const n = w.personas.length;
+  return (
+    <div className="space-y-1 rounded-md border border-emerald-300 px-3 py-2">
+      <p className="text-sm font-medium text-foreground">Why you win here <span className="text-xs font-normal text-muted-foreground">· {n === 1 ? "the persona" : `the ${n} personas`} where you lead ({w.personas.map((p) => p.label).join(", ")}), {w.answers} answers</span></p>
+      <div className="divide-y divide-border/60">
+        <Line label="Your pages ChatGPT cited">
+          {w.pages.length ? (
+            <ul className="space-y-0.5">{w.pages.slice(0, 6).map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· cited in {p.answers} of {w.answers} answers{n > 1 ? `, in ${p.personas} of ${n} personas` : ""}</span></li>)}</ul>
+          ) : "None of your pages was cited in these answers: ChatGPT named you from what it already knew."}
+        </Line>
+        <Line label="Searches where you are named most">
+          {w.searches.length ? (
+            <ul className="space-y-0.5">{w.searches.map((t) => <li key={t.query}><span className="font-mono text-[11px]">{t.query}</span> <span className="text-muted-foreground">· {SEARCH_KINDS[t.kind]?.label.toLowerCase()} · you named in {t.named} of the {t.answers} answers where it ran</span></li>)}</ul>
+          ) : <span className="text-muted-foreground">ChatGPT ran no web search in the answers that name you.</span>}
+          {w.searches.length > 0 && <span className="mt-0.5 block text-muted-foreground">{SEARCH_NOTE}</span>}
+        </Line>
+        <Quotes label="How ChatGPT describes you" quotes={w.quotes} />
+        {w.reservations.length > 0 && <Line label="Reservations ChatGPT states"><ul className="space-y-0.5">{w.reservations.map((q) => <li key={q} className="border-l-2 border-amber-400 pl-2 text-muted-foreground">“{q}”</li>)}</ul></Line>}
+        <Line label="Why these pages fit" by="ai">
+          {w.reasons.length ? (
+            <ul className="list-disc space-y-1 pl-4">{w.reasons.map((l) => <li key={l.lesson}>{l.lesson} <span className="text-muted-foreground">In {l.personas} of {n} {n === 1 ? "persona" : "personas"}{l.labels.length ? ` (${l.labels.join(", ")})` : ""}.</span></li>)}</ul>
+          ) : <span className="text-muted-foreground">{w.read ? "The readings drew no lesson: no page of yours could be read." : "Not read yet. Read the pages to see what on them fits."}</span>}
+          {w.read > 0 && w.read < n && <span className="mt-0.5 block text-muted-foreground">From {w.read} of {n} personas: the others are not read yet.</span>}
+        </Line>
+      </div>
+    </div>
+  );
+}
+
 /** Everything about one result: the prompts, who is named, the reading and the actions. */
 function Detail({ r, saved, actions, working, onRead, framed = true }) {
   const kind = kindOfResult(r);
+  const reading = readingKind(r);
   // The company is named most, but in fewer answers than count as named: not a win to learn from.
   const weakWin = kind === "first" && Boolean(r.own) && r.own.x < NAMED_MIN(r.runs);
+  // A persona is read by its outcome where the company is named: why it leads, or who is ahead of it.
+  const byOutcome = Boolean(r.persona && r.outcome) && (reading === "works" || reading === "behind");
   // Brands set aside are shown where they are named, without a rank: they do not decide the result.
   const top = r.ranking.filter((x) => !x.ignored).slice(0, 3);
   const aside = r.ranking.filter((x) => x.ignored);
@@ -190,15 +327,15 @@ function Detail({ r, saved, actions, working, onRead, framed = true }) {
                   <span className="block text-muted-foreground">ChatGPT searched the web in {r.searched} of {r.runs} answers.</span>
                 </Line>
                 {r.pair && <Line label={r.pair.form === "bare" ? "Same question, bare" : "Same question, with context"}>You were named in {r.pair.x} of {r.pair.n} answers ({r.pair.label}). <span className="text-muted-foreground">The two prompts ask the same thing; only the context differs.</span></Line>}
-                {kind === "close" && <Line label="Result">A close call: the brand named most leads you by {r.lead} of {r.runs} answers, which is no more than chance produces at this number of answers. Nothing is read and no action is proposed. A later Run shows whether it is a real gap.</Line>}
-                {weakWin ? <Line label="Result">Named in too few answers to read as a win: {r.own.x} of {r.runs}, fewer than {NAMED_MIN(r.runs)}. Nothing is read here yet.</Line> : kind === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={kind === "gap" ? saved : null} actions={kind === "gap" ? actions : []} />}
+                {!r.persona && kind === "close" && <Line label="Result">A close call: the brand named most leads you by {r.lead} of {r.runs} answers, which is no more than chance produces at this number of answers. Nothing is read and no action is proposed. A later Run shows whether it is a real gap.</Line>}
+                {byOutcome ? (reading === "works" ? <Works r={r} saved={saved} /> : <Behind r={r} saved={saved} />) : weakWin ? <Line label="Result">Named in too few answers to read as a win: {r.own.x} of {r.runs}, fewer than {NAMED_MIN(r.runs)}. Nothing is read here yet.</Line> : kind === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={reading === "gap" ? saved : null} actions={reading === "gap" ? actions : []} />}
               </>
             )}
           </div>
-          {(kind === "first" || kind === "gap") && !weakWin && (
+          {reading && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onRead(r.promptId)}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />{saved ? "Read again" : "Read the pages"}</Button>
-              {!saved && <span className="text-muted-foreground">Reads the pages ChatGPT cited and writes the estimate.</span>}
+              {!saved && <span className="text-muted-foreground">{reading === "behind" ? "Reads the pages ChatGPT cited and writes the AI estimate. No action is proposed here." : "Reads the pages ChatGPT cited and writes the AI estimate."}</span>}
             </div>
           )}
         </div>
@@ -341,10 +478,12 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
   const savedOf = (id) => { const row = rowOf(id); const r = list.find((x) => x.promptId === id); return readingCurrent(row, r) ? row : null; };
   const actionsOf = (saved) => (saved ? actions.filter((a) => (a.evidence || []).some((e) => e.result_id === saved.id)) : []);
   // To read: results never read, and results that changed since they were read (a brand set aside, a new name for you).
-  const unread = list.filter((r) => !savedOf(r.promptId) && (["first", "gap"].includes(kindOfResult(r)) || rowOf(r.promptId))).length;
+  const unread = list.filter((r) => !savedOf(r.promptId) && (readingKind(r) || rowOf(r.promptId))).length;
   const changed = list.filter((r) => rowOf(r.promptId) && !savedOf(r.promptId)).length;
   // Closed by default; `startOpen` (used when rendering for a check) shows the first one.
   const shown = picked === "" ? null : list.find((r) => r.promptId === picked) || (startOpen && perPersona ? list[0] : null);
+  // Every persona where the company leads, read together.
+  const win = perPersona ? whyWeWin(list, list.filter((r) => r.outcome === "leads").map((r) => savedOf(r.promptId)).filter(Boolean), { searches: run.leadSearches }) : null;
   const groups = [
     ["gap", "behind", "Others are named more", "a clear gap: who is named, through which pages, and what you need to have"],
     ["close", "close", "Close calls", "others lead by no more than chance produces: nothing to do yet"],
@@ -365,7 +504,8 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
       {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
       {perPersona ? (
         <>
-          <p className="text-xs text-muted-foreground">{outcomeRollupLine(run.rollup) || groups.filter(([, key]) => run.rollup[key]).map(([, key, label]) => `${label}: ${run.rollup[key]}`).join(" · ")}. Open a persona to see its three writing styles and the detail.</p>
+          <p className="text-xs text-muted-foreground">{outcomeRollupLine(run.rollup) || groups.filter(([kind, key]) => kind !== "close" && run.rollup[key]).map(([, key, label]) => `${label}: ${run.rollup[key]}`).join(" · ")}. Open a persona to see its three writing styles and the detail.</p>
+          <WhyYouWin w={win} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {list.map((r) => <PersonaCard key={r.promptId} r={r} open={shown?.promptId === r.promptId} onToggle={() => setPicked(shown?.promptId === r.promptId ? "" : r.promptId)} />)}
           </div>
@@ -411,11 +551,21 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
           </>
         )}
         {perPersona && <p className="text-foreground"><span className="font-medium">By persona:</span> a handful of answers to one prompt is too few to read, so each persona is read on its three prompts together. They ask the same question in three writing styles; the count for each style shows whether the wording changed the result.</p>}
+        {perPersona && list.some((r) => r.outcome) && (
+          <>
+            <p className="text-foreground"><span className="font-medium">Why you win here:</span> every persona where you lead, together: your pages cited in their answers, the searches in which you are named most, and what ChatGPT says about you, counted by the app. The reasons are the AI&apos;s, from the reading of each persona, with the number of personas that gave each one.</p>
+            <p className="text-foreground"><span className="font-medium">{OUTCOMES.behind}, read:</span> who is ahead and how, the searches where you are named in a smaller share of the answers than elsewhere (counted by the app), and the AI&apos;s estimate of what ChatGPT says about the brand ahead and not about you, each with ChatGPT&apos;s own words. No action is proposed there yet.</p>
+          </>
+        )}
+        {!(perPersona && list.some((r) => r.outcome)) && (
+        <>
         <p className="text-foreground"><span className="font-medium">No companies recommended:</span> ChatGPT named a company in fewer than 3 of 10 answers. It is not thinking in terms of recommending, so there is nothing to do. On a Discovery Scenario this is common.</p>
         <p className="text-foreground"><span className="font-medium">You are named most:</span> no brand is named in more answers than you. The card shows which of your pages ChatGPT cited, and the estimate of what on them fits what was asked.</p>
         <p className="text-foreground"><span className="font-medium">Others are named more:</span> a clear gap. The card shows up to three brands named in more answers than you, how ChatGPT described them, the pages cited in the answers that name them, and how far your own pages got: not retrieved, retrieved but not a source, or cited without you being named. The app rules on the kind of action from the pages ChatGPT used; the AI writes it.</p>
-        <p className="text-foreground"><span className="font-medium">Close call:</span> others lead by fewer than 3 of 10 answers. At this number of answers that is no more than chance produces, so nothing is read and no action is proposed.</p>
-        <p className="text-muted-foreground">The counts are the app&apos;s. Lines marked “estimate” are the AI&apos;s reading of the pages ChatGPT cited: we can see what it searched and cited, not why it chose those pages. The next Run tests the estimate.</p>
+        {!perPersona && <p className="text-foreground"><span className="font-medium">Close call:</span> others lead by fewer than 3 of 10 answers. At this number of answers that is no more than chance produces, so nothing is read and no action is proposed.</p>}
+        </>
+        )}
+        <p className="text-muted-foreground">The counts are the app&apos;s. Lines marked “AI estimate” are the AI&apos;s reading of the pages ChatGPT cited: we can see what it searched and cited, not why it chose those pages. The next Run tests the estimate.</p>
       </Fold>
     </SummaryCard>
   );

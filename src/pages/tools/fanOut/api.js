@@ -258,3 +258,6 @@ export async function removePrompt(prompt) {
   else ok(await supabase.from("fo_prompts").delete().eq("id", prompt.id), "Prompt");
 }
 
+
+/** What ChatGPT searched across every Scenario of the company (the latest finished Run of each), counted on the server. */
+export const loadCompanySearches = (companyId) => post("searches", companyId);

@@ -64,10 +64,8 @@ import {
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
-import { applyGates, kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
-
-/** The kinds of result whose pages are read: where the company is named most, and where others are clearly named more. */
-const READ = new Set(["first", "gap"]);
+import { applyGates, readingCurrent, readingKind } from "../../../lib/fan-out/results.js";
+import CompanySearches from "./fanOut/Searches";
 import CompareBlock from "./fanOut/Compare";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
@@ -754,12 +752,12 @@ export default function FanOut() {
         const now = Object.fromEntries(run.prompts.map((p) => [p.promptId, p]));
         const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId && readingCurrent(r, now[r.prompt_id])).map((r) => r.prompt_id));
         // Where the company wins is read first: its lessons are offered where others are named more.
-        const rank = { first: 0, gap: 1, close: 2, none: 3 };
-        const todo = [...run.prompts].sort((a, b) => rank[kindOfResult(a)] - rank[kindOfResult(b)]).filter((p) => !have.has(p.promptId));
+        const rank = { works: 0, behind: 1, gap: 2, "": 3 };
+        const todo = [...run.prompts].sort((a, b) => rank[readingKind(a)] - rank[readingKind(b)]).filter((p) => !have.has(p.promptId));
         let n = 0;
         for (const p of todo) {
           n += 1;
-          if (READ.has(kindOfResult(p))) setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
+          if (readingKind(p)) setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
           // One that fails does not stop the others; it can be read again from its own button.
           await analyzePrompt(companyId, runId, p.promptId).catch(() => null);
         }
@@ -778,7 +776,7 @@ export default function FanOut() {
   const doAnalyze = () => guard("analyze", async () => {
     const upToDate = (p) => results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId && readingCurrent(r, p));
     const stale = (p) => !upToDate(p) && results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId);
-    const again = scoredRun.prompts.every((p) => upToDate(p) || (!READ.has(kindOfResult(p)) && !stale(p)));
+    const again = scoredRun.prompts.every((p) => upToDate(p) || (!readingKind(p) && !stale(p)));
     if (again && read && !window.confirm("This reads the pages again, as they are now, and writes every estimate again. Actions that came from this Run and are still open are replaced; done ones are kept. Go on?")) return;
     await analyze(scoredRun.id, { again });
   });
@@ -857,6 +855,7 @@ export default function FanOut() {
                 <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row) => { await reloadList(); setParams({ s: row.id }); }} />
               </>
             )}
+            {situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} />}
           </section>
 
           {situation && (

@@ -13,6 +13,7 @@ const PROMPTS = [
   ["prompt_review", "Check before freezing (sees the prompts and the Intent)", "{intent} {intent_must} {intent_must_not} {prompts}"],
   ["prompt_labels", "Mention labels (Recommended / Listed / Qualified)", "{answers}"],
   ["prompt_works", "Results: what works, where the company is named most", "{runs} {named} {prompt} {pair} {searches} {quotes} {pages} {known}"],
+  ["prompt_behind", "Results: who is ahead where the company is named and behind, and what ChatGPT says about each (no actions)", "{runs} {company} {named} {prompt} {pair} {leaders} {leader_quotes} {own_quotes} {drops} {pages}"],
   ["prompt_gap", "Results: why others are named more, what the company needs, and the actions", "{company} {runs} {named} {missed} {prompt} {pair} {rivals} {own_voice} {funnel} {searches} {pages} {ruling} {wins} {open_actions}"],
   ["prompt_takeaway", "The three-sentence takeaway", "{facts}"],
 ];

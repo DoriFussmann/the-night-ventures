@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -286,7 +287,7 @@ test('settings: 5 runs per prompt, one prompt length for every style, and a save
   const d = mergeSettings({})
   assert.deepEqual([d.runs_per_prompt, d.prompt_sentences, d.prompt_words], [5, '2–3', '40–70'])
   assert.ok(!('ranges' in DEFAULT_SETTINGS) && !('prompt_structure' in DEFAULT_SETTINGS) && !('prompt_profile' in DEFAULT_SETTINGS) && !('prompt_persona' in DEFAULT_SETTINGS))
-  assert.deepEqual(PROMPT_KEYS, ['prompt_check', 'prompt_personas', 'prompt_prompts', 'prompt_review', 'prompt_labels', 'prompt_works', 'prompt_gap', 'prompt_takeaway'])
+  assert.deepEqual(PROMPT_KEYS, ['prompt_check', 'prompt_personas', 'prompt_prompts', 'prompt_review', 'prompt_labels', 'prompt_works', 'prompt_behind', 'prompt_gap', 'prompt_takeaway'])
   const m = mergeSettings({ runs_per_prompt: 40, prompt_sentences: '  ', prompt_words: '50–80', real_move_points: '', signal: { strong: 0.2, occasional: 0.5 } })
   assert.deepEqual([m.runs_per_prompt, m.prompt_sentences, m.prompt_words, m.real_move_points, m.signal.strong], [10, '2–3', '50–80', 15, 0.5])
   // An edit that keeps every field is used; one written for the earlier prompts (with {angle_1}) or missing a field is not.
@@ -300,6 +301,14 @@ test('settings: 5 runs per prompt, one prompt length for every style, and a save
   assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_personas), ['{situation}', '{additional_comments}', '{type_name}', '{type_definition}'])
   assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_prompts), ['{situation}', '{additional_comments}', '{persona_name}', '{persona}', '{intent}', '{intent_must}', '{intent_must_not}', '{styles}', '{sentences}', '{words}'])
   assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_review), ['{intent}', '{intent_must}', '{intent_must_not}', '{prompts}'])
+  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_behind), ['{runs}', '{company}', '{named}', '{prompt}', '{pair}', '{leaders}', '{leader_quotes}', '{own_quotes}', '{drops}', '{pages}'])
+  // A saved "named, behind" template missing a field falls back to the default.
+  assert.equal(mergeSettings({ prompt_behind: DEFAULT_SETTINGS.prompt_behind.replace('{drops}', '') }).prompt_behind, DEFAULT_SETTINGS.prompt_behind)
+  // The admin card lists, for every template, exactly the fields the default carries.
+  const card = readFileSync(new URL('../src/pages/admin/FanOutSettingsCard.jsx', import.meta.url), 'utf8')
+  const rows = Object.fromEntries([...card.matchAll(/\["(prompt_[a-z_]+)", "[^"]*", "([^"]*)"\]/g)].map((m) => [m[1], m[2].split(' ').filter(Boolean)]))
+  assert.deepEqual(Object.keys(rows), PROMPT_KEYS)
+  for (const k of PROMPT_KEYS) assert.deepEqual([...rows[k]].sort(), [...placeholders(DEFAULT_SETTINGS[k])].sort(), k)
 })
 
 test('brand names are scrubbed from what goes to the AI', () => {
