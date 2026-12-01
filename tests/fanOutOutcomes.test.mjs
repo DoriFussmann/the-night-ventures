@@ -176,3 +176,18 @@ test('each persona carries the record of its own searches', () => {
   const [speed] = promptResults(prompts, [...runs, cap('elsewhere', { searches: ['not this persona'] })], brands)
   assert.deepEqual(speed.searchRecord.themes.map((t) => [t.query, t.answers, t.kind, t.retrieved]), [['fast investor outreach services', 15, 'options', 15]])
 })
+
+test('a search is counted only with searches of its own kind, and a search about rules asks about a topic', () => {
+  const tracked = [...brands, { id: 'w', name: 'Waveup', name_patterns: ['Waveup'], domains: ['waveup.com'], is_own: false }]
+  const runs = [
+    cap('p', { answer: 'x', searches: ['Waveup fundraising services pricing fixed fee startup fundraising'] }),
+    cap('p', { answer: 'x', searches: ['fundraising services pricing fixed fee startup fundraising advisory'] }),
+    cap('p', { answer: 'x', searches: ['fundraising services pricing fixed fee startup fundraising firms'] }),
+    cap('p', { answer: 'x', searches: ['SEC broker dealer transaction based compensation capital raising consultant fixed fee'] }),
+    cap('p', { answer: 'x', searches: ['SEC broker dealer transaction based compensation fundraising finder success fee guidance'] }),
+  ]
+  const rec = searchRecord(runs, tracked)
+  assert.deepEqual(rec.themes.map((t) => [t.kind, t.answers]).sort(), [['company', 1], ['options', 2], ['topic', 2]])
+  assert.equal(rec.themes.find((t) => t.kind === 'company').query, 'Waveup fundraising services pricing fixed fee startup fundraising')
+  assert.deepEqual(rec.byKind, { company: { answers: 1, retrieved: 0 }, options: { answers: 2, retrieved: 0 }, topic: { answers: 2, retrieved: 0 } })
+})
