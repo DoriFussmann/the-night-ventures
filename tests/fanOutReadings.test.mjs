@@ -77,7 +77,7 @@ test('a persona is never a close call: what was one is "named, behind" and gets 
 
 test('which reading a result gets, and when a saved one is still current', () => {
   const p = (outcome, extra = {}) => ({ persona: 'cost', outcome, verdict: outcome === 'leads' ? 'first' : outcome === 'none' ? 'none' : 'behind', own: { x: 6 }, runs: 15, ...extra })
-  assert.deepEqual(['leads', 'behind', 'not_retrieved', 'retrieved', 'cited', 'not_ours', 'none'].map((o) => readingKind(p(o))), ['works', 'behind', 'gap', 'gap', 'gap', 'gap', ''])
+  assert.deepEqual(['leads', 'behind', 'not_retrieved', 'retrieved', 'cited', 'not_ours', 'none'].map((o) => readingKind(p(o))), ['works', 'behind', 'gap', 'gap', 'gap', '', ''])
   // Should have been named, with the company named most in too few answers: nothing to read.
   assert.equal(readingKind(p('not_retrieved', { verdict: 'first', own: { x: 2 } })), '')
   // Earlier format, by kind of result.
@@ -90,7 +90,7 @@ test('which reading a result gets, and when a saved one is still current', () =>
   assert.equal(readingCurrent({ verdict: 'behind', close: true, v: null, analysis: {} }, p('behind')), false) // a close call then: nothing was read
   assert.equal(readingCurrent(row('not_retrieved'), p('not_ours')), false) // the user answered "not ours" since
   assert.equal(readingCurrent(row('leads', 4, 'first'), p('leads')), true)
-  assert.equal(readingCurrent({ verdict: 'behind', v: 3, analysis: { v: 3 } }, p('cited')), false) // no outcome on file
+  assert.equal(readingCurrent({ verdict: 'behind', v: 3, analysis: { v: 3 } }, p('cited')), true) // a gap reading saved before outcomes: unchanged, still good
   // Nothing is read where no companies are named: a row saved then counts, with or without its outcome.
   assert.equal(readingCurrent({ verdict: 'none', analysis: {} }, p('none')), true)
   assert.equal(readingCurrent({ verdict: 'none', analysis: { outcome: 'none' } }, p('none')), true)
@@ -223,4 +223,13 @@ test('what ChatGPT searched across Scenarios: one record, each search with the S
   assert.deepEqual(searchViews({ themes: [{ query: 'x', answers: 2, retrieved: 0 }] }).never, [])
   // The highest share first, then the most answers.
   assert.deepEqual(searchViews({ themes: [{ query: 'a', answers: 10, retrieved: 2 }, { query: 'b', answers: 2, retrieved: 2 }, { query: 'c', answers: 4, retrieved: 4 }] }).back.map((t) => t.query), ['c', 'b', 'a'])
+})
+
+test('review fixes: a gap reading saved before outcomes stays current; "why you win" counts readings without a reason', () => {
+  const p = (outcome, verdict = 'behind') => ({ persona: 'cost', outcome, verdict, runs: 15, own: { x: 1 } })
+  const old = { verdict: 'behind', close: false, v: 3, analysis: { v: 3, fits: [] } }
+  assert.equal(readingCurrent(old, p('not_retrieved')), true)
+  assert.equal(readingCurrent({ ...old, close: true }, p('retrieved')), false)
+  assert.equal(readingCurrent(old, p('behind')), false) // now named, behind: it gets the new reading
+  assert.equal(readingCurrent(old, p('not_ours')), false)
 })
