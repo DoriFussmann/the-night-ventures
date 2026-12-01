@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Fold, SearchTable, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
-import { ACTION_TYPES, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, RULINGS, SEARCH_KINDS, SEARCH_NOTE, SHOULD_HAVE, asksIfOurs, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, readingKind, styleLine, whyWeWin } from "../../../../lib/fan-out/results.js";
+import { ACTION_TYPES, APPEARS, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, ROUTES, RULINGS, SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE, SHOULD_HAVE, asksIfOurs, companySearchLine, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, readingKind, styleLine, whyWeWin } from "../../../../lib/fan-out/results.js";
 import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
 
 const TONE = {
@@ -253,6 +253,123 @@ function Behind({ r, saved }) {
   );
 }
 
+/** "Through its own page", for a line of its own. */
+const routeText = (route) => (ROUTES[route] ? `${ROUTES[route][0].toUpperCase()}${ROUTES[route].slice(1)}.` : "");
+const aiChip = <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wider text-muted-foreground">AI estimate</span>;
+const appChip = <span className="rounded border border-border px-1 text-[10px] uppercase tracking-wider text-muted-foreground">Counted by the app</span>;
+
+/**
+ * A persona where the company should have been named: what ChatGPT searched in the answers that do not name it,
+ * who was named instead and how, the pages of others used, and the company's own pages for its outcome. The
+ * counts are the app's; the AI's lines are marked. No action and no list of what to have: that is a later step.
+ */
+function Absent({ r, saved }) {
+  const a = saved?.analysis || null;
+  const f = a?.facts || r.absent || null;
+  const who = r.own.name;
+  if (!f) return <Line label="Result"><span className="text-muted-foreground">There are no answers that do not name you.</span></Line>;
+  const n = f.n;
+  const checks = a?.checks || { pages: [], cited: null };
+  const checkOf = (url) => (checks.pages || []).find((c) => c.url === url) || null;
+  const winAi = Object.fromEntries((a?.winners || []).map((w) => [w.brand, w]));
+  const listAi = Object.fromEntries((a?.lists || []).map((l) => [l.url, l.what]));
+  const readOk = (role) => (saved?.pages || []).some((p) => p.role === role && p.ok);
+  const sk = f.searchKinds || { n, byKind: {}, themes: [] };
+  const companyLine = companySearchLine(f);
+  const subject = (f.onSubject || []).filter((x) => x.page);
+  return (
+    <>
+      <Line label="What ChatGPT searched here">
+        <span className="block text-muted-foreground">Over the {n} answers that do not name you. By kind, answers that ran at least one: {SEARCH_KIND_KEYS.map((k) => `${SEARCH_KINDS[k].label.toLowerCase()} ${sk.byKind?.[k] || 0}`).join(" · ")}.</span>
+        {companyLine && <span className="block">{companyLine}</span>}
+        <div className="mt-1"><SearchTable rec={{ themes: sk.themes || [], hasOwn: true }} named={false} /></div>
+      </Line>
+      <Line label="Who was named, and how">
+        {(f.winners || []).length ? (
+          <ul className="space-y-2">
+            {f.winners.map((w) => (
+              <li key={w.name}>
+                <span className="font-medium">{w.name}</span> <span className="text-muted-foreground">· named in {w.answers} of these {n} answers{w.first ? `, first in ${w.first}` : ""}</span>
+                <span className="block text-muted-foreground">{w.route ? routeText(w.route) : "How it came to be named is shown once the pages are read."}</span>
+                {(w.pages || []).length > 0 && <span className="block">{pageList(w.pages, w.answers, 3)}</span>}
+                {w.route === "third_party" && (w.via || []).length > 0 && <span className="block">{pageList(w.via, w.answers, 3)}</span>}
+                {(w.quotes || []).slice(0, 2).map((q) => <span key={q} className="block text-muted-foreground">ChatGPT: “{q}”</span>)}
+                {winAi[w.name] && <span className="mt-0.5 block">{winAi[w.name].why} {aiChip}<span className="block text-muted-foreground">“{winAi[w.name].quote}”</span></span>}
+              </li>
+            ))}
+          </ul>
+        ) : <span className="text-muted-foreground">No other company is named in these answers.</span>}
+        <Unread pages={saved?.pages} />
+      </Line>
+      <Line label="Pages of others that were used">
+        {(f.lists || []).length ? (
+          <ul className="space-y-1.5">
+            {f.lists.map((p) => {
+              const c = checkOf(p.url);
+              return (
+                <li key={p.url || p.domain}>
+                  {p.url ? link(p) : p.domain} <span className="text-muted-foreground">· cited in {p.runs} of these {n} answers</span>
+                  {c && <span className="block text-muted-foreground">{c.names.length ? `Names ${c.names.join(", ")}` : "Names none of the brands above"} · {c.listsUs ? `names ${who}` : `does not name ${who}`} {appChip}</span>}
+                  {listAi[p.url] && <span className="block">{listAi[p.url]} {aiChip}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <span className="text-muted-foreground">Every page cited in these answers is yours or belongs to a brand named in them.</span>}
+        {(f.lists || []).length > 0 && <span className="mt-1 block text-muted-foreground">Pages cited in these answers that belong neither to you nor to a brand named in them. For the pages that were read, the app reads off their text which brands they name.</span>}
+      </Line>
+      {r.outcome === "not_retrieved" && (
+        <Line label="Your pages on this subject">
+          {!a ? <span className="text-muted-foreground">Shown once the pages are read: the app looks through every page of yours seen in your Runs, and your sitemap.</span> : subject.length ? (
+            <>
+              <ul className="space-y-1.5">
+                {subject.map((x) => (
+                  <li key={x.id}>
+                    <span className="font-mono text-[11px]">{x.query}</span>
+                    <span className="block">{link(x.page)} <span className="text-muted-foreground">· {x.page.retrieved ? `in the search results of ${x.page.retrieved} of these answers` : "not in the search results of any of these answers"}</span></span>
+                  </li>
+                ))}
+              </ul>
+              <span className="mt-1 block text-muted-foreground">A page “looks on the subject” when its address and title share most of the words of the search. The app checked {f.ownPagesKnown?.count ?? 0} pages of yours{f.ownPagesKnown?.sitemapRead ? ", from your Runs and your sitemap" : ", from your Runs (your sitemap could not be read)"}.</span>
+            </>
+          ) : <span className="text-muted-foreground">No page of yours looks on this subject. The app checked {f.ownPagesKnown?.count ?? 0} pages of yours{f.ownPagesKnown?.sitemapRead ? ", from your Runs and your sitemap" : ", from your Runs (your sitemap could not be read)"}.</span>}
+        </Line>
+      )}
+      {r.outcome === "retrieved" && (
+        <>
+          <Line label="Your page that was in the results">
+            {(f.ownRetrieved || []).length ? <ul className="space-y-0.5">{f.ownRetrieved.map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· in the search results, not a source, in {p.runs} of these {n} answers</span></li>)}</ul> : <span className="text-muted-foreground">None.</span>}
+          </Line>
+          <Line label="The pages used instead">
+            {(f.chosenInstead || []).length ? <ul className="space-y-0.5">{f.chosenInstead.map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· cited in {p.runs} of the {f.chosenOf} answers where your page was in the results, not a source</span></li>)}</ul> : <span className="text-muted-foreground">No page was cited in the answers where your page was in the results.</span>}
+          </Line>
+          {a && (
+            <Line label="What those pages have on this that yours does not" by="ai">
+              {a.ourPage?.lacks?.length ? <ul className="list-disc space-y-0.5 pl-4">{a.ourPage.lacks.map((l) => <li key={l}>{l}</li>)}</ul> : <span className="text-muted-foreground">{readOk("own_retrieved") ? "Nothing specific that can be checked on the pages came out of the reading." : "Your page could not be read, so nothing was compared."}</span>}
+            </Line>
+          )}
+        </>
+      )}
+      {r.outcome === "cited" && (
+        <>
+          <Line label="Your page that was used as a source">
+            {(f.ownCited || []).length ? <ul className="space-y-0.5">{f.ownCited.map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· cited in {p.runs} of these {n} answers, with you not named</span></li>)}</ul> : <span className="text-muted-foreground">None.</span>}
+          </Line>
+          {a && (
+            <Line label={`How ${who} appears on it`} by="ai">
+              {a.ourCited ? <span className="block">{APPEARS[a.ourCited.appears]}{a.ourCited.note ? `. ${a.ourCited.note}` : "."}{checks.cited?.confirmed === false && <> <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Not confirmed by the page text</Chip></>}</span> : <span className="text-muted-foreground">{readOk("own_cited") ? "No estimate came out of the reading." : "Your page could not be read."}</span>}
+              {checks.cited && <span className="mt-0.5 block text-muted-foreground">The app read the page text: it {checks.cited.listsUs ? "names" : "does not name"} {who}. {appChip}</span>}
+            </Line>
+          )}
+          <Line label="Which of the brands named instead it names">
+            {checks.cited ? <>{checks.cited.names.length} of {checks.cited.of}{checks.cited.names.length ? `: ${checks.cited.names.join(", ")}` : ""} <span className="text-muted-foreground">· read off the page text by the app</span></> : <span className="text-muted-foreground">{a ? "Your page could not be read." : "Shown once the pages are read."}</span>}
+          </Line>
+        </>
+      )}
+    </>
+  );
+}
+
 /**
  * "Why you win here": every persona where the company leads, together. The pages, searches and quotes are the
  * app's counts and ChatGPT's own words; the reasons are the AI's, from the saved readings.
@@ -294,8 +411,8 @@ function Detail({ r, saved, actions, working, onRead, framed = true }) {
   const reading = readingKind(r);
   // The company is named most, but in fewer answers than count as named: not a win to learn from.
   const weakWin = kind === "first" && Boolean(r.own) && r.own.x < NAMED_MIN(r.runs);
-  // A persona is read by its outcome where the company is named: why it leads, or who is ahead of it.
-  const byOutcome = Boolean(r.persona && r.outcome) && (reading === "works" || reading === "behind");
+  // A persona is read by its outcome: why it leads, who is ahead of it, or who was named where it should have been.
+  const byOutcome = Boolean(r.persona && r.outcome) && (reading === "works" || reading === "behind" || reading === "absent");
   // Brands set aside are shown where they are named, without a rank: they do not decide the result.
   const top = r.ranking.filter((x) => !x.ignored).slice(0, 3);
   const aside = r.ranking.filter((x) => x.ignored);
@@ -328,14 +445,14 @@ function Detail({ r, saved, actions, working, onRead, framed = true }) {
                 </Line>
                 {r.pair && <Line label={r.pair.form === "bare" ? "Same question, bare" : "Same question, with context"}>You were named in {r.pair.x} of {r.pair.n} answers ({r.pair.label}). <span className="text-muted-foreground">The two prompts ask the same thing; only the context differs.</span></Line>}
                 {!r.persona && kind === "close" && <Line label="Result">A close call: the brand named most leads you by {r.lead} of {r.runs} answers, which is no more than chance produces at this number of answers. Nothing is read and no action is proposed. A later Run shows whether it is a real gap.</Line>}
-                {byOutcome ? (reading === "works" ? <Works r={r} saved={saved} /> : <Behind r={r} saved={saved} />) : weakWin ? <Line label="Result">Named in too few answers to read as a win: {r.own.x} of {r.runs}, fewer than {NAMED_MIN(r.runs)}. Nothing is read here yet.</Line> : kind === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={reading === "gap" ? saved : null} actions={reading === "gap" ? actions : []} />}
+                {byOutcome ? (reading === "works" ? <Works r={r} saved={saved} /> : reading === "behind" ? <Behind r={r} saved={saved} /> : <Absent r={r} saved={saved} />) : weakWin ? <Line label="Result">Named in too few answers to read as a win: {r.own.x} of {r.runs}, fewer than {NAMED_MIN(r.runs)}. Nothing is read here yet.</Line> : kind === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={reading === "gap" ? saved : null} actions={reading === "gap" ? actions : []} />}
               </>
             )}
           </div>
           {reading && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onRead(r.promptId)}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />{saved ? "Read again" : "Read the pages"}</Button>
-              {!saved && <span className="text-muted-foreground">{reading === "behind" ? "Reads the pages ChatGPT cited and writes the AI estimate. No action is proposed here." : "Reads the pages ChatGPT cited and writes the AI estimate."}</span>}
+              {!saved && <span className="text-muted-foreground">{reading === "behind" ? "Reads the pages ChatGPT cited and writes the AI estimate. No action is proposed here." : reading === "absent" ? "Reads the pages ChatGPT cited and your home page, looks through your pages, and writes the AI estimate. No action is proposed here." : "Reads the pages ChatGPT cited and writes the AI estimate."}</span>}
             </div>
           )}
         </div>
@@ -387,7 +504,7 @@ function PersonaCard({ r, open, onToggle }) {
  * "Should the company have been named here?", for a persona where it is named in fewer than a third of the
  * answers. Until the user says no (with a reason), it counts as "should have been named"; nothing is stored.
  */
-function OursQuestion({ r, working, onGate }) {
+function OursQuestion({ r, saved, working, onGate }) {
   const [choosing, setChoosing] = useState(false);
   const [reason, setReason] = useState("");
   const who = r.own.name;
@@ -402,11 +519,19 @@ function OursQuestion({ r, working, onGate }) {
     );
   }
   const name = `ours-${r.persona}`;
+  // The engine's suggestion, from the saved reading: shown only when it estimates "not ours". Nothing is stored until the user saves.
+  const suggest = saved?.analysis?.kind === "absent" && saved.analysis.fit?.verdict === "not_ours" ? saved.analysis.fit : null;
   const save = (e) => { e.preventDefault(); if (reason.trim()) onGate(r.persona, "not_ours", reason.trim()); };
   return (
     <div className="rounded-md border border-border px-3 py-2 text-xs">
       <p className="font-medium text-foreground">{question}</p>
       <p className="text-muted-foreground">{who} is named in {r.own.x} of {r.runs} answers, fewer than {NAMED_MIN(r.runs)}. Until you say otherwise, this persona counts as one where {who} should have been named.</p>
+      {suggest && (
+        <div className="mt-1.5 rounded border border-border bg-muted/40 px-2 py-1.5">
+          <p className="text-foreground">The engine&apos;s suggestion (AI estimate): this may not be something {who} offers. {suggest.why}</p>
+          <button type="button" className="mt-0.5 text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working || !onGate} onClick={() => { setChoosing(true); setReason(String(suggest.why || "").slice(0, 200)); }}>Use this as my reason</button>
+        </div>
+      )}
       <div className="mt-1.5 space-y-1">
         <label className="flex items-center gap-2 text-foreground"><input type="radio" name={name} checked={!choosing} disabled={working || !onGate} onChange={() => { setChoosing(false); setReason(""); }} />Yes, it should have been</label>
         <label className="flex items-center gap-2 text-foreground"><input type="radio" name={name} checked={choosing} disabled={working || !onGate} onChange={() => setChoosing(true)} />No, this is not something we offer</label>
@@ -513,7 +638,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
             <div className="space-y-3 rounded-md border border-foreground px-3 py-3">
               <p className="text-sm font-medium text-foreground">{shown.label} <span className="text-xs font-normal text-muted-foreground">· {PERSONA_SETS[shown.set]?.label} · {shown.outcome ? OUTCOMES[shown.outcome] : RESULTS[kindOfResult(shown)]}</span></p>
               {shown.outcome && <p className="text-xs text-foreground">{outcomeLine(shown)}</p>}
-              {asksIfOurs(shown) && <OursQuestion key={`${shown.persona}-${shown.gate?.verdict || ""}`} r={shown} working={working} onGate={onGate} />}
+              {asksIfOurs(shown) && <OursQuestion key={`${shown.persona}-${shown.gate?.verdict || ""}`} r={shown} saved={savedOf(shown.promptId)} working={working} onGate={onGate} />}
               <StyleTable r={shown} />
               <Detail r={shown} saved={savedOf(shown.promptId)} actions={actionsOf(savedOf(shown.promptId))} working={working} onRead={onRead} framed={false} />
             </div>
@@ -554,6 +679,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
         {perPersona && list.some((r) => r.outcome) && (
           <>
             <p className="text-foreground"><span className="font-medium">Why you win here:</span> every persona where you lead, together: your pages cited in their answers, the searches in which you are named most, and what ChatGPT says about you, counted by the app. The reasons are the AI&apos;s, from the reading of each persona, with the number of personas that gave each one.</p>
+            <p className="text-foreground"><span className="font-medium">Should have been named, read:</span> over the answers that do not name you, what ChatGPT searched by kind, who was named instead and how (through its own page, through someone else&apos;s page that lists it, or with no page behind it), the pages of others that were used, and your own pages: those that look on the subject of the searches, the one in the results with the pages used instead, or the one used as a source. Counted by the app; the lines marked AI estimate say what ChatGPT says and what is on the pages. No action is proposed there yet.</p>
             <p className="text-foreground"><span className="font-medium">{OUTCOMES.behind}, read:</span> who is ahead and how, the searches where you are named in a smaller share of the answers than elsewhere (counted by the app), and the AI&apos;s estimate of what ChatGPT says about the brand ahead and not about you, each with ChatGPT&apos;s own words. No action is proposed there yet.</p>
           </>
         )}

@@ -751,8 +751,9 @@ export default function FanOut() {
         // Already read: a saved reading made for the kind of result the prompt has now.
         const now = Object.fromEntries(run.prompts.map((p) => [p.promptId, p]));
         const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId && readingCurrent(r, now[r.prompt_id])).map((r) => r.prompt_id));
-        // Where the company wins is read first: its lessons are offered where others are named more.
-        const rank = { works: 0, behind: 1, gap: 2, "": 3 };
+        // Where the company wins is read first (its lessons are offered where others are named more), then named,
+        // behind, then where it should have been named.
+        const rank = { works: 0, behind: 1, absent: 2, gap: 3, "": 4 };
         const todo = [...run.prompts].sort((a, b) => rank[readingKind(a)] - rank[readingKind(b)]).filter((p) => !have.has(p.promptId));
         let n = 0;
         for (const p of todo) {
