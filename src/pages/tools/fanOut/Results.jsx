@@ -157,6 +157,8 @@ function Gap({ r, saved, actions }) {
 /** Everything about one result: the prompts, who is named, the reading and the actions. */
 function Detail({ r, saved, actions, working, onRead, framed = true }) {
   const kind = kindOfResult(r);
+  // The company is named most, but in fewer answers than count as named: not a win to learn from.
+  const weakWin = kind === "first" && Boolean(r.own) && r.own.x < NAMED_MIN(r.runs);
   // Brands set aside are shown where they are named, without a rank: they do not decide the result.
   const top = r.ranking.filter((x) => !x.ignored).slice(0, 3);
   const aside = r.ranking.filter((x) => x.ignored);
@@ -189,11 +191,11 @@ function Detail({ r, saved, actions, working, onRead, framed = true }) {
                 </Line>
                 {r.pair && <Line label={r.pair.form === "bare" ? "Same question, bare" : "Same question, with context"}>You were named in {r.pair.x} of {r.pair.n} answers ({r.pair.label}). <span className="text-muted-foreground">The two prompts ask the same thing; only the context differs.</span></Line>}
                 {kind === "close" && <Line label="Result">A close call: the brand named most leads you by {r.lead} of {r.runs} answers, which is no more than chance produces at this number of answers. Nothing is read and no action is proposed. A later Run shows whether it is a real gap.</Line>}
-                {kind === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={kind === "gap" ? saved : null} actions={kind === "gap" ? actions : []} />}
+                {weakWin ? <Line label="Result">Named in too few answers to read as a win: {r.own.x} of {r.runs}, fewer than {NAMED_MIN(r.runs)}. Nothing is read here yet.</Line> : kind === "first" ? <Works r={r} saved={saved} /> : <Gap r={r} saved={kind === "gap" ? saved : null} actions={kind === "gap" ? actions : []} />}
               </>
             )}
           </div>
-          {(kind === "first" || kind === "gap") && (
+          {(kind === "first" || kind === "gap") && !weakWin && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onRead(r.promptId)}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />{saved ? "Read again" : "Read the pages"}</Button>
               {!saved && <span className="text-muted-foreground">Reads the pages ChatGPT cited and writes the estimate.</span>}
@@ -371,7 +373,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
             <div className="space-y-3 rounded-md border border-foreground px-3 py-3">
               <p className="text-sm font-medium text-foreground">{shown.label} <span className="text-xs font-normal text-muted-foreground">· {PERSONA_SETS[shown.set]?.label} · {shown.outcome ? OUTCOMES[shown.outcome] : RESULTS[kindOfResult(shown)]}</span></p>
               {shown.outcome && <p className="text-xs text-foreground">{outcomeLine(shown)}</p>}
-              {asksIfOurs(shown) && <OursQuestion key={shown.persona} r={shown} working={working} onGate={onGate} />}
+              {asksIfOurs(shown) && <OursQuestion key={`${shown.persona}-${shown.gate?.verdict || ""}`} r={shown} working={working} onGate={onGate} />}
               <StyleTable r={shown} />
               <Detail r={shown} saved={savedOf(shown.promptId)} actions={actionsOf(savedOf(shown.promptId))} working={working} onRead={onRead} framed={false} />
             </div>

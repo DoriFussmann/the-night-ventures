@@ -153,6 +153,9 @@ test('the record of what ChatGPT searched: themes, kinds, and counts over the an
   ])
   assert.deepEqual(rec.themes[1].wordings, ['rivalco pricing', 'RivalCo pricing 2026'])
   assert.deepEqual(rec.byKind, { company: { answers: 3, retrieved: 2 }, options: { answers: 2, retrieved: 1 }, topic: { answers: 3, retrieved: 1 } })
+  // A plain-word name ChatGPT only tagged counts as a company as written, not as an ordinary word in lower case.
+  const plain = [cap('p', { answer: 'Signal.', tags: ['Signal', 'Seed'], searches: ['signal quality of investors'] }), cap('p', { answer: 'Signal.', tags: ['Signal'], searches: ['Signal investor database official'] }), cap('p', { answer: 'x', tags: ['Seed'], searches: ['seed round size 2026'] })]
+  assert.deepEqual(searchRecord(plain, brands).themes.map((t) => [t.query, t.kind]).sort(), [['Signal investor database official', 'company'], ['seed round size 2026', 'topic'], ['signal quality of investors', 'topic']])
   // Not set aside, DirectoryCo is a company.
   assert.equal(searchRecord(runs, brands).themes.find((t) => t.query === 'DirectoryCo listing fees').kind, 'company')
   // The themes are the same groups as searchThemes.
