@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, Download, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,6 +71,22 @@ import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
 
 const inputClass = "h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
 const domainOf = (c) => c?.domain || "";
+
+/** A textarea as tall as its text: no scroll inside. Grows and shrinks as the text or the width changes. */
+function AutoTextarea({ value, className = "", ...props }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = () => { el.style.height = "auto"; el.style.height = `${el.scrollHeight + 2}px`; };
+    fit();
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; fit(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value]);
+  return <Textarea ref={ref} rows={1} value={value} className={`resize-none overflow-hidden ${className}`} {...props} />;
+}
 
 function Chip({ children, tone = "border-border bg-muted text-muted-foreground" }) {
   return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] ${tone}`}>{children}</span>;
@@ -878,12 +894,12 @@ export default function FanOut() {
                           <div key={p.key}>
                             <div className="flex flex-wrap items-baseline gap-2">
                               <label className="text-xs font-medium text-foreground" htmlFor={`fo-persona-${p.key}`}>{p.label}</label>
-                              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{p.definition}</span>
+                              <span className="min-w-0 flex-1 text-xs text-foreground">{p.definition}</span>
                               {!personasFrozen && personas.some((x) => x.key === p.key && x.text) && (
                                 <button type="button" className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => doPersonas(p.key)}>{busy === `persona-${p.key}` ? "Writing…" : "Write again"}</button>
                               )}
                             </div>
-                            <Textarea id={`fo-persona-${p.key}`} className="mt-1 min-h-[72px]" value={personaEdit[p.key] ?? ""} disabled={working || personasFrozen} onChange={(e) => setPersonaEdit((x) => ({ ...x, [p.key]: e.target.value }))} />
+                            <AutoTextarea id={`fo-persona-${p.key}`} className="mt-1 min-h-0 text-foreground disabled:cursor-default disabled:opacity-100" value={personaEdit[p.key] ?? ""} disabled={working || personasFrozen} onChange={(e) => setPersonaEdit((x) => ({ ...x, [p.key]: e.target.value }))} />
                           </div>
                         ))}
                       </div>
@@ -920,7 +936,7 @@ export default function FanOut() {
                       <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{about.label}</p>
                       {groups.map((pp) => (
                         <div key={pp.key} className="space-y-2 rounded-md border border-border p-3">
-                          <p className="text-xs"><span className="font-medium text-foreground">{pp.label}</span> <span className="text-muted-foreground">{personas.find((x) => x.key === pp.key)?.text || pp.definition}</span></p>
+                          <p className="text-xs"><span className="font-medium text-foreground">{pp.label}</span> <span className="text-foreground">{personas.find((x) => x.key === pp.key)?.text || pp.definition}</span></p>
                           {personaPrompts.filter((x) => x.persona === pp.key).map((p) => {
                             const text = textOf(p);
                             const over = text.length > PROMPT_MAX;
