@@ -1,7 +1,7 @@
 // Reads and writes for the Fan-Out Engine page. Rows are read and edited through
 // Supabase directly; Claude and ChatGPT are reached through /api/fan-out.
 import { supabase } from "@/lib/supabase";
-import { INTENT_STAGE, mergeSettings, renumberName, scenarioNumber, sortPrompts } from "../../../../lib/fan-out/core.js";
+import { INTENT_STAGE, cleanName, mergeSettings, scenarioNumber, sortPrompts } from "../../../../lib/fan-out/core.js";
 
 const ENDPOINT = "/api/fan-out";
 /** Run columns the page lists; the full answer and raw reply are read per run, on demand. */
@@ -174,7 +174,7 @@ export async function nextScenarioNumber(companyId) {
 
 /**
  * Saves a new Situation to the bank. The serial number is taken from the database at this moment, and the code is unique per company: if two are
- * saved at once, the second takes the next number. A name in the standard form gets that number at its start.
+ * saved at once, the second takes the next number. The name carries neither the number nor the Intent.
  */
 export async function createSituation(companyId, { situation, title }) {
   const settings = await loadEngineSettings();
@@ -185,7 +185,7 @@ export async function createSituation(companyId, { situation, title }) {
       code: `F${String(number).padStart(3, "0")}`,
       version: 2,
       runs: settings.runs_per_prompt,
-      title: renumberName(String(title || "").trim(), number).slice(0, 160),
+      title: cleanName(title).slice(0, 160),
       ...situationRow(situation),
     };
     const res = await supabase.from("fo_situations").insert(row).select("*").single();

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Download, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
+import { ArrowLeft, Check, Download, Maximize2, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   INTENTS,
   PERSONAS,
@@ -14,13 +15,13 @@ import {
   STEP_LABELS,
   STYLE_BY_KEY,
   THIN_WARNING,
+  cleanName,
   isNewFormat,
   personasComplete,
   personasOf,
   planRuns,
   promptIssues,
   promptLabel,
-  renameForFields,
   scenarioName,
   situationInputs,
   staleAfter,
@@ -43,7 +44,6 @@ import {
   loadActions,
   loadRunDetail,
   loadSituation,
-  nextScenarioNumber,
   removePrompt,
   restoreBrand,
   reviewPrompts,
@@ -76,66 +76,57 @@ function Chip({ children, tone = "border-border bg-muted text-muted-foreground" 
   return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] ${tone}`}>{children}</span>;
 }
 
-/** All six steps, always visible: done, current, upcoming, out of date. Click a done step to jump to it. */
-function Tracker({ states, onOpen }) {
-  return (
-    <ol className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1.5 rounded-lg border border-border bg-background/95 p-2 backdrop-blur">
-      {STEPS.map((step, i) => {
-        const s = states[step];
-        const tone =
-          s === "current" ? "border-foreground bg-foreground text-background"
-          : s === "stale" ? "border-amber-400 bg-amber-50 text-amber-900"
-          : s === "done" ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-          : "border-border text-muted-foreground opacity-60";
-        return (
-          <li key={step} className="flex-1 basis-24">
-            <a href={`#fo-${step}`} onClick={() => onOpen(step)} className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium ${tone}`}>
-              <span className="tabular-nums">{i + 1}</span>
-              <span>{STEP_LABELS[step]}</span>
-              {s === "done" && <Check className="ml-auto h-3 w-3" />}
-              {s === "stale" && <span className="ml-auto text-[10px] font-normal">out of date</span>}
-            </a>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
+const STATE_CHIP = {
+  done: ["Done", "border-emerald-300 bg-emerald-50 text-emerald-800"],
+  current: ["Next", "border-foreground bg-foreground text-background"],
+  stale: ["Out of date", "border-amber-400 bg-amber-50 text-amber-900"],
+  upcoming: ["Not yet", "border-border bg-muted text-muted-foreground"],
+};
 
 /**
- * One step: what went in, what it did, what came out, and the exact request and reply behind it.
- * A step the user has moved past folds into one line with its result; a click opens it again.
+ * One step as a card: its state and a one-line result. The step itself (what went in, what it did, what came out,
+ * and the exact request and reply behind it) opens in a modal.
  */
-function Panel({ step, state, did, summary, open, onToggle, details, children }) {
+function Panel({ step, state, did, summary, note, open, onOpenChange, details, children }) {
   const n = STEPS.indexOf(step) + 1;
   const tone = state === "current" ? "border-foreground/40" : state === "stale" ? "border-amber-300" : "border-border";
+  const [chip, chipTone] = STATE_CHIP[state] || STATE_CHIP.upcoming;
   return (
-    <section id={`fo-${step}`} className={`scroll-mt-16 rounded-lg border bg-card ${tone} ${state === "upcoming" ? "opacity-60" : ""}`}>
-      <button type="button" onClick={() => onToggle(step)} aria-expanded={open} className={`flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-left ${open ? "border-b border-border" : ""}`}>
-        <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-          {open ? <ChevronDown className="h-3.5 w-3.5 self-center text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 self-center text-muted-foreground" />}
-          {n}. {STEP_LABELS[step]}
-          {!open && state === "done" && <Check className="h-3.5 w-3.5 self-center text-emerald-700" />}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{open ? did : summary || did}</span>
-        {state === "stale" && <span className="text-xs text-amber-800">{open ? "Out of date: an earlier step changed. Redo this step." : "Out of date"}</span>}
-      </button>
-      {open && (
-        <div className="space-y-3 p-4">
-          {children}
-          {details?.request != null && (
-            <details className="rounded-md border border-border bg-muted/30 text-xs">
-              <summary className="cursor-pointer px-3 py-1.5 text-muted-foreground">Show details: the exact request and reply</summary>
-              <div className="space-y-2 border-t border-border p-3">
-                <p className="font-medium text-foreground">Sent to Claude</p>
-                <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-muted-foreground">{details.request || "(nothing was sent)"}</pre>
-                <p className="font-medium text-foreground">Reply</p>
-                <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-muted-foreground">{details.reply}</pre>
-              </div>
-            </details>
-          )}
-        </div>
-      )}
+    <section className={`flex flex-col gap-2 rounded-lg border bg-card p-4 ${tone} ${state === "upcoming" ? "opacity-60" : ""}`}>
+      <div className="flex items-center gap-2">
+        <h2 className="text-sm font-medium text-foreground">{n}. {STEP_LABELS[step]}</h2>
+        <Chip tone={chipTone}>{chip}</Chip>
+      </div>
+      <p className="line-clamp-2 min-h-[2.5rem] text-xs text-muted-foreground">{summary || did}</p>
+      {note}
+      <div className="mt-auto pt-1">
+        <Button type="button" size="sm" variant={state === "current" || state === "stale" ? "default" : "outline"} onClick={() => onOpenChange(true)}>
+          <Maximize2 className="mr-1.5 h-3.5 w-3.5" />Open
+        </Button>
+      </div>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">{n}. {STEP_LABELS[step]} <Chip tone={chipTone}>{chip}</Chip></DialogTitle>
+            <DialogDescription className="text-xs">{did}</DialogDescription>
+          </DialogHeader>
+          {state === "stale" && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Out of date: an earlier step changed. Redo this step.</p>}
+          <div className="min-w-0 space-y-3">
+            {children}
+            {details?.request != null && (
+              <details className="rounded-md border border-border bg-muted/30 text-xs">
+                <summary className="cursor-pointer px-3 py-1.5 text-muted-foreground">Show details: the exact request and reply</summary>
+                <div className="space-y-2 border-t border-border p-3">
+                  <p className="font-medium text-foreground">Sent to Claude</p>
+                  <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-muted-foreground">{details.request || "(nothing was sent)"}</pre>
+                  <p className="font-medium text-foreground">Reply</p>
+                  <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-muted-foreground">{details.reply}</pre>
+                </div>
+              </details>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -230,10 +221,8 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
   const check = () => guard("check", async () => {
     const out = await checkSituation(companyId, input);
     setChecked({ ...out, input });
-    // Always written the same way: number | Name in Title Case | Intent.
-    // The serial number comes from the database now, not from the list on the page.
-    const number = await nextScenarioNumber(companyId);
-    setName(scenarioName({ number, name: out.name, intent: input.intent }));
+    // The name is the person and the moment only: the code (F003) and the Intent are shown beside it.
+    setName(scenarioName({ name: out.name }));
   });
 
   const save = () => guard("create", async () => {
@@ -267,7 +256,7 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
               <p className="text-amber-900">{current.matches.length === 1 ? "One Situation of this company is" : `${current.matches.length} Situations of this company are`} close to this one. Running an existing Scenario again is how you check it over time: open it, or create this one anyway.</p>
               {current.matches.map((m) => (
                 <div key={m.id} className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-background px-3 py-2">
-                  <span className="font-medium text-foreground">{m.code} · {m.title || "(no name)"}</span>
+                  <span className="font-medium text-foreground">{m.code} · {cleanName(m.title) || "(no name)"}</span>
                   <span className="min-w-0 basis-full text-muted-foreground md:flex-1 md:basis-0">{m.why}</span>
                   <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onOpen(m.id)}>Open this one</Button>
                 </div>
@@ -306,7 +295,7 @@ export default function FanOut() {
   const [lastRun, setLastRun] = useState({}); // situation id -> when it was last run
   const [reminderDays, setReminderDays] = useState(30);
   const stopRef = useRef(false);
-  const [folds, setFolds] = useState({});
+  const [modal, setModal] = useState(""); // the step open in the modal
 
   const shownRef = useRef("");
   shownRef.current = currentId;
@@ -340,7 +329,7 @@ export default function FanOut() {
   const show = useCallback((loaded) => {
     setData(loaded);
     setInput(situationInputs(loaded.situation));
-    setTitle(loaded.situation.title || "");
+    setTitle(cleanName(loaded.situation.title));
     setPersonaEdit(Object.fromEntries(personasOf(loaded.situation).map((p) => [p.key, p.text])));
     setPromptEdit({});
     setAdding(null);
@@ -419,25 +408,8 @@ export default function FanOut() {
     return out;
   }, [situation, has, okRuns, read, myActions]);
 
-  // Open by default: the step to act on. That is the first out-of-date step, or else the last finished
-  // step (to read its result) and the one after it. Everything the user has moved past is folded.
-  const openByDefault = useMemo(() => {
-    const firstStale = STEPS.find((s) => states[s] === "stale");
-    const todo = new Set();
-    if (situation && !newFormat) todo.add("describe"); // written in an earlier format: confirming the Situation is the thing to do
-    if (personasDone && !situation?.persona_confirmed_at) todo.add("persona"); // written, waiting for confirmation
-    if (firstStale) return todo.add(firstStale);
-    const out = new Set([...todo, ...STEPS.filter((s) => states[s] === "current")]);
-    const done = STEPS.filter((s) => states[s] === "done");
-    if (done.length) out.add(done[done.length - 1]);
-    return out;
-  }, [states, situation, newFormat, personasDone]);
-  const defaultKey = `${situation?.id || ""}|${[...openByDefault].join(",")}`;
-  useEffect(() => setFolds({}), [defaultKey]);
-  const isOpen = (step) => folds[step] ?? openByDefault.has(step);
-  const toggle = (step) => setFolds((f) => ({ ...f, [step]: !(f[step] ?? openByDefault.has(step)) }));
-  const openStep = (step) => setFolds((f) => ({ ...f, [step]: true }));
-  const panel = (step) => ({ step, state: states[step], open: isOpen(step), onToggle: toggle });
+  useEffect(() => setModal(""), [situation?.id]);
+  const panel = (step) => ({ step, state: states[step], open: modal === step, onOpenChange: (v) => setModal(v ? step : "") });
 
   const patchSituation = async (patch) => {
     const next = await updateSituation(situation.id, patch);
@@ -446,7 +418,7 @@ export default function FanOut() {
   };
 
   /* Step 1: the Situation */
-  const inputsDirty = Boolean(situation) && (!sameInputs(input, situationInputs(situation)) || title.trim() !== (situation.title || ""));
+  const inputsDirty = Boolean(situation) && (!sameInputs(input, situationInputs(situation)) || cleanName(title) !== cleanName(situation.title));
   const inputsReady = Boolean(input.description.trim()) && Boolean(INTENTS[input.intent]);
 
   // Saves the three inputs. For an earlier-format Scenario this is the move to the new flow: personas and prompts
@@ -464,8 +436,8 @@ export default function FanOut() {
     if (converting && scenarioRuns.length && !window.confirm("This moves the Scenario to the new flow. Its Runs and results stay stored, but the personas and prompts are written new and the next Run is a new Baseline. Go on?")) return;
     const saved = await patchSituation({
       ...situationRow(input),
-      // A name in the standard form follows the Intent it carries.
-      title: renameForFields(title.trim(), input.intent).slice(0, 160),
+      // The name carries neither the number nor the Intent: both are shown beside it.
+      title: cleanName(title).slice(0, 160),
       // A changed Situation (or Intent) makes the personas, and everything after them, out of date.
       stale_from: textChanged ? staleAfter("describe", has) : changed ? (situation.stale_from === "persona" ? "persona" : staleAfter("persona", has) || situation.stale_from) : situation.stale_from,
       ...(textChanged ? { persona_confirmed_at: null } : {}),
@@ -473,7 +445,7 @@ export default function FanOut() {
       // The new flow asks 18 prompts, so a converted Scenario starts from the new default of runs per prompt.
       ...(converting ? { runs: 5 } : {}),
     });
-    setTitle(saved.title || "");
+    setTitle(cleanName(saved.title));
     setInput(situationInputs(saved));
     await reloadList();
   });
@@ -817,7 +789,7 @@ export default function FanOut() {
   // Captures run four at a time, one run number after another: 18 prompts are 5 steps per run number.
   const minutes = (seconds) => Math.max(1, Math.round(((situation?.runs || 0) * Math.ceil(prompts.length / 4) * seconds) / 60));
   const perPersona = byPersona(scoredRun?.prompts);
-  const nameOf = (s) => `${s.code} · ${s.title || s.description.slice(0, 70)}`;
+  const nameOf = (s) => [s.code, cleanName(s.title) || s.description.slice(0, 70), INTENTS[s.intent]?.label].filter(Boolean).join(" · ");
   // The monthly reminder, shown in the tool only. Runs are always started by hand.
   const due = situations.filter((s) => dueForRerun(lastRun[s.id], reminderDays));
 
@@ -831,10 +803,6 @@ export default function FanOut() {
           Fan-Out Engine
           <span className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-800">New</span>
         </h1>
-        <p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">
-          A specific person, at a specific moment, typing into ChatGPT. The engine writes their prompts, runs them on real ChatGPT, and records whether the
-          brand is named and which web searches ChatGPT runs while answering (its fan-out).
-        </p>
       </div>
 
       {error && <p className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
@@ -870,9 +838,8 @@ export default function FanOut() {
 
           {situation && (
             <>
-              <Tracker states={states} onOpen={openStep} />
-
-              <Panel {...panel("describe")} summary={[situation.title, INTENTS[situation.intent]?.label].filter(Boolean).join(" · ") || situation.description} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
+              <div className="grid gap-3 sm:grid-cols-2">
+              <Panel {...panel("describe")} summary={[cleanName(situation.title), INTENTS[situation.intent]?.label].filter(Boolean).join(" · ") || situation.description} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
                 <div>
                   <label className="text-xs font-medium text-foreground" htmlFor="fo-title">Name</label>
                   <input id="fo-title" className={`${inputClass} mt-1 h-9 w-full text-sm`} value={title} disabled={working} onChange={(e) => setTitle(e.target.value)} />
@@ -1044,7 +1011,7 @@ export default function FanOut() {
                 </div>
               </Panel>
 
-              <Panel {...panel("run")} summary={latestRun ? `${scenarioRuns.length} ${scenarioRuns.length === 1 ? "Run" : "Runs"} · latest: ${okRuns} of ${runs.length} captures returned · $${spent.toFixed(2)}` : ""} did="Each prompt is asked on real ChatGPT several times, in a fresh session with no memory. Web search is not forced, so a Run shows whether the prompt triggers a search on its own.">
+              <Panel {...panel("run")} note={progress && modal !== "run" ? <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-xs text-sky-900"><Loader2 className="h-3 w-3 shrink-0 animate-spin" /><span className="line-clamp-2">{progress}</span></p> : null} summary={latestRun ? `${scenarioRuns.length} ${scenarioRuns.length === 1 ? "Run" : "Runs"} · latest: ${okRuns} of ${runs.length} captures returned · $${spent.toFixed(2)}` : ""} did="Each prompt is asked on real ChatGPT several times, in a fresh session with no memory. Web search is not forced, so a Run shows whether the prompt triggers a search on its own.">
                 {scenarioRuns.length > 0 && (
                   <ul className="space-y-1 text-xs">
                     {scenarioRuns.map((r) => {
@@ -1110,7 +1077,7 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("topics")} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} ${perPersona ? "personas" : "prompts"}, others clearly named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
+              <Panel {...panel("topics")} note={analysis && modal !== "topics" ? <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-xs text-sky-900"><Loader2 className="h-3 w-3 shrink-0 animate-spin" /><span className="line-clamp-2">{typeof analysis === "string" ? analysis : "Working…"}</span></p> : null} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} ${perPersona ? "personas" : "prompts"}, others clearly named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
                 {scenarioRuns.length === 0 && <p className="text-xs text-muted-foreground">The results appear after the first Run.</p>}
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1137,6 +1104,7 @@ export default function FanOut() {
                   </div>
                 )}
               </Panel>
+              </div>
             </>
           )}
         </>
