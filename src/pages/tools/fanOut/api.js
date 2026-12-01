@@ -141,11 +141,14 @@ export async function clearGate(situationId, persona) {
 
 /** The company's list of actions, from every Scenario: articles to write and changes to make by hand. */
 export async function loadActions(companyId) {
-  return ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").limit(500), "Actions") || [];
-}
-
-export async function updateAction(id, patch) {
-  return ok(await supabase.from("fo_actions").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("*").single(), "Action");
+  // Every action of the company, read in pages so that none is missed.
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const page = ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").order("id").range(from, from + 999), "Actions") || [];
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return rows;
 }
 
 export async function loadRunDetail(id) {

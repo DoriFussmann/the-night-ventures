@@ -95,7 +95,7 @@ function PageList({ pages, n }) {
       {pages.map((p) => (
         <li key={p.url || p.domain} className="flex gap-2">
           <span className="w-20 shrink-0 tabular-nums text-muted-foreground">{p.runs} of {n}</span>
-          {p.url ? <a className="min-w-0 break-all text-foreground underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.url}</a> : <span className="text-foreground">{p.domain}</span>}
+          {/^https?:\/\//i.test(p.url || "") ? <a className="min-w-0 break-all text-foreground underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.url}</a> : <span className="break-all text-foreground">{p.url || p.domain}</span>}
         </li>
       ))}
     </ul>
