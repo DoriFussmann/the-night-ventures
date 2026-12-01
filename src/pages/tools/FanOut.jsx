@@ -55,13 +55,13 @@ import {
   situationRow,
   startRun,
   trackBrand,
-  updateAction,
   updateSituation,
   analyzePrompt,
   writePersonas,
   writePrompts,
   writeTakeaway,
   writeActions,
+  setActionStatus,
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
@@ -304,7 +304,7 @@ export default function FanOut() {
   const [score, setScore] = useState(null);
   const [actions, setActions] = useState([]); // the company's list of actions, from every Scenario
   const [analysis, setAnalysis] = useState("");
-  const [actionsWork, setActionsWork] = useState({ progress: "", missing: [] }); // step 6: working out the actions
+  const [actionsWork, setActionsWork] = useState({ progress: "", missing: [], note: "" }); // step 6: working out the actions
   const [lastRun, setLastRun] = useState({}); // situation id -> when it was last run
   const [reminderDays, setReminderDays] = useState(30);
   const stopRef = useRef(false);
@@ -798,22 +798,28 @@ export default function FanOut() {
 
   /* Step 6: the actions of this Scenario, worked out from the readings of its latest Run. */
   const doActions = () => guard("actions", async () => {
-    setActionsWork({ progress: `Working out the actions of ${situation.code}: reading your pages and wording the actions…`, missing: [] });
+    setActionsWork({ progress: `Working out the actions of ${situation.code}: reading your pages and wording the actions…`, missing: [], note: "" });
     try {
       const out = await writeActions(companyId, situation.id);
-      if (out.missing?.length) return setActionsWork({ progress: "", missing: out.missing });
+      if (out.missing?.length) return setActionsWork({ progress: "", missing: out.missing, note: "" });
       if (out.actions) setActions(out.actions);
-      setActionsWork({ progress: "", missing: [] });
+      setActionsWork({ progress: "", missing: [], note: out.partial ? `These actions are from a Run that was stopped: ${out.partial.answers} of ${out.partial.of} answers.` : "" });
     } catch (err) {
-      setActionsWork({ progress: "", missing: [] });
+      setActionsWork({ progress: "", missing: [], note: "" });
       throw err;
     }
   });
-  useEffect(() => setActionsWork({ progress: "", missing: [] }), [situation?.id]);
+  useEffect(() => setActionsWork({ progress: "", missing: [], note: "" }), [situation?.id]);
 
+  // Done, Decided, Dismiss, Reopen. A failure is shown in plain words; a reopen that meets an open entry with the same key merges into it.
   const changeAction = (id, patch) => guard("action-edit", async () => {
-    const row = await updateAction(id, patch);
-    setActions((list) => list.map((a) => (a.id === id ? row : a)));
+    try {
+      const out = await setActionStatus(companyId, id, patch.status);
+      if (out.actions) setActions(out.actions);
+      setActionsWork((w) => ({ ...w, note: out.merged ? out.message : w.note }));
+    } catch (err) {
+      throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : "This change could not be saved. Try again.");
+    }
   });
 
   const remove = () => guard("delete", async () => {
@@ -1142,6 +1148,7 @@ export default function FanOut() {
                   writing={busy === "actions"}
                   progress={actionsWork.progress}
                   missing={actionsWork.missing}
+                  note={actionsWork.note}
                   canWrite={Boolean(scoredRun?.prompts?.some((p) => p.persona))}
                   onReadFirst={scoredRun ? doAnalyze : null}
                 />

@@ -47,6 +47,8 @@ export const analyzePrompt = (companyId, scenarioRunId, promptId) => post("analy
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
 /** Works out the actions of one Scenario from the readings of its latest Run. Answers `missing` (persona names) when a reading is needed first. */
 export const writeActions = (companyId, situationId) => post("actions", companyId, { situationId });
+/** Done, Decided, Dismiss or Reopen. Reopening where an open entry with the same key exists merges into it (`merged`, `message`). Answers the company's list. */
+export const setActionStatus = (companyId, actionId, status) => post("action_status", companyId, { actionId, status });
 
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {

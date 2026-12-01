@@ -198,7 +198,7 @@ test('a search is counted only with searches of its own kind, and a search about
   assert.deepEqual(rec.byKind, { company: { answers: 0, retrieved: 0 }, compare: { answers: 1, retrieved: 0 }, options: { answers: 2, retrieved: 0 }, topic: { answers: 2, retrieved: 0 } })
 })
 
-test('a search that names one company and asks for no options checks that company; one that asks for options with names in mind compares', () => {
+test('a search that names one company and asks for no options checks that company; one that asks for options and names some compares', () => {
   const tracked = [...brands, { id: 'ovc', name: 'OpenVC', name_patterns: ['OpenVC'], domains: ['openvc.app'], is_own: false }, { id: 'cb', name: 'Crunchbase', name_patterns: ['Crunchbase'], domains: ['crunchbase.com'], is_own: false }]
   const names = ['OpenVC', 'Crunchbase', 'Signal', 'NFX']
   assert.equal(searchKind('OpenVC pricing 2026', names), 'company')

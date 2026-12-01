@@ -38,7 +38,13 @@ function Line({ label, by, children }) {
   );
 }
 
-const link = (p) => <a className="break-all underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.title && p.title !== p.domain ? p.title : p.url.replace(/^https?:\/\/(www\.)?/, "")}</a>;
+/** Only a web address (http or https) is a link; anything else that came from the data is shown as plain text. */
+export const isWebUrl = (u) => /^https?:\/\//i.test(String(u || "").trim());
+const link = (p) => {
+  const url = String(p?.url || "").trim();
+  const label = p?.title && p.title !== p.domain ? p.title : url.replace(/^https?:\/\/(www\.)?/, "");
+  return isWebUrl(url) ? <a className="break-all underline underline-offset-2" href={url} target="_blank" rel="noreferrer">{label}</a> : <span className="break-all">{label || url}</span>;
+};
 const pageList = (pages, of, max = 4) => (
   <ul className="space-y-0.5">
     {pages.slice(0, max).map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· {p.runs} of {of}</span></li>)}
@@ -743,7 +749,7 @@ function EarlierRow({ a, working, onChange, startOpen = false }) {
       </div>
       {open && (
         <div className="divide-y divide-border/60 border-t border-border px-3 pb-2">
-          <Line label={article ? "What to write" : "What to do"}>{a.what}{a.page && <span className="block">Page: <a className="break-all underline underline-offset-2" href={a.page} target="_blank" rel="noreferrer">{a.page}</a></span>}</Line>
+          <Line label={article ? "What to write" : "What to do"}>{a.what}{a.page && <span className="block">Page: {link({ url: a.page })}</span>}</Line>
           <Line label="Why" by="ai">{a.why || "–"}</Line>
           {(a.cover || []).length > 0 && <Line label="What to cover" by="ai"><ul className="list-disc space-y-0.5 pl-4">{a.cover.map((l) => <li key={l}>{l}</li>)}</ul></Line>}
           {(a.searches || []).length > 0 && <Line label="Searches it answers"><ul className="space-y-0.5 font-mono text-[11px]">{a.searches.map((q) => <li key={q}>{q}</li>)}</ul></Line>}
@@ -754,6 +760,7 @@ function EarlierRow({ a, working, onChange, startOpen = false }) {
   );
 }
 
+const DROP_NOTE = "The engine would now drop this: ";
 /** What the points of each kind of action are. */
 const POINTS_LABEL = { new_article: "What to cover", upgrade_article: "Changes", change_core_page: "Changes", add_core_page: "Sections", off_site: "What to ask for", decision: "Options" };
 
@@ -803,8 +810,9 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
           {!target && spec.target_title && <Line label="Aimed at">{spec.target_title}</Line>}
           <AimedAt searches={spec.searches || a.searches || []} />
           {(spec.rule || []).length > 0 && <Line label="The rule that made it"><ul className="space-y-0.5">{spec.rule.map((t) => <li key={t}>{t}</li>)}</ul></Line>}
-          {(spec.notes || []).length > 0 && <Line label="Found on the pages"><ul className="space-y-0.5">{spec.notes.map((t) => <li key={t}>{t}</li>)}</ul></Line>}
-          {(spec.winning_pages || []).length > 0 && <Line label="Pages used instead"><ul className="space-y-0.5">{spec.winning_pages.map((p) => <li key={p.url}><a className="break-all underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.url.replace(/^https?:\/\/(www\.)?/, "")}</a> <span className="text-muted-foreground">· cited in {p.runs} answers</span></li>)}</ul></Line>}
+          {(spec.notes || []).filter((t) => t.startsWith(DROP_NOTE)).map((t) => <p key={t} className="my-1 rounded-md bg-amber-50 px-2 py-1 text-amber-900">{t} {aiChip}</p>)}
+          {(spec.notes || []).filter((t) => !t.startsWith(DROP_NOTE)).length > 0 && <Line label="Found on the pages"><ul className="space-y-0.5">{spec.notes.filter((t) => !t.startsWith(DROP_NOTE)).map((t) => <li key={t}>{t}</li>)}</ul></Line>}
+          {(spec.winning_pages || []).length > 0 && <Line label="Pages used instead"><ul className="space-y-0.5">{spec.winning_pages.map((p) => <li key={p.url}>{link({ url: p.url })} <span className="text-muted-foreground">· cited in {p.runs} answers</span></li>)}</ul></Line>}
           {wins.map((w) => (
             <Line key={w.situation_id} label={`What works in ${w.code}`}>
               <ul className="space-y-0.5">{(w.pages || []).map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· cited in {p.answers} of {w.answers} answers</span></li>)}</ul>
@@ -833,7 +841,7 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
  * with the button that works out the actions of the open Scenario from its readings. The actions of the earlier
  * gap reading are listed under "Earlier", as they were.
  */
-export function ActionsBlock({ actions, situationId, situationCode = "", working, onChange, onWrite = null, writing = false, progress = "", missing = [], canWrite = true, onReadFirst = null, startOpen = false }) {
+export function ActionsBlock({ actions, situationId, situationCode = "", working, onChange, onWrite = null, writing = false, progress = "", missing = [], note = "", canWrite = true, onReadFirst = null, startOpen = false }) {
   const [all, setAll] = useState(true);
   const { groups, earlier } = groupActions(actions, { situationId, all });
   const here = actions.some((a) => a.key && (a.evidence || []).some((e) => e.situation_id === situationId));
@@ -857,6 +865,7 @@ export function ActionsBlock({ actions, situationId, situationCode = "", working
           {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
         </div>
       )}
+      {note && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{note}</p>}
       {elsewhere > 0 && (
         <div className="flex items-center gap-1 text-xs" role="group" aria-label="Which actions to show">
           <button type="button" className={`rounded border px-2 py-0.5 ${!all ? "border-foreground text-foreground" : "border-border text-muted-foreground"}`} aria-pressed={!all} onClick={() => setAll(false)}>This Scenario only</button>
