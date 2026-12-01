@@ -572,3 +572,14 @@ test('live fixes: a "why" that joins a count to a cause is said as two facts; th
   assert.ok(OTHERS_FACTS_NOTE.startsWith('Figures about other companies are the AI'))
   assert.ok(readFileSync(new URL('../src/pages/tools/fanOut/Results.jsx', import.meta.url), 'utf8').includes('{ai && <p className="py-1.5 text-muted-foreground">{OTHERS_FACTS_NOTE}</p>}'))
 })
+
+test('a reply cut off before its end still gives the actions it finished; one with nothing whole is refused', async () => {
+  const { parseActions, salvageActions } = await import('../lib/fan-out/actions.js')
+  const cands = [{ id: 'c1', type: 'upgrade_article' }, { id: 'c2', type: 'off_site' }, { id: 'c3', type: 'new_article' }]
+  const cut = '```json\n{\n  "actions": [\n    {"id": "c1", "keep": true, "type": "upgrade_article", "title": "Add a cost column", "what": "Add a column that says \\"cost\\" {per month}.", "points": ["one"], "why": "Cited in 3 of 15 answers."},\n    {"id": "c2", "keep": true, "type": "off_site", "title": "Get listed", "what": "Ask the owner.", "points": [], "why": "Cited in 11 of 15."},\n    {"id": "c3", "keep": true, "type": "new_article", "title": "Write a gui'
+  assert.deepEqual(salvageActions(cut).map((x) => x.id), ['c1', 'c2'])
+  const got = parseActions(cut, cands)
+  assert.deepEqual(got.map((x) => [x.id, x.keep]), [['c1', true], ['c2', true]])
+  assert.ok(got[0].what.includes('{per month}'))
+  assert.throws(() => parseActions('{"actions": [{"id": "c1", "title": "cut', cands))
+})

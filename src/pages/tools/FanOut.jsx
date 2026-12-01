@@ -803,7 +803,7 @@ export default function FanOut() {
       const out = await writeActions(companyId, situation.id);
       if (out.missing?.length) return setActionsWork({ progress: "", missing: out.missing, note: "" });
       if (out.actions) setActions(out.actions);
-      setActionsWork({ progress: "", missing: [], note: out.partial ? `These actions are from a Run that was stopped: ${out.partial.answers} of ${out.partial.of} answers.` : "" });
+      setActionsWork({ progress: "", missing: [], note: [out.partial ? `These actions are from a Run that was stopped: ${out.partial.answers} of ${out.partial.of} answers.` : "", out.unworded || ""].filter(Boolean).join(" ") });
     } catch (err) {
       setActionsWork({ progress: "", missing: [], note: "" });
       throw err;
