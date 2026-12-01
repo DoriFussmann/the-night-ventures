@@ -422,7 +422,7 @@ test('the takeaway speaks of personas when the results are read by persona', () 
   assert.ok(takeawayOk('Rupert is named in 50% of answers. RivalCo is named in 15 of 15 answers for the persona Cost. Work on that persona first.', facts))
   assert.equal(plainTakeaway(score, results), 'Rupert is named in 50% of the answers (15 of 30). No tracked brand is named more often. The persona to work on first is "Cost": Rupert is named in 0 of 15 answers, RivalCo in 15 of 15.')
   const fine = promptResults(prompts.slice(0, 3), runs.slice(0, 15), brands)
-  assert.ok(takeawayFacts(scoreRuns(runs.slice(0, 15), brands), fine).includes('There is no persona where another company is named in more answers than the company'))
+  assert.ok(takeawayFacts(scoreRuns(runs.slice(0, 15), brands), fine).includes('There is no persona where Rupert should have been named and is not, and none where another company is named in more answers'))
   assert.ok(plainTakeaway(scoreRuns(runs.slice(0, 15), brands), fine).endsWith('There is no persona where another company is named in more answers.'))
 })
 

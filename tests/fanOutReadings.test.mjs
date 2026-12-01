@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS } from '../lib/fan-out/core.js'
 import {
+  ownVoice,
   READING_VERSION,
   behindFacts,
   buildBehindPrompt,
@@ -232,4 +233,18 @@ test('review fixes: a gap reading saved before outcomes stays current; "why you 
   assert.equal(readingCurrent({ ...old, close: true }, p('retrieved')), false)
   assert.equal(readingCurrent(old, p('behind')), false) // now named, behind: it gets the new reading
   assert.equal(readingCurrent(old, p('not_ours')), false)
+})
+
+test('reservations are doubts about the company, not every line with "not" or "rather than"', () => {
+  const own = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
+  const a = (answer) => ({ id: Math.random(), status: 'ok', answer, brands: [], brand_entities: [], cited: [], search_results: [], fan_out: [] })
+  const v = ownVoice([
+    a('My pick: Rupert would be my first call. It does the research and outreach rather than simply selling you software.'),
+    a('Caution: Rupert launched in 2026, so I would verify closed-round references before signing.'),
+    a('Rupert charges a flat fee rather than taking a cut of the raise.'),
+    a('Rupert does not negotiate terms or close your round for you.'),
+  ], [own], { reservations: 4, descriptions: 6 })
+  assert.equal(v.reservations.length, 2)
+  assert.ok(v.reservations.some((x) => /launched in 2026/.test(x)) && v.reservations.some((x) => /does not negotiate/.test(x)))
+  assert.ok(v.descriptions.some((x) => /rather than simply selling/.test(x)) && v.descriptions.some((x) => /flat fee rather than/.test(x)))
 })
