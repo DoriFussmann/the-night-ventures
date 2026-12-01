@@ -40,19 +40,20 @@ test('the seven outcomes, with their ties', () => {
   assert.equal(outcomeOf(R({ x: 5, rival: 6 })), 'behind')
   assert.equal(outcomeOf(R({ x: 9, rival: 10 })), 'behind')
   // 4. Not ours: named in fewer than 5, and the user confirmed it. An "ours" answer changes nothing.
-  const split = { notRetrieved: 9, retrieved: 3, cited: 2 }
+  const split = { notRetrieved: 11, retrieved: 2, cited: 1 }
   assert.equal(outcomeOf(R({ x: 4, rival: 12, states: split }), { verdict: 'not_ours', reason: 'We do not work on a success fee.' }), 'not_ours')
   assert.equal(outcomeOf(R({ x: 4, rival: 12, states: split }), { verdict: 'ours' }), 'not_retrieved')
   // A gate does not apply where the company is named.
   assert.equal(outcomeOf(R({ x: 5, rival: 4 }), { verdict: 'not_ours' }), 'leads')
-  // 5–7. Should have been named: the state of most of the answers that do not name it.
+  // 5–7. Should have been named: the furthest step its pages reached in at least 5 of 15 answers.
   assert.equal(outcomeOf(R({ x: 1, rival: 12, states: split })), 'not_retrieved')
   assert.equal(outcomeOf(R({ x: 1, rival: 12, states: { notRetrieved: 3, retrieved: 9, cited: 2 } })), 'retrieved')
   assert.equal(outcomeOf(R({ x: 1, rival: 12, states: { notRetrieved: 2, retrieved: 3, cited: 9 } })), 'cited')
-  // On a tie the state further along wins.
-  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 7, retrieved: 7, cited: 1 } })), 'retrieved')
-  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 5, retrieved: 5, cited: 5 } })), 'cited')
-  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 7, retrieved: 1, cited: 7 } })), 'cited')
+  // The furthest step counts, not the most common one: in the results of 9 answers is "retrieved", though 6 never saw it.
+  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 6, retrieved: 4, cited: 5 } })), 'cited')
+  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 8, retrieved: 5, cited: 2 } })), 'retrieved')
+  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 10, retrieved: 1, cited: 4 } })), 'retrieved')
+  assert.equal(outcomeOf(R({ x: 0, rival: 12, states: { notRetrieved: 11, retrieved: 2, cited: 2 } })), 'not_retrieved')
   // 4 of 14 is under the line (5).
   assert.equal(outcomeOf(R({ x: 4, runs: 14, rival: 2, states: { notRetrieved: 10, retrieved: 0, cited: 0 } })), 'not_retrieved')
   // No own brand: no outcome.
@@ -83,7 +84,7 @@ test('the user\'s answer to "should the company have been named?" changes the ou
     found: p.persona === 'new' && p.style === 'polished' ? [HOME] : [],
   })))
   const rs = promptResults(prompts, runs, brands)
-  assert.deepEqual(rs.map((r) => [r.persona, r.outcome, r.gate]), [['new', 'not_retrieved', null], ['cost', 'cited', null], ['quality', 'leads', null]])
+  assert.deepEqual(rs.map((r) => [r.persona, r.outcome, r.gate]), [['new', 'retrieved', null], ['cost', 'cited', null], ['quality', 'leads', null]])
   assert.deepEqual(rs[0].states, { notRetrieved: 10, retrieved: 5, cited: 0 })
   assert.deepEqual(rs.map(asksIfOurs), [true, true, false])
   const gates = [{ persona: 'cost', verdict: 'not_ours', reason: 'We do not work on a success fee.', decided_at: '2026-11-30T10:00:00Z' }]
@@ -91,16 +92,16 @@ test('the user\'s answer to "should the company have been named?" changes the ou
   assert.equal(gateOf(gates, undefined), null)
   // Given with the results, or applied afterwards: the same.
   const gated = promptResults(prompts, runs, brands, { gates })
-  assert.deepEqual(gated.map((r) => r.outcome), ['not_retrieved', 'not_ours', 'leads'])
+  assert.deepEqual(gated.map((r) => r.outcome), ['retrieved', 'not_ours', 'leads'])
   assert.deepEqual(gated[1].gate, { verdict: 'not_ours', reason: 'We do not work on a success fee.', decided_at: '2026-11-30T10:00:00Z' })
   assert.deepEqual(withOutcomes(rs, gates).map((r) => r.outcome), gated.map((r) => r.outcome))
   const run = { id: 'run1', prompts: rs, rollup: rollup(rs) }
-  assert.deepEqual(run.rollup.outcomes, { none: 0, leads: 1, behind: 0, not_ours: 0, not_retrieved: 1, retrieved: 0, cited: 1 })
+  assert.deepEqual(run.rollup.outcomes, { none: 0, leads: 1, behind: 0, not_ours: 0, not_retrieved: 0, retrieved: 1, cited: 1 })
   const after = applyGates(run, gates)
-  assert.deepEqual(after.rollup.outcomes, { none: 0, leads: 1, behind: 0, not_ours: 1, not_retrieved: 1, retrieved: 0, cited: 0 })
+  assert.deepEqual(after.rollup.outcomes, { none: 0, leads: 1, behind: 0, not_ours: 1, not_retrieved: 0, retrieved: 1, cited: 0 })
   assert.equal(after.rollup.behind, run.rollup.behind) // the earlier keys are kept and unchanged
-  assert.equal(outcomeRollupLine(run.rollup), 'You lead 1 · Should have been named 2 (not retrieved 1; cited, not named 1)')
-  assert.equal(outcomeRollupLine(after.rollup), 'You lead 1 · Should have been named 1 (not retrieved 1) · Not ours 1')
+  assert.equal(outcomeRollupLine(run.rollup), 'You lead 1 · Should have been named 2 (retrieved, not a source 1; cited, not named 1)')
+  assert.equal(outcomeRollupLine(after.rollup), 'You lead 1 · Should have been named 1 (retrieved, not a source 1) · Not ours 1')
   // Undone: back to "should have been named".
   assert.equal(applyGates(after, []).prompts[1].outcome, 'cited')
   // No own brand: no outcome, nothing counted.
