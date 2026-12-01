@@ -1154,8 +1154,8 @@ export default function FanOut() {
                 />
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
-                    <Button type="button" size="sm" variant="outline" disabled={working || Boolean(analysis)} onClick={downloadReport}><Download className="mr-1.5 h-3.5 w-3.5" />Download summary (.md)</Button>
-                    <span className="text-muted-foreground">Everything for this Scenario in one Markdown file: Situation, Personas, Prompts, the Run, the results, and these actions.</span>
+                    <Button type="button" size="sm" variant="outline" disabled={working || Boolean(analysis)} onClick={downloadReport}><Download className="mr-1.5 h-3.5 w-3.5" />Download report (.md)</Button>
+                    <span className="text-muted-foreground">Steps 1 to 6 of this Scenario in one Markdown file, these actions included. The same file as the download in step 5.</span>
                   </div>
                 )}
               </Panel>
