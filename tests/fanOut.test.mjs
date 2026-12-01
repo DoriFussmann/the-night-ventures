@@ -35,9 +35,8 @@ import {
   promptIssues,
   promptLabel,
   promptSort,
-  renameForFields,
-  renumberName,
   scenarioName,
+  cleanName,
   scenarioNumber,
   scrubNames,
   situationInputs,
@@ -146,23 +145,17 @@ test('a Scenario is new-format once it has an Intent; an earlier one is pre-fill
   assert.equal(personLine({ description: 'd', persona: { who: 'A founder.', where_they_stand: '7 customers.', location: 'Austin, Texas' } }), 'A founder. 7 customers. Located in Austin, Texas.')
 })
 
-test('a Scenario name is "number | Title Case Name | Intent: Label" and follows the Intent; an earlier name moves to it', () => {
+test('a Scenario name is the person and the moment only: no number, no Intent; earlier names are cleaned', () => {
   assert.equal(titleCase('founder ready to raise funding round'), 'Founder Ready to Raise Funding Round')
   assert.equal(titleCase('the CEO of a B2B SaaS, in a hurry'), 'The CEO of a B2B SaaS, in a Hurry')
-  const name = scenarioName({ number: 1, name: 'founder ready to raise funding round.', intent: 'discovery' })
-  assert.equal(name, '1 | Founder Ready to Raise Funding Round | Intent: Discovery')
-  // Formatting a name that is already in the form does not double it.
-  assert.equal(scenarioName({ number: 4, name, intent: 'decision' }), '4 | Founder Ready to Raise Funding Round | Intent: Decision')
-  assert.equal(scenarioName({ number: 2, name: 'Solo CEO | no income', intent: 'nonsense' }), '2 | Solo CEO No Income | Intent: –')
-  assert.equal(scenarioName({ number: 3, name: '3 | Old One | Stage: Exploring | Direction: Recommend', intent: 'comparison' }), '3 | Old One | Intent: Comparison')
-  assert.equal(renameForFields(name, 'comparison'), '1 | Founder Ready to Raise Funding Round | Intent: Comparison')
-  assert.equal(renameForFields('2 | Founder | Stage: Comparing | Direction: Recommend', 'comparison'), '2 | Founder | Intent: Comparison')
-  assert.equal(renameForFields('My own name', 'comparison'), 'My own name')
+  assert.equal(scenarioName({ name: 'founder ready to raise funding round.' }), 'Founder Ready to Raise Funding Round')
+  assert.equal(scenarioName({ name: 'Solo CEO | no income' }), 'Solo CEO, No Income')
+  assert.equal(scenarioName({ name: '' }), 'Untitled')
+  assert.equal(cleanName('3 | Founder Choosing a Fundraising Support Service _ Prefers Fixed Fee | Intent: Decision'), 'Founder Choosing a Fundraising Support Service, Prefers Fixed Fee')
+  assert.equal(cleanName('2 | Founder | Stage: Comparing | Direction: Recommend'), 'Founder')
+  assert.equal(cleanName('Founder Ready | Intent: Decision'), 'Founder Ready')
+  assert.equal(cleanName('My own name'), 'My own name')
   assert.equal(scenarioNumber('F012'), 12)
-  // The leading number is the Scenario's serial number, whatever was typed.
-  assert.equal(renumberName(name, 7), '7 | Founder Ready to Raise Funding Round | Intent: Discovery')
-  assert.equal(renumberName('Founder Ready | Intent: Decision', 3), '3 | Founder Ready | Intent: Decision')
-  assert.equal(renumberName('My own name', 3), 'My own name')
 })
 
 test('the name and closeness check reads the bank, carries no brand, and keeps at most three close ones from the bank only', () => {
