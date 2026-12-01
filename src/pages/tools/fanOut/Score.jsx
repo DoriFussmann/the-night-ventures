@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, ExternalLink, EyeOff, Loader2, Plus, Search 
 import { Button } from "@/components/ui/button";
 import { FORM_LABELS, TYPE_ORDER } from "../../../../lib/fan-out/core.js";
 import { MENTION_LABELS, brandKey } from "../../../../lib/fan-out/score.js";
+import { SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE } from "../../../../lib/fan-out/results.js";
 
 const inputClass = "h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
@@ -119,6 +120,70 @@ function BrandBars({ brands }) {
 const pct = (v) => (v ? `${v.pct}%` : "–");
 
 /**
+ * What ChatGPT searched, by theme: the wording run most, its kind, and over the answers in which it ran, in how
+ * many a page of the company was retrieved, cited, and the company named. `rec` is a `searchRecord`.
+ */
+export function SearchTable({ rec, max = 10 }) {
+  const [all, setAll] = useState(false);
+  const themes = rec?.themes || [];
+  if (!themes.length) return <p className="text-muted-foreground">ChatGPT ran no web search in these answers.</p>;
+  const shown = all ? themes : themes.slice(0, max);
+  const of = (v, t) => (rec.hasOwn ? `${v} of ${t.answers}` : "–");
+  return (
+    <div className="space-y-1.5">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-left text-xs">
+          <thead className="text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="py-1.5 pr-2 font-normal">Search</th>
+              <th className="py-1.5 pr-2 font-normal">Kind</th>
+              <th className="py-1.5 pr-2 font-normal">Answers</th>
+              <th className="py-1.5 pr-2 font-normal">Page retrieved</th>
+              <th className="py-1.5 pr-2 font-normal">Page cited</th>
+              <th className="py-1.5 pr-2 font-normal">You named</th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums text-foreground">
+            {shown.map((t) => (
+              <tr key={t.query} className="border-b border-border/60 align-top">
+                <td className="py-1.5 pr-2 font-mono text-[11px]" title={t.wordings.length > 1 ? t.wordings.join("\n") : undefined}>{t.query}{t.wordings.length > 1 && <span className="font-sans text-muted-foreground"> · {t.wordings.length} wordings</span>}</td>
+                <td className="whitespace-nowrap py-1.5 pr-2">{SEARCH_KINDS[t.kind]?.label}</td>
+                <td className="py-1.5 pr-2">{t.answers}</td>
+                <td className="py-1.5 pr-2">{of(t.retrieved, t)}</td>
+                <td className="py-1.5 pr-2">{of(t.cited, t)}</td>
+                <td className="py-1.5 pr-2">{of(t.named, t)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {themes.length > max && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show all ${themes.length} searches`}</button>}
+      <p className="text-muted-foreground">{SEARCH_NOTE} Searches worded nearly the same are one line.</p>
+      <ul className="space-y-0.5 text-muted-foreground">{SEARCH_KIND_KEYS.map((k) => <li key={k}><span className="text-foreground">{SEARCH_KINDS[k].label}:</span> {SEARCH_KINDS[k].meaning}</li>)}</ul>
+    </div>
+  );
+}
+
+/** What ChatGPT searched over a whole Run: by kind, then every search. Collapsed. */
+function RunSearches({ rec }) {
+  if (!rec || !rec.n) return null;
+  return (
+    <Fold title="What ChatGPT searched" figure={`${rec.themes.length} ${rec.themes.length === 1 ? "search" : "searches"} · ChatGPT searched in ${rec.searched} of ${rec.n} answers`}>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {SEARCH_KIND_KEYS.map((k) => (
+          <div key={k} className="rounded-md border border-border px-3 py-2">
+            <p className="text-muted-foreground">{SEARCH_KINDS[k].label}</p>
+            <p className="mt-0.5 text-2xl font-medium tabular-nums leading-none text-foreground">{rec.byKind[k].answers} <span className="text-xs font-normal text-muted-foreground">of {rec.n} answers ran one</span></p>
+            {rec.hasOwn && <p className="mt-1 text-muted-foreground">Your page retrieved in {rec.byKind[k].retrieved} of them</p>}
+          </div>
+        ))}
+      </div>
+      <SearchTable rec={rec} />
+    </Fold>
+  );
+}
+
+/**
  * The first card of the summary: where the brand stands. Numbers and bars up front; everything
  * that needs sentences is in a collapsed panel with its heading and key figure in the title.
  * Counted by the app from the stored answers. Only "Recommended" rests on an AI label.
@@ -166,7 +231,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
               <p className="pt-1 text-xs font-medium text-foreground">Did ChatGPT reach your pages? <span className="font-normal text-muted-foreground">· over all {run.reach.n} answers, whether or not you were named</span></p>
               <div className="grid gap-2 sm:grid-cols-3">
                 <ReachTile label="Searched the web" hint="search is not forced" value={run.reach.searched} />
-                <ReachTile label="Your page retrieved" hint="found by ChatGPT, cited or not" value={run.reach.found} pages={run.reach.found.pages.length} />
+                <ReachTile label="Your page retrieved" hint="in the search results, cited or not" value={run.reach.found} pages={run.reach.found.pages.length} />
                 <ReachTile label="Your page cited" hint="used as a source" value={run.reach.cited} pages={run.reach.cited.pages.length} />
               </div>
               {run.reach.found.pages.length > 0 && (
@@ -174,7 +239,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
                   {run.reach.cited.pages.length > 0 && <><p className="font-medium text-foreground">Cited</p><PageList pages={run.reach.cited.pages} n={run.reach.n} /></>}
                   <p className="font-medium text-foreground">Retrieved (cited or not)</p>
                   <PageList pages={run.reach.found.pages} n={run.reach.n} />
-                  <p className="text-muted-foreground">Retrieved and not cited means ChatGPT found the page and passed it over: the page is the thing to fix. Never retrieved means there is nothing of yours for what it searched: that calls for an article.</p>
+                  <p className="text-muted-foreground">Retrieved means the page was in the search results ChatGPT got back; cited means it was among the sources of the answer. Retrieved, not a source: in the results, not among the sources. We cannot see whether ChatGPT opened or read a page.</p>
                 </Fold>
               )}
             </>
@@ -203,6 +268,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
       )}
 
       <div className="space-y-1.5">
+        <RunSearches rec={run.searchRecord} />
         {run.legacy && <Fold title="Not a Baseline" figure="these runs were made before Baselines existed"><p className="text-foreground">They are scored here for reference, but they are not a Baseline: the next Run is.</p></Fold>}
         {run.status === "running" && <Fold title="This Run is not finished" figure={`the numbers cover the ${s.runs} runs that have returned`} tone="border-sky-300"><p className="text-foreground">Continue or end the Run in step 4. The summary is complete once it is closed.</p></Fold>}
         {data.intent === "discovery" && <Fold title="Intent is Discovery" figure="answers often name no companies"><p className="text-foreground">These prompts ask what the options are and how people solve this. ChatGPT often answers that without naming companies, and that shows as &quot;no companies recommended&quot;. A low Mentioned score for every brand is expected here.</p></Fold>}

@@ -113,6 +113,28 @@ export async function aliasOwnBrand(companyId, name) {
   return ok(await supabase.from("pt_brands").update({ name_patterns: names }).eq("id", own.id).select("id, name, name_patterns").single(), "Brand");
 }
 
+/** The user's answers to "should the company have been named here?" for a Scenario, one per persona. */
+export async function loadGates(situationId) {
+  return ok(await supabase.from("fo_gates").select("persona, verdict, reason, decided_at").eq("situation_id", situationId), "Answers") || [];
+}
+
+/**
+ * Saves the answer for one persona of a Scenario ("ours", or "not_ours" with a reason of at most 200 characters).
+ * It holds for every Run of the Scenario.
+ */
+export async function saveGate(companyId, situationId, persona, verdict, reason = "") {
+  if (!["ours", "not_ours"].includes(verdict)) throw new Error("Unknown answer");
+  const why = String(reason || "").trim().slice(0, 200);
+  if (verdict === "not_ours" && !why) throw new Error("Say in a few words why this is not something you offer.");
+  const row = { company_id: companyId, situation_id: situationId, persona, verdict, reason: why, decided_at: new Date().toISOString() };
+  return ok(await supabase.from("fo_gates").upsert(row, { onConflict: "situation_id,persona" }).select("persona, verdict, reason, decided_at").single(), "Answer");
+}
+
+/** Takes back the answer for one persona: it counts again as "should have been named". */
+export async function clearGate(situationId, persona) {
+  ok(await supabase.from("fo_gates").delete().eq("situation_id", situationId).eq("persona", persona), "Answer");
+}
+
 /** The company's list of actions, from every Scenario: articles to write and changes to make by hand. */
 export async function loadActions(companyId) {
   return ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").limit(500), "Actions") || [];
