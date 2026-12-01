@@ -416,13 +416,14 @@ test('the takeaway speaks of personas when the results are read by persona', () 
   const score = scoreRuns(runs, brands)
   const results = promptResults(prompts, runs, brands)
   const facts = takeawayFacts(score, results)
-  assert.ok(facts.includes('Personas: 2 read. Rupert is the brand named most on 1; others are clearly named more on 1; 0 are close calls; ChatGPT names no companies on 0'))
+  // Personas are counted by outcome: no close calls.
+  assert.ok(facts.includes('Personas: 2 read. By outcome: You lead 1 · Should have been named 1 (not retrieved 1)'))
   assert.ok(facts.includes('The largest gap: persona "Cost": Rupert is named in 0 of 15 answers; named most: RivalCo (15 of 15)'))
   assert.ok(takeawayOk('Rupert is named in 50% of answers. RivalCo is named in 15 of 15 answers for the persona Cost. Work on that persona first.', facts))
   assert.equal(plainTakeaway(score, results), 'Rupert is named in 50% of the answers (15 of 30). No tracked brand is named more often. The persona to work on first is "Cost": Rupert is named in 0 of 15 answers, RivalCo in 15 of 15.')
   const fine = promptResults(prompts.slice(0, 3), runs.slice(0, 15), brands)
-  assert.ok(takeawayFacts(scoreRuns(runs.slice(0, 15), brands), fine).includes('There is no clear gap: no persona where others are clearly named more. Nothing here calls for action'))
-  assert.ok(plainTakeaway(scoreRuns(runs.slice(0, 15), brands), fine).endsWith('There is no persona where others are clearly named more.'))
+  assert.ok(takeawayFacts(scoreRuns(runs.slice(0, 15), brands), fine).includes('There is no persona where another company is named in more answers than the company'))
+  assert.ok(plainTakeaway(scoreRuns(runs.slice(0, 15), brands), fine).endsWith('There is no persona where another company is named in more answers.'))
 })
 
 test('a persona keeps its key when every answer to its first prompt failed in a Run', () => {
