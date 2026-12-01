@@ -89,7 +89,7 @@ export function case1() {
 
 /* ---------- (2) all six should have named the company ---------- */
 
-export function case2() {
+export function case2({ tweak = null } = {}) {
   const brands = [OWN, OPENVC, FOUNDERSUITE]
   const runs = []
   const ovc = 'OpenVC is a free investor database where founders filter funds by stage.'
@@ -140,6 +140,7 @@ export function case2() {
       found: [CONSULT, OPENVC_HOME],
     }))
   }
+  if (tweak) runs.forEach((r, i) => Object.assign(r, tweak(r, i) || {}))
   const results = promptResults(prompts, runs, brands)
   const homeRead = { url: HOME.url, domain: 'heyrupert.com', role: 'own_home', ok: true, text: 'Rupert researches investors and writes the outreach. The founder approves every message.' }
   const readings = results.map((r) => {

@@ -583,3 +583,44 @@ test('a reply cut off before its end still gives the actions it finished; one wi
   assert.ok(got[0].what.includes('{per month}'))
   assert.throws(() => parseActions('{"actions": [{"id": "c1", "title": "cut', cands))
 })
+
+test('a company searched by name that is not tracked: one decision for the Scenario, no "alternatives" article', async () => {
+  const { untrackedKey } = await import('../lib/fan-out/actions.js')
+  // OpenVC is named in the answers and is not on the tracked list.
+  const c = case2({ tweak: (r) => ({ brand_entities: [...r.brand_entities, { name: 'OpenVC' }] }) })
+  const got = scenarioCandidates({ ...c, brands: c.brands.filter((b) => b.name !== 'OpenVC'), inventory: c.inventory.filter((p) => p.url !== ALT.url) })
+  assert.ok(!got.some((x) => x.rules.includes('E2') && x.spec.brand === 'OpenVC'))
+  assert.ok(!got.some((x) => x.key === altKey('OpenVC')))
+  const d = got.filter((x) => x.key === untrackedKey('sit-2', ['OpenVC']))
+  assert.equal(d.length, 1)
+  assert.deepEqual([d[0].type, d[0].fixedTitle, d[0].spec.names], ['decision', 'Competitor or not: OpenVC', ['OpenVC']])
+  assert.ok(d[0].ruleTexts[0].includes('none is on the list of tracked competitors'))
+  // Tracked, as in the case itself: no such decision.
+  assert.ok(!scenarioCandidates(case2()).some((x) => x.key.startsWith('decision:untracked-names:')))
+  // It is never cut by the cap.
+  assert.ok(prepareCandidates(got, 1).some((x) => x.key === untrackedKey('sit-2', ['OpenVC'])))
+  // Other names later: another key, so a dismissed decision does not hide them.
+  assert.notEqual(untrackedKey('sit-2', ['OpenVC']), untrackedKey('sit-2', ['Carta', 'OpenVC']))
+})
+
+test('searches about a topic: at most two new articles a Scenario, none about a named company, and an article that came back is upgraded instead', async () => {
+  const { E3_TOPIC_MAX } = await import('../lib/fan-out/actions.js')
+  const topic = (r, i) => {
+    if (!/^new-/.test(r.prompt_id)) return /^knows-/.test(r.prompt_id) && Number(r.id.split('-a')[1]) % 3 === 0 ? { fan_out: ['Y Combinator standard deal terms guidance'], brand_entities: [...r.brand_entities, { name: 'Y Combinator' }], answer: `${r.answer}\nY Combinator runs an accelerator.` } : null
+    const k = i % 15
+    return { fan_out: [k < 6 ? 'how to raise a seed round guidance' : k < 11 ? 'SAFE legal fees guidance for founders' : 'SEC broker dealer rules guidance'] }
+  }
+  const c = case2({ tweak: topic })
+  const got = scenarioCandidates(c)
+  const topics = got.filter((x) => x.spec.topic)
+  assert.equal(E3_TOPIC_MAX, 2)
+  assert.deepEqual(topics.map((x) => [x.type, x.target.title, x.answers]), [['new_article', 'how to raise a seed round guidance', 6], ['new_article', 'SAFE legal fees guidance for founders', 5]])
+  assert.ok(topics[0].ruleTexts[0].includes('Set "keep" to false when the search is about another company'))
+  assert.ok(!got.some((x) => ['new_article', 'add_core_page'].includes(x.type) && (/combinator/i.test(x.target.title) || x.searches.some((q) => /combinator/i.test(q)))))
+  // The consultant article came back in 3 of the 6 answers where the first search ran: it is upgraded, no new article beside it.
+  const back = case2({ tweak: (r, i) => { const t = topic(r, i); return t && /^new-/.test(r.prompt_id) && i % 15 < 3 ? { ...t, search_results: [...r.search_results, CONSULT] } : t } })
+  const got2 = scenarioCandidates(back)
+  assert.ok(!got2.some((x) => x.spec.topic && x.target.title === 'how to raise a seed round guidance'))
+  const up = got2.find((x) => x.rules.includes('E3') && x.key === pageKey('upgrade_article', CONSULT.url))
+  assert.ok(up && up.ruleTexts[0].includes('was in the search results of 3 of them'))
+})
