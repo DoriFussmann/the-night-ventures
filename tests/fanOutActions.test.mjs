@@ -1,0 +1,372 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { DEFAULT_SETTINGS, PROMPT_KEYS, mergeSettings, placeholders } from '../lib/fan-out/core.js'
+import { READING_VERSION, absentChecks, absentRoutes, isArticle, ownInventory, promptResults } from '../lib/fan-out/results.js'
+import {
+  ACTION_KINDS,
+  ACTION_KIND_KEYS,
+  MAX_PER_SCENARIO,
+  MONITOR_KEY,
+  PROOF_KEY,
+  RULE_ORDER,
+  altKey,
+  buildActionsPrompt,
+  finalizeActions,
+  groupActions,
+  inMindKey,
+  isNewAction,
+  pageKey,
+  parseActions,
+  planActionWrites,
+  prepareCandidates,
+  readingsMissing,
+  sameKey,
+  scenarioCandidates,
+  themeKey,
+} from '../lib/fan-out/actions.js'
+import { ALT, ARTICLE, CASES, CONSULT, FOUNDERSUITE, HOW, LIST, OPENVC, OPENVC_HOME, OWN, case1, case2, prompts, replyFor } from './fixtures/fanOutActionsCases.mjs'
+
+const summary = (cs) => cs.map((c) => [c.rules.join('+'), c.type, c.key])
+const run = (c, reply = replyFor) => {
+  const cands = prepareCandidates(scenarioCandidates(c))
+  return { cands, finals: finalizeActions(cands, parseActions(typeof reply === 'function' ? reply(cands) : reply, cands), { company: 'Rupert' }) }
+}
+
+/* ---------- a small Scenario of one persona, for the rules one by one ---------- */
+
+const page = (url, title = '') => ({ url, domain: new URL(url).hostname, title })
+const FS_PRICING = page('https://www.foundersuite.com/pricing', 'Foundersuite pricing')
+const SUBJECT = page('https://heyrupert.com/investor-outreach-services', 'Investor outreach services for founders')
+let k = 0
+const cap = (i, { answer = 'OpenVC is a free investor database.\nFoundersuite is a CRM.', searches = [], cited = [], found = [] } = {}) => ({ id: `x${(k += 1)}`, status: 'ok', prompt_id: `cost-${['polished', 'everyday', 'rough'][i % 3]}`, answer, brand_entities: [], fan_out: searches, cited, search_results: found, searched: searches.length > 0 })
+function oneScenario(runs, { brands = [OWN, OPENVC, FOUNDERSUITE], analysis = {}, inventory = [], gates = [] } = {}) {
+  const results = promptResults(prompts, runs, brands, { gates })
+  const readings = results.map((r) => ({ id: `res-${r.persona}`, prompt_id: r.promptId, verdict: r.verdict, v: READING_VERSION, analysis: { outcome: r.outcome, v: READING_VERSION, kind: r.outcome === 'behind' ? 'behind' : r.outcome === 'leads' ? 'works' : 'absent', facts: r.absent || {}, checks: { pages: [], cited: null }, ...analysis } }))
+  return { situation: { id: 'sit-x', code: 'F020', title: 'X' }, runId: 'run-x', results, readings, runs, brands, inventory }
+}
+const fifteen = (f) => Array.from({ length: 15 }, (_, i) => cap(i, f(i)))
+
+test('rule A: personas that lead give one monitor per Scenario, written by the app with the record of what works', () => {
+  const c = case1()
+  const cands = prepareCandidates(scenarioCandidates(c))
+  const mon = cands.filter((x) => x.type === 'monitor')
+  assert.equal(mon.length, 1)
+  assert.deepEqual([mon[0].key, mon[0].id, mon[0].target.url, mon[0].evidence.length], [MONITOR_KEY, '', HOW.url, 5])
+  const win = mon[0].spec.wins[0]
+  assert.deepEqual([win.code, win.personas.length, win.answers, win.pages[0].url, win.pages[0].answers], ['F010', 5, 75, HOW.url, 60])
+  assert.equal(win.reasons[0].lesson, 'The page says who approves each message.')
+  // Not sent to the AI; written by the app.
+  assert.ok(!buildActionsPrompt({ candidates: cands }).includes('monitor ('))
+  const f = finalizeActions(cands, [], { company: 'Rupert' }).find((x) => x.type === 'monitor')
+  assert.equal(f.title, 'Keep what works')
+  assert.ok(f.what.startsWith(`Keep these pages as they are: ${HOW.url}.`) && f.why.includes('Rupert leads in 5 personas') && f.spec.worded_by === 'app')
+})
+
+test('rule B: named, behind: a point not on the page, a reservation about proof, a limit of the offer; the drop search goes on them', () => {
+  const c = case1()
+  const raw = scenarioCandidates(c).filter((x) => x.rules.includes('B'))
+  // "Founded by …" is on the page: no action. The playbook is not: an action on the page cited most, that may become a decision.
+  const point = raw.filter((x) => x.allowDecision)
+  assert.equal(point.length, 1)
+  assert.deepEqual([point[0].type, point[0].target.url, point[0].key], ['change_core_page', HOW.url, pageKey('change_core_page', HOW.url)])
+  assert.ok(point[0].ruleTexts[0].includes('institutional-quality fundraising materials and a playbook') && point[0].decisionHint.includes('ChatGPT credits RivalCo with it'))
+  // Both reservations are about proof by others: one off-site action, and (a page of proof cited in 1 of 15) one change to bring it onto the page cited.
+  assert.equal(raw.filter((x) => x.key === PROOF_KEY).length, 1)
+  assert.deepEqual(raw.find((x) => x.key === PROOF_KEY).evidence[0].quotes.length, 2)
+  const bring = raw.filter((x) => x.spec.proof_page === CASES.url)
+  assert.ok(bring.length >= 1 && bring.every((x) => x.key === pageKey('change_core_page', HOW.url)))
+  // The drop search is the search they are aimed at, word for word.
+  assert.ok(raw.every((x) => x.searches[0] === 'investor outreach firm verifiable track record'))
+  assert.ok(raw[0].evidence[0].line.includes('named in 1 of 4 answers where this search ran; 8 of 11 elsewhere'))
+  // A reservation that is a limit of the offer is a decision.
+  const limit = { ...c, readings: c.readings.map((r) => (r.analysis.kind === 'behind' ? { ...r, analysis: { ...r.analysis, aboutUs: [{ point: 'Rupert does not promise warm introductions.', quote: 'does not promise warm introductions', kind: 'reservation' }] } } : r)) }
+  const dec = scenarioCandidates(limit).filter((x) => x.rules.includes('B') && x.type === 'decision')
+  assert.equal(dec.length, 1)
+  assert.ok(dec[0].key.startsWith('decision:limit:'))
+  // The AI may make the point a decision; it then has its own key and the page change is the proof alone.
+  const cands = prepareCandidates(scenarioCandidates(c))
+  const id = cands.find((x) => x.allowDecision).id
+  const finals = finalizeActions(cands, parseActions(replyFor(cands, { decide: [id] }), cands), { company: 'Rupert' })
+  const d = finals.find((x) => x.type === 'decision')
+  assert.ok(d.key.startsWith('decision:credit:rivalco:') && d.spec.options.length === 2)
+  assert.equal(finals.filter((x) => x.type === 'change_core_page').length, 1)
+})
+
+test('rule C: a cited page where the company is not one of the options; none where it already is one', () => {
+  const c = case2()
+  const cands = scenarioCandidates(c).filter((x) => x.rules.includes('C'))
+  assert.deepEqual(summary(cands), [['C', 'upgrade_article', pageKey('upgrade_article', CONSULT.url)]])
+  assert.ok(cands[0].ruleTexts[0].includes('The publisher or author, not one of the listed options'.toLowerCase()))
+  assert.ok(cands[0].notes[0].includes('it names 2 of the 2 brands named instead (OpenVC, Foundersuite)'))
+  // "entry" on the comparison article: no action from it. An "entry" the page text does not bear out: an action.
+  assert.ok(!cands.some((x) => x.target.url === ARTICLE.url))
+  const unconfirmed = { ...c, readings: c.readings.map((r) => (r.analysis.ourCited?.appears === 'entry' ? { ...r, analysis: { ...r.analysis, checks: { ...r.analysis.checks, cited: { ...r.analysis.checks.cited, confirmed: false } } } } : r)) }
+  assert.ok(scenarioCandidates(unconfirmed).some((x) => x.rules.includes('C') && x.target.url === ARTICLE.url))
+})
+
+test('rule D: a page retrieved, not a source, gets one action with what the pages used instead have', () => {
+  const c = case2()
+  const cands = scenarioCandidates(c).filter((x) => x.rules.includes('D'))
+  assert.equal(cands.length, 2) // one per persona; one entry once merged
+  const merged = prepareCandidates(cands)
+  assert.equal(merged.length, 1)
+  assert.deepEqual([merged[0].type, merged[0].target.url, merged[0].evidence.length], ['upgrade_article', ARTICLE.url, 2])
+  assert.deepEqual(merged[0].spec.lacks, ['A price for each service', 'A named free tier', 'The number of investors in each database', 'A table of features by service'])
+  assert.ok(merged[0].notes[0].includes('"A named free tier"'))
+})
+
+test('rule E1: a page of others cited in 2 or more answers that names the winners and not the company, read by the app', () => {
+  const c = case2()
+  const e1 = scenarioCandidates(c).filter((x) => x.rules.includes('E1'))
+  assert.equal(e1.length, 2)
+  assert.ok(e1.every((x) => x.key === pageKey('off_site', LIST.url) && x.type === 'off_site'))
+  assert.ok(e1[0].ruleTexts[0].includes('cited in 10 of the 15 answers') && e1[0].ruleTexts[0].includes('names OpenVC, Foundersuite and does not name Rupert'))
+  // Not read: no check, no action. Names the company: no action. A winner's own site: no action.
+  const strip = (patch) => ({ ...c, readings: c.readings.map((r) => (r.analysis.outcome === 'not_retrieved' ? { ...r, analysis: { ...r.analysis, checks: patch(r.analysis.checks) } } : r)) })
+  assert.ok(!scenarioCandidates(strip((ch) => ({ ...ch, pages: [] }))).some((x) => x.rules.includes('E1')))
+  assert.ok(!scenarioCandidates(strip((ch) => ({ ...ch, pages: ch.pages.map((p) => ({ ...p, listsUs: true })) }))).some((x) => x.rules.includes('E1')))
+  assert.ok(!scenarioCandidates(strip((ch) => ({ ...ch, pages: [{ url: OPENVC_HOME.url, role: 'third_party', names: ['Foundersuite'], listsUs: false }] }))).some((x) => x.rules.includes('E1')))
+})
+
+test('rule E2: a search for one company by name in a third of the answers: "{W} alternatives", or the page the company already has', () => {
+  const c = case2()
+  // The company has /articles/openvc-alternatives/, retrieved in 1 of the 14 answers: an upgrade of it, not a new article.
+  const e2 = scenarioCandidates(c).filter((x) => x.rules.includes('E2'))
+  assert.deepEqual(summary(e2), [['E2', 'upgrade_article', pageKey('upgrade_article', ALT.url)], ['E2', 'upgrade_article', pageKey('upgrade_article', ALT.url)]])
+  assert.ok(e2[0].ruleTexts[0].includes('in the search results of only 1 of those 14 answers'))
+  assert.deepEqual(e2[0].searches.sort(), ['OpenVC investor database free 2026', 'OpenVC investor database review'])
+  // No such page: a new article "OpenVC alternatives".
+  const none = scenarioCandidates({ ...c, inventory: c.inventory.filter((p) => p.url !== ALT.url) }).filter((x) => x.rules.includes('E2'))
+  assert.deepEqual([none[0].type, none[0].key, none[0].target.title], ['new_article', altKey('OpenVC'), 'OpenVC alternatives'])
+  // The page was retrieved in a third or more of those answers: nothing.
+  const often = { ...c, runs: c.runs.map((r) => (/^(new|knows)-/.test(r.prompt_id) && r.fan_out[0]?.startsWith('OpenVC') ? { ...r, search_results: [...r.search_results, ALT] } : r)) }
+  assert.ok(!scenarioCandidates(often).some((x) => x.rules.includes('E2')))
+})
+
+test('rule E3: a search with no page of the company on its subject: an article where guides win, a core page where providers\' own pages win', () => {
+  const q = 'best investor outreach services founders'
+  const providers = oneScenario(fifteen((i) => ({ searches: i < 4 ? [q] : [], cited: [OPENVC_HOME, FS_PRICING] })))
+  const e3 = scenarioCandidates(providers).filter((x) => x.rules.includes('E3'))
+  assert.deepEqual(summary(e3), [['E3', 'add_core_page', themeKey('add_core_page', q)]])
+  const guides = oneScenario(fifteen((i) => ({ searches: i < 4 ? [q] : [], cited: [OPENVC_HOME, LIST] })))
+  assert.deepEqual(summary(scenarioCandidates(guides).filter((x) => x.rules.includes('E3'))), [['E3', 'new_article', themeKey('new_article', q)]])
+  // A topic with no page on the subject: an article. Fewer than 3 answers: nothing.
+  const topic = oneScenario(fifteen((i) => ({ searches: i < 3 ? ['how to find seed investors'] : [], cited: [OPENVC_HOME] })))
+  assert.deepEqual(scenarioCandidates(topic).filter((x) => x.rules.includes('E3')).map((x) => x.type), ['new_article'])
+  const few = oneScenario(fifteen((i) => ({ searches: i < 2 ? [q] : [], cited: [OPENVC_HOME, FS_PRICING] })))
+  assert.ok(!scenarioCandidates(few).some((x) => x.rules.includes('E3')))
+})
+
+test('rule E4: a search with a page of the company on its subject that was not retrieved: an action on that page', () => {
+  const q = 'best investor outreach services founders'
+  const s = oneScenario(fifteen((i) => ({ searches: i < 4 ? [q] : [], cited: [OPENVC_HOME] })), { inventory: [{ url: SUBJECT.url, title: SUBJECT.title }] })
+  const e4 = scenarioCandidates(s).filter((x) => x.rules.includes('E4'))
+  assert.deepEqual(summary(e4), [['E4', 'change_core_page', pageKey('change_core_page', SUBJECT.url)]])
+  assert.ok(e4[0].ruleTexts[0].includes('Its title and headings do not carry the words of the search'))
+  assert.ok(!scenarioCandidates(s).some((x) => x.rules.includes('E3')))
+  // Retrieved in one of those answers: nothing.
+  const seen = oneScenario(fifteen((i) => ({ searches: i < 4 ? [q] : [], cited: [OPENVC_HOME], found: i === 0 ? [SUBJECT] : [] })), { inventory: [{ url: SUBJECT.url, title: SUBJECT.title }] })
+  assert.ok(!scenarioCandidates(seen).some((x) => x.rules.includes('E4')))
+})
+
+test('rule F: no companies named, or not ours: no action', () => {
+  const none = oneScenario(fifteen(() => ({ answer: 'It depends on your stage.', searches: ['how to find seed investors'] })))
+  assert.equal(none.results[0].outcome, 'none')
+  assert.deepEqual(scenarioCandidates(none), [])
+  const q = 'best investor outreach services founders'
+  const ours = oneScenario(fifteen((i) => ({ searches: i < 4 ? [q] : [], cited: [OPENVC_HOME, LIST] })), { gates: [{ persona: 'cost', verdict: 'not_ours', reason: 'We do not run a database.' }] })
+  assert.equal(ours.results[0].outcome, 'not_ours')
+  assert.deepEqual(scenarioCandidates(ours), [])
+})
+
+test('rule G: ChatGPT already has a company in mind: one decision, keyed by that company, with the counts', () => {
+  const c = case2()
+  const g = scenarioCandidates(c).filter((x) => x.rules.includes('G'))
+  assert.equal(g.length, 1)
+  assert.deepEqual([g[0].type, g[0].key, g[0].evidence.length], ['decision', inMindKey('OpenVC'), 6])
+  assert.ok(g[0].ruleTexts[0].includes('In 32 of the 90 answers') && g[0].ruleTexts[0].includes('No single page changes this'))
+  // Fewer than a third: none.
+  const few = { ...c, runs: c.runs.map((r) => (/^knows-/.test(r.prompt_id) ? { ...r, fan_out: ['seed round investor database'] } : r)) }
+  assert.ok(!scenarioCandidates(few).some((x) => x.rules.includes('G')))
+})
+
+test('order, cap and keys: the order of work, the most answers first, at most 10 actions, one id each but the monitor', () => {
+  assert.deepEqual(RULE_ORDER, ['C', 'B', 'D', 'E1', 'E2', 'E3', 'E4', 'G', 'A'])
+  const c2 = prepareCandidates(scenarioCandidates(case2()))
+  assert.deepEqual(c2.map((x) => [x.id, x.rules.join('+'), x.type]), [['c1', 'C', 'upgrade_article'], ['c2', 'D', 'upgrade_article'], ['c3', 'E1', 'off_site'], ['c4', 'E2', 'upgrade_article'], ['c5', 'G', 'decision']])
+  const many = Array.from({ length: 14 }, (_, i) => ({ rule: 'E3', rules: ['E3'], ruleTexts: ['x'], type: 'new_article', key: themeKey('new_article', `alpha${'abcdefghijklmn'[i]} beta${'abcdefghijklmn'[i]} gamma${'abcdefghijklmn'[i]}`), answers: i, evidence: [], searches: [], notes: [], spec: {}, target: {} }))
+  const capped = prepareCandidates([...many, { ...many[0], rule: 'A', rules: ['A'], type: 'monitor', key: MONITOR_KEY }])
+  assert.equal(capped.length, MAX_PER_SCENARIO)
+  assert.equal(capped[0].answers, 13) // the most answers first
+  assert.ok(!capped.some((x) => x.type === 'monitor')) // last in the order of work
+  // Keys: a page without its query; the words of a search, sorted; near wordings of a search are one.
+  assert.equal(pageKey('off_site', 'https://www.x.com/a/?utm=1'), 'off_site:x.com/a')
+  assert.equal(themeKey('new_article', 'Best investor outreach services 2026'), 'new_article:theme:investor outreach service')
+  assert.ok(sameKey(themeKey('new_article', 'best investor outreach services'), themeKey('new_article', 'investor outreach services for seed founders')))
+  assert.ok(!sameKey(themeKey('new_article', 'best investor outreach services'), themeKey('add_core_page', 'best investor outreach services')))
+  assert.ok(!sameKey(pageKey('off_site', LIST.url), pageKey('off_site', OPENVC_HOME.url)))
+  assert.ok(isArticle(ALT.url) && isArticle('https://x.com/blog/a') && isArticle('https://x.com/guides/a') && !isArticle(CASES.url) && !isArticle('https://x.com/'))
+})
+
+test('merging: one entry per key across personas and Scenarios; done and dismissed entries are never reopened or rewritten', () => {
+  const c = case2()
+  const { finals } = run(c)
+  const base = { company_id: 'co', created_at: '2026-11-01' }
+  const ev = (sid, extra = {}) => ({ situation_id: sid, result_id: `r-${sid}`, prompt_id: 'p', code: sid, line: 'x', ...extra })
+  const existing = [
+    // Open, from another Scenario, same key: evidence added quietly, wording kept.
+    { ...base, id: 'a1', key: pageKey('upgrade_article', CONSULT.url), type: 'upgrade_article', status: 'open', title: 'Old title', what: 'Old.', evidence: [ev('sit-9')], searches: ['a'], spec: { points: ['p1'] } },
+    // Done: skipped, even though the same key comes up.
+    { ...base, id: 'a2', key: pageKey('off_site', LIST.url), type: 'off_site', status: 'done', title: 'Listed', evidence: [ev('sit-2')], spec: {} },
+    // Dismissed: skipped.
+    { ...base, id: 'a3', key: inMindKey('OpenVC'), type: 'decision', status: 'dismissed', title: 'No', evidence: [ev('sit-2')], spec: {} },
+    // Open, this Scenario only, no longer supported: deleted.
+    { ...base, id: 'a4', key: themeKey('new_article', 'seed round investor database'), type: 'new_article', status: 'open', title: 'Gone', evidence: [ev('sit-2')], spec: {} },
+    // Open, this Scenario and another, no longer supported here: this Scenario's evidence comes off.
+    { ...base, id: 'a5', key: altKey('Visible'), type: 'new_article', status: 'open', title: 'Stay', evidence: [ev('sit-2'), ev('sit-9')], spec: {} },
+    // Earlier gap reading of a persona of this Scenario, open: removed. Done: kept as history. Of an earlier-format prompt: untouched.
+    { ...base, id: 'o1', key: null, type: 'article', status: 'open', title: 'Old article', evidence: [ev('sit-2', { prompt_id: 'new-polished' })], spec: {} },
+    { ...base, id: 'o2', key: null, type: 'core_page', status: 'done', title: 'Old done', evidence: [ev('sit-2', { prompt_id: 'new-polished' })], spec: {} },
+    { ...base, id: 'o3', key: null, type: 'faq', status: 'open', title: 'Earlier format', evidence: [ev('sit-2', { prompt_id: 'legacy-prompt' })], spec: {} },
+    // Open, same key as an action of this Scenario, this Scenario only: rewritten.
+    { ...base, id: 'a6', key: pageKey('upgrade_article', ARTICLE.url), type: 'upgrade_article', status: 'open', title: 'Before', what: 'Before.', evidence: [ev('sit-2')], spec: {} },
+  ]
+  const plan = planActionWrites({ companyId: 'co', finals, existing, situationId: 'sit-2', personaPromptIds: prompts.map((p) => p.id), at: 'now' })
+  const upd = Object.fromEntries(plan.updates.map((u) => [u.id, u.patch]))
+  assert.deepEqual(plan.deletes.sort(), ['a4', 'o1'])
+  assert.equal(upd.a1.title, undefined) // quietly
+  assert.deepEqual(upd.a1.evidence.map((e) => e.situation_id), ['sit-9', 'sit-2'])
+  assert.ok(upd.a1.spec.points.includes('p1'))
+  assert.ok(!upd.a2 && !upd.a3 && !upd.o2 && !upd.o3)
+  assert.deepEqual(upd.a5.evidence.map((e) => e.situation_id), ['sit-9'])
+  assert.ok(upd.a6.title && upd.a6.title !== 'Before' && upd.a6.evidence.every((e) => e.situation_id === 'sit-2'))
+  // New keys only: the alternatives page upgrade. Never two open entries with one key.
+  assert.deepEqual(plan.inserts.map((r) => r.key), [pageKey('upgrade_article', ALT.url)])
+  assert.ok(plan.inserts.every((r) => r.status === 'open' && r.spec.target_url && r.evidence.length))
+  const keys = [...existing.filter((r) => r.status === 'open' && r.key && !plan.deletes.includes(r.id)).map((r) => r.key), ...plan.inserts.map((r) => r.key)]
+  assert.equal(new Set(keys).size, keys.length)
+  // The same action from two personas is one entry with both as evidence.
+  const d = finals.find((x) => x.key === pageKey('upgrade_article', ARTICLE.url))
+  assert.deepEqual(d.evidence.map((e) => e.persona).sort(), ['speed', 'veteran'])
+})
+
+test('the reply that words the actions is kept to what was given', () => {
+  const cands = prepareCandidates(scenarioCandidates(case1()))
+  const sw = cands.find((x) => x.allowDecision).id
+  const fixed = cands.find((x) => x.id && !x.allowDecision).id
+  const reply = JSON.stringify({ actions: [
+    { id: sw, keep: true, type: 'Decision', title: 'Decide whether to offer a fundraising playbook to founders now or later on', what: 'Decide. Then say it. Then check. And again.', points: ['Offer one', 'Say plainly you do not', 'Add more detail', 'Wait', 'Fourth'], why: 'In 9 of 15.' },
+    { id: sw, keep: true, title: 'Twice', what: 'Twice.' },
+    { id: fixed, keep: true, type: 'decision', title: 'Get proof on other sites', what: 'Ask clients for reviews.', points: ['Ask three clients for a review', 'ChatGPT ignored the page because it is new'], why: 'ChatGPT chose others because they are older.' },
+    { id: 'c99', keep: true, title: 'Unknown', what: 'Unknown.' },
+    { id: 'c3', keep: false, why: 'The pages of Rupert do not say this.' },
+  ] })
+  const out = parseActions(reply, cands)
+  const a = out.find((x) => x.id === sw)
+  assert.deepEqual([a.type, a.title.split(' ').length, a.what, a.points], ['decision', 12, 'Decide. Then say it. Then check.', ['Offer one', 'Say plainly you do not', 'Wait']])
+  const b = out.find((x) => x.id === fixed)
+  assert.deepEqual([b.type, b.points, b.why], [cands.find((x) => x.id === fixed).type, ['Ask three clients for a review'], '']) // no switch where not allowed; no motive
+  assert.ok(!out.some((x) => x.id === 'c99'))
+  assert.deepEqual(out.find((x) => x.id === 'c3'), { id: 'c3', keep: false, type: cands.find((x) => x.id === 'c3').type, title: '', what: '', points: [], why: 'The pages of Rupert do not say this.' })
+  // The dots of an address do not end a sentence.
+  assert.equal(parseActions(JSON.stringify({ actions: [{ id: sw, keep: true, title: 'Link it', what: 'Link https://heyrupert.com/case-studies from the page. Then check it. Then again. And again.' }] }), cands)[0].what, 'Link https://heyrupert.com/case-studies from the page. Then check it. Then again.')
+  // A kept action with no title or no "what" is dropped; a valid empty reply never throws.
+  assert.deepEqual(parseActions(JSON.stringify({ actions: [{ id: sw, keep: true, title: '', what: 'x' }] }), cands), [])
+  assert.deepEqual(parseActions('{}', cands), [])
+  assert.deepEqual(parseActions('{"actions": []}', []), [])
+  // Dropped actions are written nowhere.
+  const finals = finalizeActions(cands, out, { company: 'Rupert' })
+  assert.ok(!finals.some((x) => x.title === 'Unknown'))
+  assert.ok(finals.every((x) => x.type === 'monitor' || out.some((p) => p.keep && p.title === x.title)))
+})
+
+test('the request: every action with its rule and evidence, the company\'s own pages, and the rules; no field left', () => {
+  const c = case2()
+  const cands = prepareCandidates(scenarioCandidates(c))
+  const req = buildActionsPrompt({ company: 'Rupert', situation: c.situation, candidates: cands, ownPages: [{ url: 'https://heyrupert.com/', role: 'own_home', ok: true, text: 'Rupert researches investors.' }, { url: CONSULT.url, role: 'own_target', ok: false }], notOffered: ['We do not run an investor database.'] })
+  assert.ok(!/\{[a-z][a-z0-9_]*\}/.test(req))
+  assert.ok(req.includes('the 5 actions below') && req.includes('the Scenario F011 · Founder Looking for an Investor Database'))
+  assert.ok(req.includes(`c4 · upgrade_article (Upgrade an existing article) · target: ${ALT.url}`))
+  assert.ok(req.includes('- "OpenVC investor database review"'))
+  assert.ok(req.includes('<page 1 · https://heyrupert.com/ · the home page>\nRupert researches investors.') && req.includes(`<page 2 · ${CONSULT.url}> could not be read`))
+  assert.ok(req.includes('- "We do not run an investor database."'))
+  const t = DEFAULT_SETTINGS.prompt_actions
+  assert.ok(t.includes('State nothing about {company} that its pages above do not state') && t.includes('Never have {company} claim something ChatGPT says it does not offer') && t.includes('No generic advice'))
+  assert.ok(!/ChatGPT (chose|preferred)/.test(req.replace(t, '')))
+})
+
+test('the placeholders of the actions template are registered like the others', () => {
+  assert.deepEqual(placeholders(DEFAULT_SETTINGS.prompt_actions), ['{company}', '{scenario}', '{count}', '{candidates}', '{own_pages}', '{not_offered}', '{types}'])
+  assert.ok(PROMPT_KEYS.includes('prompt_actions'))
+  // A saved template with other fields falls back to the default.
+  assert.equal(mergeSettings({ prompt_actions: 'Only {company}.' }).prompt_actions, DEFAULT_SETTINGS.prompt_actions)
+  const card = readFileSync(new URL('../src/pages/admin/FanOutSettingsCard.jsx', import.meta.url), 'utf8')
+  const line = card.split('\n').find((l) => l.includes('["prompt_actions"'))
+  assert.ok(line)
+  for (const f of placeholders(DEFAULT_SETTINGS.prompt_actions)) assert.ok(line.includes(f), f)
+})
+
+test('the actions need a current reading of every persona that gets one', () => {
+  const c = case2()
+  assert.deepEqual(readingsMissing(c.results, c.readings), [])
+  assert.deepEqual(readingsMissing(c.results, c.readings.slice(1)), ['New to this'])
+  assert.deepEqual(readingsMissing(c.results, c.readings.map((r) => ({ ...r, analysis: { ...r.analysis, outcome: 'leads' } }))).length, 6)
+})
+
+test('the two real cases give the expected actions', () => {
+  // (1) five lead, "Quality" behind 9 to 10: a monitor, an off-site proof action, one page change, possibly a decision; no new article.
+  for (const decide of [false, true]) {
+    const c = case1()
+    const { finals } = run(c, (cands) => replyFor(cands, { decide: decide ? [cands.find((x) => x.allowDecision).id] : [] }))
+    const types = finals.map((x) => x.type).sort()
+    assert.deepEqual(types, decide ? ['change_core_page', 'decision', 'monitor', 'off_site'] : ['change_core_page', 'monitor', 'off_site'])
+    assert.equal(finals.find((x) => x.type === 'change_core_page').target.url, HOW.url)
+    assert.ok(!finals.some((x) => x.type === 'new_article'))
+  }
+  // (2) all six should have named it.
+  const { finals } = run(case2())
+  assert.deepEqual(finals.map((x) => [x.type, x.target.url || x.key]), [
+    ['upgrade_article', CONSULT.url],
+    ['upgrade_article', ARTICLE.url],
+    ['off_site', LIST.url],
+    ['upgrade_article', ALT.url],
+    ['decision', inMindKey('OpenVC')],
+  ])
+})
+
+test('the list as shown: the seven kinds in the order of work, open first; the rows of the earlier reading under "Earlier"', () => {
+  assert.deepEqual(ACTION_KIND_KEYS, ['upgrade_article', 'change_core_page', 'off_site', 'new_article', 'add_core_page', 'decision', 'monitor'])
+  assert.equal(ACTION_KINDS.monitor.who, 'The engine')
+  const rows = [
+    { id: 1, key: MONITOR_KEY, type: 'monitor', status: 'open', evidence: [{ situation_id: 's1' }], spec: { order: 8 } },
+    { id: 2, key: 'upgrade_article:x.com/a', type: 'upgrade_article', status: 'done', evidence: [{ situation_id: 's1' }], spec: { order: 0 } },
+    { id: 3, key: 'upgrade_article:x.com/b', type: 'upgrade_article', status: 'open', evidence: [{ situation_id: 's2' }], spec: { order: 2 } },
+    { id: 4, key: null, type: 'article', status: 'done', evidence: [{ situation_id: 's1' }] },
+  ]
+  const all = groupActions(rows, { situationId: 's1' })
+  assert.deepEqual(all.groups.map((g) => [g.type, g.rows.map((r) => r.id)]), [['upgrade_article', [3, 2]], ['monitor', [1]]])
+  assert.deepEqual(all.earlier.map((r) => r.id), [4])
+  assert.deepEqual(groupActions(rows, { situationId: 's1', all: false }).groups.map((g) => g.rows.map((r) => r.id)), [[2], [1]])
+  assert.ok(isNewAction(rows[0]) && !isNewAction(rows[3]))
+})
+
+test('the report lists the actions in the same structure, with every field', async () => {
+  const { actionsSection } = await import('../lib/fan-out/report.js')
+  const c = case2()
+  const { finals } = run(c)
+  const plan = planActionWrites({ companyId: 'co', finals, existing: [], situationId: c.situation.id })
+  const rows = plan.inserts.map((r, i) => ({ ...r, id: `n${i}`, created_at: `2026-12-01T00:0${i}:00Z` }))
+  rows[2].status = 'done'
+  rows[2].done_at = '2026-12-02T00:00:00Z'
+  const old = { id: 'o1', key: null, type: 'faq', status: 'done', done_at: '2026-11-20T00:00:00Z', title: 'An FAQ from before', what: 'Add a question.', why: 'x', evidence: [{ situation_id: c.situation.id, code: 'F011', prompt: 'Bare ask 1', named: '0 of 5' }] }
+  const md = actionsSection([...rows, old], c.situation)
+  const heads = md.split('\n').filter((l) => l.startsWith('### '))
+  assert.deepEqual(heads, ['### Upgrade an existing article (By hand, for now)', '### Off-site: get listed or get proof on another site (By hand)', '### Decision for you (You)', '### Earlier: changes to make by hand'])
+  assert.ok(md.includes(`- **The page:** ${CONSULT.url}`) && md.includes('- **Searches it is aimed at (word for word):**\n  - `OpenVC investor database'))
+  assert.ok(md.includes('- **The rule that made it (the app):**') && md.includes('- **What to do (AI estimate):**') && md.includes('- **Changes (AI estimate):**'))
+  assert.ok(md.includes('- **From:**\n  - F011 · Retrieved, not a source') || md.includes('  - F011 · '))
+  assert.ok(md.includes('· done 2026-12-02 · F011') && md.includes('**An FAQ from before** · FAQ entry · done 2026-11-20'))
+  assert.ok(md.includes('(key `decision:in-mind:openvc`)'))
+  assert.equal(actionsSection([], c.situation), 'No action has come out of this Scenario yet.')
+})

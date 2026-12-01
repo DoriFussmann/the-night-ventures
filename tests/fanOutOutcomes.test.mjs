@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NAMED_MIN, OUTCOMES, OUTCOME_KEYS, SEARCH_KINDS, SEARCH_NOTE, applyGates, asksIfOurs, gateOf, outcomeLine, outcomeOf, outcomeRollupLine, promptResults, rollup, searchKind, searchRecord, searchThemes, splitLine, withOutcomes } from '../lib/fan-out/results.js'
+import { NAMED_MIN, OUTCOMES, OUTCOME_KEYS, SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE, applyGates, asksIfOurs, gateOf, outcomeLine, outcomeOf, outcomeRollupLine, promptResults, rollup, searchBrands, searchKind, searchRecord, searchThemes, splitLine, withOutcomes } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -153,7 +153,11 @@ test('the record of what ChatGPT searched: themes, kinds, and counts over the an
     ['Rupert fundraising review', 1, 1, 'topic', 0, 0, 1], // the company's own name does not count
   ])
   assert.deepEqual(rec.themes[1].wordings, ['rivalco pricing', 'RivalCo pricing 2026'])
-  assert.deepEqual(rec.byKind, { company: { answers: 3, retrieved: 2 }, options: { answers: 2, retrieved: 1 }, topic: { answers: 3, retrieved: 1 } })
+  assert.deepEqual(rec.byKind, { company: { answers: 3, retrieved: 2 }, compare: { answers: 0, retrieved: 0 }, options: { answers: 2, retrieved: 1 }, topic: { answers: 3, retrieved: 1 } })
+  // A search that names a company carries the brand it names, with the answers in which it ran; the others carry none.
+  assert.deepEqual(rec.themes[1].brands, [{ key: 'b:riv', name: 'RivalCo', answers: 2 }])
+  assert.deepEqual(rec.themes[4].brands.map((b) => [b.key, b.answers]), [['d:openthing', 1]])
+  assert.deepEqual(rec.themes[0].brands, [])
   // A plain-word name ChatGPT only tagged counts as a company as written, not as an ordinary word in lower case.
   const plain = [cap('p', { answer: 'Signal.', tags: ['Signal', 'Seed'], searches: ['signal quality of investors'] }), cap('p', { answer: 'Signal.', tags: ['Signal'], searches: ['Signal investor database official'] }), cap('p', { answer: 'x', tags: ['Seed'], searches: ['seed round size 2026'] })]
   assert.deepEqual(searchRecord(plain, brands).themes.map((t) => [t.query, t.kind]).sort(), [['Signal investor database official', 'company'], ['seed round size 2026', 'topic'], ['signal quality of investors', 'topic']])
@@ -168,7 +172,7 @@ test('the record of what ChatGPT searched: themes, kinds, and counts over the an
   // Fed answers of several Scenarios at once, it groups them all together.
   const more = searchRecord([...runs, cap('other', { answer: 'RivalCo.', searches: ['RivalCo pricing plans'] })], brands)
   assert.equal(more.themes.find((t) => t.kind === 'company' && /pricing/.test(t.query)).answers, 3)
-  assert.deepEqual(searchRecord([], brands), { n: 0, searched: 0, hasOwn: true, themes: [], byKind: { company: { answers: 0, retrieved: 0 }, options: { answers: 0, retrieved: 0 }, topic: { answers: 0, retrieved: 0 } } })
+  assert.deepEqual(searchRecord([], brands), { n: 0, searched: 0, hasOwn: true, themes: [], byKind: { company: { answers: 0, retrieved: 0 }, compare: { answers: 0, retrieved: 0 }, options: { answers: 0, retrieved: 0 }, topic: { answers: 0, retrieved: 0 } } })
 })
 
 test('each persona carries the record of its own searches', () => {
@@ -188,7 +192,33 @@ test('a search is counted only with searches of its own kind, and a search about
     cap('p', { answer: 'x', searches: ['SEC broker dealer transaction based compensation fundraising finder success fee guidance'] }),
   ]
   const rec = searchRecord(runs, tracked)
-  assert.deepEqual(rec.themes.map((t) => [t.kind, t.answers]).sort(), [['company', 1], ['options', 2], ['topic', 2]])
-  assert.equal(rec.themes.find((t) => t.kind === 'company').query, 'Waveup fundraising services pricing fixed fee startup fundraising')
-  assert.deepEqual(rec.byKind, { company: { answers: 1, retrieved: 0 }, options: { answers: 2, retrieved: 0 }, topic: { answers: 2, retrieved: 0 } })
+  // "services" is a word that asks for options: with a brand named, the search compares named companies.
+  assert.deepEqual(rec.themes.map((t) => [t.kind, t.answers]).sort(), [['compare', 1], ['options', 2], ['topic', 2]])
+  assert.equal(rec.themes.find((t) => t.kind === 'compare').query, 'Waveup fundraising services pricing fixed fee startup fundraising')
+  assert.deepEqual(rec.byKind, { company: { answers: 0, retrieved: 0 }, compare: { answers: 1, retrieved: 0 }, options: { answers: 2, retrieved: 0 }, topic: { answers: 2, retrieved: 0 } })
+})
+
+test('a search that names one company and asks for no options checks that company; one that asks for options with names in mind compares', () => {
+  const tracked = [...brands, { id: 'ovc', name: 'OpenVC', name_patterns: ['OpenVC'], domains: ['openvc.app'], is_own: false }, { id: 'cb', name: 'Crunchbase', name_patterns: ['Crunchbase'], domains: ['crunchbase.com'], is_own: false }]
+  const names = ['OpenVC', 'Crunchbase', 'Signal', 'NFX']
+  assert.equal(searchKind('OpenVC pricing 2026', names), 'company')
+  assert.equal(searchKind('best tools find startup investors compare OpenVC Crunchbase Signal NFX 2026', names), 'compare')
+  assert.equal(searchKind('OpenVC Crunchbase investor data', names), 'compare') // two companies named, no option word
+  assert.equal(searchKind('OpenVC alternatives', names), 'compare')
+  assert.equal(searchKind('best investor databases 2026', names), 'options')
+  assert.equal(searchKind('SEC rules for finders', names), 'topic')
+  assert.deepEqual(searchBrands('best tools compare OpenVC crunchbase', names).map((b) => b.name), ['OpenVC', 'Crunchbase'])
+  const runs = [
+    cap('p', { answer: 'x', searches: ['OpenVC pricing 2026'] }),
+    cap('p', { answer: 'x', searches: ['openvc pricing plans 2026'] }),
+    cap('p', { answer: 'x', searches: ['best tools find startup investors compare OpenVC Crunchbase 2026'] }),
+  ]
+  const rec = searchRecord(runs, tracked)
+  const company = rec.themes.find((t) => t.kind === 'company')
+  const compare = rec.themes.find((t) => t.kind === 'compare')
+  assert.deepEqual([company.answers, company.brands.map((b) => [b.key, b.answers])], [2, [['b:ovc', 2]]])
+  assert.deepEqual(compare.brands.map((b) => b.name), ['Crunchbase', 'OpenVC'])
+  assert.deepEqual([rec.byKind.company.answers, rec.byKind.compare.answers], [2, 1])
+  assert.deepEqual(SEARCH_KIND_KEYS, ['company', 'compare', 'options', 'topic'])
+  assert.equal(SEARCH_KINDS.compare.label, 'Compares named companies')
 })

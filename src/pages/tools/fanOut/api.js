@@ -45,6 +45,8 @@ export const loadScore = (companyId, situationId) => post("score", companyId, { 
 /** Reads one result (a persona, or a prompt of an earlier format): the cited pages are read, then the AI's estimate of why and what to do. Its actions go to the company's list. */
 export const analyzePrompt = (companyId, scenarioRunId, promptId) => post("analyze", companyId, { scenarioRunId, promptId });
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
+/** Works out the actions of one Scenario from the readings of its latest Run. Answers `missing` (persona names) when a reading is needed first. */
+export const writeActions = (companyId, situationId) => post("actions", companyId, { situationId });
 
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {

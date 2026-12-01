@@ -12,6 +12,7 @@ import {
   absentFacts,
   absentPagesToRead,
   absentRoutes,
+  routeLines,
   buildAbsentPrompt,
   companySearchLine,
   onSubject,
@@ -38,7 +39,7 @@ const prompts = STYLE_ORDER.map((s, i) => ({ id: `cost-${s}`, form: 'medium', pe
 let n = 0
 const cap = (i, { answer, tags = [], searches = [], cited = [], found = [] }) => ({ id: `a${(n += 1)}`, status: 'ok', prompt_id: `cost-${STYLE_ORDER[i % 3]}`, prompt_form: 'medium', answer, brand_entities: tags.map((name) => ({ name })), fan_out: searches, cited, search_results: found, searched: searches.length > 0 })
 
-const OVC_SEARCH = 'OpenVC platform founders investor database fundraising tools official'
+const OVC_SEARCH = 'OpenVC investor database for founders official site'
 const OPTIONS_SEARCH = 'best investor outreach services for seed founders'
 const TOPIC_SEARCH = 'investor database for founders'
 const CITED_LINE = 'OpenVC is a free investor database where founders can filter funds by stage and send their deck.'
@@ -62,7 +63,8 @@ test('the facts where the company should have been named: counted over the answe
   assert.equal(f.n, 14)
   assert.deepEqual(f.states, { notRetrieved: 2, retrieved: 4, cited: 8 })
   // Kinds: the OpenVC search names a company; "best … services" asks for options; the database search is a topic.
-  assert.deepEqual(f.searchKinds.byKind, { company: 8, options: 4, topic: 2 })
+  assert.deepEqual(f.searchKinds.byKind, { company: 8, compare: 0, options: 4, topic: 2 })
+  assert.deepEqual(f.searchKinds.themes[0].brands, [{ key: 'b:ovc', name: 'OpenVC', answers: 8 }])
   assert.deepEqual(f.searchKinds.themes.map((t) => [t.id, t.kind, t.answers, t.retrieved, t.cited]), [['s1', 'company', 8, 8, 8], ['s2', 'options', 4, 4, 0], ['s3', 'topic', 2, 0, 0]])
   assert.equal(companySearchLine(f), 'In 8 of these 14 answers ChatGPT searched for a company by name.')
   // Winners: the most answers first; OpenVC through its own page (the route of the others needs the page text).
@@ -70,6 +72,8 @@ test('the facts where the company should have been named: counted over the answe
   assert.deepEqual(f.winners[1].pages.map((p) => [p.url, p.runs]), [[OPENVC_HOME.url, 12]])
   assert.deepEqual(f.winners[0].otherPages.map((p) => p.url), [OPENVC_HOME.url, LIST.url])
   assert.deepEqual(f.winners[1].quotes, [CITED_LINE])
+  // Of the answers that name each: its own page cited, a search that named it.
+  assert.deepEqual(f.winners.map((w) => [w.name, w.ownAnswers, w.searched]), [['Foundersuite', 0, 0], ['OpenVC', 12, 8], ['Waveup', 0, 0]])
   // Lists: neither the company's nor a named brand's page.
   assert.deepEqual(f.lists.map((p) => [p.url, p.runs]), [[LIST.url, 6]])
   assert.deepEqual(f.ownCited.map((p) => [p.url, p.runs]), [[ARTICLE.url, 8]])
@@ -108,6 +112,21 @@ test('how each winner came to be named, and what the app reads off the page text
   const { r } = f002()
   const winners = absentRoutes(r.absent.winners, brands, readPages())
   assert.deepEqual(winners.map((w) => [w.name, w.route, w.via.map((p) => p.url)]), [['Foundersuite', 'third_party', [OPENVC_HOME.url, LIST.url]], ['OpenVC', 'own_page', []], ['Waveup', 'memory', []]])
+  // Every route, with its count. OpenVC: its own page, the list that names it, and a search that named it.
+  assert.deepEqual(winners[1].routes.map((x) => [x.how, x.answers]), [['own_page', 12], ['third_party', 4], ['searched', 8]])
+  assert.deepEqual(routeLines(winners[1]), [
+    `Its own page cited in 12 of the 12 answers that name it: ${OPENVC_HOME.url} (cited in 12 of those 12).`,
+    `On someone else's page that names it: ${LIST.url} (cited in 4 of those 12).`,
+    'Searched by name in 8 of the 12 answers that name it.',
+  ])
+  assert.deepEqual(winners[2].routes, [{ how: 'memory', answers: 0 }])
+  assert.deepEqual(routeLines(winners[2]), ['No page behind it: named from what ChatGPT already knew.'])
+  // A page of others cited in its answers that was not read: "not checked", never "no page behind it".
+  const unread = absentRoutes(r.absent.winners, brands, readPages().filter((p) => p.role !== 'list'))
+  assert.deepEqual(unread[0].routes.map((x) => x.how), ['third_party', 'unchecked'])
+  assert.ok(routeLines(unread[0])[1].startsWith(`A page of others was cited, not checked: ${LIST.url}`))
+  // A winner saved before routes were counted shows its one route.
+  assert.deepEqual(routeLines({ name: 'X', answers: 3, route: 'memory' }), ['No page behind it: named from what ChatGPT already knew.'])
   const c = absentChecks(readPages(), winners, brands, { appears: 'entry' })
   assert.deepEqual(c.pages.map((p) => [p.url, p.names, p.listsUs]), [[OPENVC_HOME.url, ['Foundersuite', 'OpenVC'], false], [LIST.url, ['Foundersuite', 'OpenVC'], true]])
   // The company's own cited page names all three brands named instead: it feeds the answer and names others.
@@ -201,7 +220,7 @@ test('the reply where the company should have been named keeps only what was giv
   })
   const out = parseAbsent(`Here:\n${reply}`, given('cited'))
   assert.deepEqual(out.fit, { verdict: 'not_ours', why: 'The prompt asks for an investor database, which the pages of Rupert do not offer.' })
-  assert.deepEqual(out.winners.map((w) => [w.brand, w.quote]), [['OpenVC', 'filter funds by stage']])
+  assert.equal(out.winners, undefined) // no sentence per brand: it only repeated ChatGPT's own lines
   assert.deepEqual(out.lists, [{ url: LIST.url, what: 'a comparison of fundraising tools' }])
   // our_page belongs to "retrieved" only; our_cited to "cited", for a page given and read.
   assert.equal(out.ourPage, null)
@@ -217,8 +236,9 @@ test('the reply where the company should have been named keeps only what was giv
   assert.equal(parseAbsent(JSON.stringify({ our_page: { url: 'https://www.heyrupert.com/other', lacks: [] } }), ret).ourPage, null) // not given
   // An unknown verdict is "unsure"; an empty but valid reply is fine.
   assert.equal(parseAbsent('{"fit": {"verdict": "maybe"}}', given('cited')).fit.verdict, 'unsure')
-  assert.deepEqual(parseAbsent('{}', {}), { fit: { verdict: 'unsure', why: '' }, winners: [], lists: [], ourPage: null, ourCited: null })
-  assert.deepEqual(parseAbsent('{"fit": null, "winners": [], "lists": [], "our_page": null, "our_cited": null}', given('retrieved')), { fit: { verdict: 'unsure', why: '' }, winners: [], lists: [], ourPage: null, ourCited: null })
+  assert.deepEqual(parseAbsent('{}', {}), { fit: { verdict: 'unsure', why: '' }, lists: [], ourPage: null, ourCited: null })
+  assert.deepEqual(parseAbsent('{"fit": null, "lists": [], "our_page": null, "our_cited": null}', given('retrieved')), { fit: { verdict: 'unsure', why: '' }, lists: [], ourPage: null, ourCited: null })
+  assert.ok(!DEFAULT_SETTINGS.prompt_absent.includes('"winners"'))
   assert.ok(Object.keys(APPEARS).join() === 'entry,author_only,mentioned,not_named')
 })
 
@@ -233,8 +253,8 @@ test('the request: one template for the three outcomes, each with the facts that
   assert.ok(cited.includes('Rupert was named in only 1 of the 15') && cited.includes('the 14 answers that do NOT name Rupert'))
   assert.ok(cited.includes('THE OUTCOME (decided by the app): "cited"'))
   assert.ok(cited.includes(`s1 · names a company · ${OVC_SEARCH} · in 8 · retrieved 8 · cited 8`))
-  assert.ok(cited.includes('- OpenVC: named in 12 of these 14 answers (first in 12). Through its own page: https://openvc.app/ (cited in 12 of those answers).'))
-  assert.ok(cited.includes("- Foundersuite: named in 14 of these 14 answers (first in 2). Through someone else's page that lists it: https://openvc.app/, https://lists.example.com/fundraising-tools."))
+  assert.ok(cited.includes('- OpenVC: named in 12 of these 14 answers (first in 12). Its own page cited in 12 of the 12 answers that name it: https://openvc.app/ (cited in 12 of those 12). On someone else\'s page that names it: https://lists.example.com/fundraising-tools (cited in 4 of those 12). Searched by name in 8 of the 12 answers that name it.'))
+  assert.ok(cited.includes("- Foundersuite: named in 14 of these 14 answers (first in 2). On someone else's page that names it: https://openvc.app/ (cited in 12 of those 14), https://lists.example.com/fundraising-tools (cited in 6 of those 14)."))
   assert.ok(cited.includes('- Waveup: named in 8 of these 14 answers. No page behind it: named from what ChatGPT already knew.'))
   assert.ok(cited.includes(`About OpenVC:\n- "${CITED_LINE}"`))
   assert.ok(cited.includes(`THE PAGES OF Rupert CITED AS A SOURCE in these answers, while Rupert was not named (in how many of these answers):\n- ${ARTICLE.url} (8)`))

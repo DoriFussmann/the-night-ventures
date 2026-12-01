@@ -170,7 +170,7 @@ function RunSearches({ rec }) {
   if (!rec || !rec.n) return null;
   return (
     <Fold title="What ChatGPT searched" figure={`${rec.themes.length} ${rec.themes.length === 1 ? "search" : "searches"} · ChatGPT searched in ${rec.searched} of ${rec.n} answers`}>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {SEARCH_KIND_KEYS.map((k) => (
           <div key={k} className="rounded-md border border-border px-3 py-2">
             <p className="text-muted-foreground">{SEARCH_KINDS[k].label}</p>
