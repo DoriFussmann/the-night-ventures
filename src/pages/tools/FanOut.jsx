@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, Download, Maximize2, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
+import { ArrowLeft, Check, Download, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -61,7 +61,7 @@ import {
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
-import { byPersona, kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
+import { kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
 
 /** The kinds of result whose pages are read: where the company is named most, and where others are clearly named more. */
 const READ = new Set(["first", "gap"]);
@@ -84,26 +84,20 @@ const STATE_CHIP = {
 };
 
 /**
- * One step as a card: its state and a one-line result. The step itself (what went in, what it did, what came out,
+ * One step as a single clickable row: its name and state. The step itself (what went in, what it did, what came out,
  * and the exact request and reply behind it) opens in a modal.
  */
-function Panel({ step, state, did, summary, note, open, onOpenChange, details, children }) {
+function Panel({ step, state, did, busy, open, onOpenChange, details, children }) {
   const n = STEPS.indexOf(step) + 1;
   const tone = state === "current" ? "border-foreground/40" : state === "stale" ? "border-amber-300" : "border-border";
   const [chip, chipTone] = STATE_CHIP[state] || STATE_CHIP.upcoming;
   return (
-    <section className={`flex flex-col gap-2 rounded-lg border bg-card p-4 ${tone} ${state === "upcoming" ? "opacity-60" : ""}`}>
-      <div className="flex items-center gap-2">
-        <h2 className="text-sm font-medium text-foreground">{n}. {STEP_LABELS[step]}</h2>
-        <Chip tone={chipTone}>{chip}</Chip>
-      </div>
-      <p className="line-clamp-2 min-h-[2.5rem] text-xs text-muted-foreground">{summary || did}</p>
-      {note}
-      <div className="mt-auto pt-1">
-        <Button type="button" size="sm" variant={state === "current" || state === "stale" ? "default" : "outline"} onClick={() => onOpenChange(true)}>
-          <Maximize2 className="mr-1.5 h-3.5 w-3.5" />Open
-        </Button>
-      </div>
+    <section>
+      <button type="button" onClick={() => onOpenChange(true)} className={`flex w-full items-center gap-2 rounded-lg border bg-card px-4 py-2.5 text-left hover:bg-muted/50 ${tone} ${state === "upcoming" ? "opacity-60" : ""}`}>
+        <span className="text-sm font-medium text-foreground">{n}. {STEP_LABELS[step]}</span>
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" />}
+        <span className="ml-auto"><Chip tone={chipTone}>{chip}</Chip></span>
+      </button>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
           <DialogHeader>
@@ -788,7 +782,6 @@ export default function FanOut() {
   const captures = prompts.length * (situation?.runs || 0);
   // Captures run four at a time, one run number after another: 18 prompts are 5 steps per run number.
   const minutes = (seconds) => Math.max(1, Math.round(((situation?.runs || 0) * Math.ceil(prompts.length / 4) * seconds) / 60));
-  const perPersona = byPersona(scoredRun?.prompts);
   const nameOf = (s) => [s.code, cleanName(s.title) || s.description.slice(0, 70), INTENTS[s.intent]?.label].filter(Boolean).join(" · ");
   // The monthly reminder, shown in the tool only. Runs are always started by hand.
   const due = situations.filter((s) => dueForRerun(lastRun[s.id], reminderDays));
@@ -839,7 +832,7 @@ export default function FanOut() {
           {situation && (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
-              <Panel {...panel("describe")} summary={[cleanName(situation.title), INTENTS[situation.intent]?.label].filter(Boolean).join(" · ") || situation.description} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
+              <Panel {...panel("describe")} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
                 <div>
                   <label className="text-xs font-medium text-foreground" htmlFor="fo-title">Name</label>
                   <input id="fo-title" className={`${inputClass} mt-1 h-9 w-full text-sm`} value={title} disabled={working} onChange={(e) => setTitle(e.target.value)} />
@@ -867,7 +860,7 @@ export default function FanOut() {
                 </div>
               </Panel>
 
-              <Panel {...panel("persona")} summary={!newFormat ? "Earlier format: no personas" : personas.length ? `${personas.filter((p) => p.text).length} of 6 written · ${personasFrozen ? `confirmed ${day(situation.persona_confirmed_at)}` : "not confirmed yet"}` : ""} details={situation.details?.personas} did="Six kinds of person in this Situation, each written on its own from the Situation and the comments only. A persona says who is asking, never what they ask: the Intent is not part of it. Three differ by experience, three by priority.">
+              <Panel {...panel("persona")} details={situation.details?.personas} did="Six kinds of person in this Situation, each written on its own from the Situation and the comments only. A persona says who is asking, never what they ask: the Intent is not part of it. Three differ by experience, three by priority.">
                 {!newFormat ? (
                   <p className="text-xs text-muted-foreground">Confirm the Situation in step 1 first. The personas are written from it.</p>
                 ) : (
@@ -912,7 +905,7 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("prompts")} summary={personaPrompts.length ? `${personaPrompts.length} prompts · six personas, three styles each · ${frozen ? "frozen" : "not confirmed yet"}` : earlierPrompts.length ? `${earlierPrompts.length} earlier prompts${frozen ? " · frozen" : ""}` : ""} details={situation.details?.prompts} did="What each persona would type into ChatGPT, written one persona at a time: the same message in three styles (Polished, Everyday, Rough), all the same length. The Intent decides the final question of every prompt. 18 prompts.">
+              <Panel {...panel("prompts")} details={situation.details?.prompts} did="What each persona would type into ChatGPT, written one persona at a time: the same message in three styles (Polished, Everyday, Rough), all the same length. The Intent decides the final question of every prompt. 18 prompts.">
                 {frozen && (
                   <p className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
                     <Lock className="h-3.5 w-3.5" /> Frozen on {day(situation.prompts_confirmed_at)}. Every Run of this Scenario asks exactly these prompts.{runOpen ? " A Run is open: end it before unlocking." : ""}
@@ -1011,7 +1004,7 @@ export default function FanOut() {
                 </div>
               </Panel>
 
-              <Panel {...panel("run")} note={progress && modal !== "run" ? <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-xs text-sky-900"><Loader2 className="h-3 w-3 shrink-0 animate-spin" /><span className="line-clamp-2">{progress}</span></p> : null} summary={latestRun ? `${scenarioRuns.length} ${scenarioRuns.length === 1 ? "Run" : "Runs"} · latest: ${okRuns} of ${runs.length} captures returned · $${spent.toFixed(2)}` : ""} did="Each prompt is asked on real ChatGPT several times, in a fresh session with no memory. Web search is not forced, so a Run shows whether the prompt triggers a search on its own.">
+              <Panel {...panel("run")} busy={Boolean(progress)} did="Each prompt is asked on real ChatGPT several times, in a fresh session with no memory. Web search is not forced, so a Run shows whether the prompt triggers a search on its own.">
                 {scenarioRuns.length > 0 && (
                   <ul className="space-y-1 text-xs">
                     {scenarioRuns.map((r) => {
@@ -1077,7 +1070,7 @@ export default function FanOut() {
                 )}
               </Panel>
 
-              <Panel {...panel("topics")} note={analysis && modal !== "topics" ? <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-xs text-sky-900"><Loader2 className="h-3 w-3 shrink-0 animate-spin" /><span className="line-clamp-2">{typeof analysis === "string" ? analysis : "Working…"}</span></p> : null} summary={scoredRun?.score.own ? `Mentioned ${scoredRun.score.own.mentioned.pct}% ±${scoredRun.score.own.mentioned.margin} · named most on ${scoredRun.rollup.first} of ${scoredRun.rollup.prompts} ${perPersona ? "personas" : "prompts"}, others clearly named more on ${scoredRun.rollup.behind}` : ""} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
+              <Panel {...panel("topics")} busy={Boolean(analysis)} did="Two halves that never mix: the counts are the app's, with fixed rules; the reading of the pages is the AI's estimate and never touches a number.">
                 {scenarioRuns.length === 0 && <p className="text-xs text-muted-foreground">The results appear after the first Run.</p>}
                 {shownRun && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1091,7 +1084,7 @@ export default function FanOut() {
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 
-              <Panel {...panel("push")} summary={myActions.length ? `${myActions.filter((a) => a.type === "article").length} articles · ${myActions.filter((a) => a.type !== "article" && a.status === "open").length} manual changes open, ${myActions.filter((a) => a.type !== "article" && a.status === "done").length} done` : ""} did="What follows from the results, in two lists that never mix: articles to write, and changes to make by hand. One list per company: the same action reached from several results is one entry.">
+              <Panel {...panel("push")} did="What follows from the results, in two lists that never mix: articles to write, and changes to make by hand. One list per company: the same action reached from several results is one entry.">
                 {actions.length === 0 ? (
                   <p className="text-xs text-muted-foreground">Nothing yet. Actions appear once the pages behind a result where others are named more have been read, in step 5.</p>
                 ) : (
