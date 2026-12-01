@@ -31,6 +31,7 @@ import {
   addPrompt,
   aliasOwnBrand,
   checkSituation,
+  clearGate,
   createSituation,
   deleteSituation,
   finishRun,
@@ -38,6 +39,7 @@ import {
   labelRun,
   lastRuns,
   loadEngineSettings,
+  loadGates,
   loadScore,
   listSituations,
   loadContentMap,
@@ -48,6 +50,7 @@ import {
   restoreBrand,
   reviewPrompts,
   runStep,
+  saveGate,
   savePromptText,
   situationRow,
   startRun,
@@ -61,7 +64,7 @@ import {
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
-import { kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
+import { applyGates, kindOfResult, readingCurrent } from "../../../lib/fan-out/results.js";
 
 /** The kinds of result whose pages are read: where the company is named most, and where others are clearly named more. */
 const READ = new Set(["first", "gap"]);
@@ -696,6 +699,17 @@ export default function FanOut() {
     await refreshScore(situation.id);
   });
 
+  // "Should the company have been named here?": the answer is saved for the persona in this Scenario (every Run),
+  // and the outcomes are worked out again on the page from the answers. Nothing is run again.
+  const doGate = (persona, verdict, reason = "") => guard("gate", async () => {
+    const id = situation.id;
+    if (verdict) await saveGate(companyId, id, persona, verdict, reason);
+    else await clearGate(id, persona);
+    const gates = await loadGates(id);
+    if (shownRef.current !== id) return;
+    setScore((s) => (s && s.situationId === id ? { ...s, gates, runs: s.runs.map((r) => applyGates(r, gates)) } : s));
+  });
+
   // Mentions the AI left without a label are asked again when the summary is opened, once per Run per visit.
   // The "Label them" notice is then only seen when that retry did not finish the job.
   const retriedRef = useRef(new Set());
@@ -1095,7 +1109,7 @@ export default function FanOut() {
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
-                {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} />}
+                {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
                 {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>

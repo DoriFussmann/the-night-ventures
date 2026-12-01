@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { scoreRuns } from '../lib/fan-out/score.js'
-import { promptResults, rollup } from '../lib/fan-out/results.js'
+import { applyGates, promptResults, rollup, searchRecord } from '../lib/fan-out/results.js'
 import { buildReport, reportFileName } from '../lib/fan-out/report.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
@@ -51,7 +51,7 @@ test('the report covers steps 1 to 6 with the numbers the page shows', () => {
   // Others are named more: who, how, the funnel, the estimate and the actions.
   assert.ok(md.includes('#### Bare ask 1: Others are named more') && md.includes('- **Named most:** 1. RivalCo (4 of 4), 2. Rupert (you) (1 of 4)'))
   assert.ok(md.includes('  - **RivalCo:** 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
-  assert.ok(md.includes('  - A page of the company was found and not used: 3 of 3 (most often https://heyrupert.com/articles/a/)'))
+  assert.ok(md.includes('  - A page of the company was retrieved, not a source: 3 of 3 (most often https://heyrupert.com/articles/a/)'))
   assert.ok(md.includes('- **What you need to have (AI estimate):**\n  - A page that offers outreach as a service') && md.includes('- **From what already works:** no lesson from the prompts you win fits this one.'))
   assert.ok(md.includes('  - New commercial page: A page for investor outreach (done)') && md.includes('- **Pages that could not be read:** heyrupert.com (the site answered 403)'))
   // Named most: what works. No companies: nothing to do.
@@ -80,7 +80,7 @@ test('the report of a new-format Scenario shows the Situation and Intent, the si
   const ps = keys.flatMap((persona, pi) => styles.map((style, si) => ({ id: `${persona}-${style}`, form: 'medium', persona, style, origin: 'ai', sort: pi * 3 + si, prompt: `${persona} ${style}: who runs investor outreach?` })))
   const caps = ps.flatMap((p) => Array.from({ length: 5 }, (_, i) => cap(p.id, 'medium', p.persona === 'cost' ? 'RivalCo.' : i < 3 ? 'Rupert is the **pick**.' : 'RivalCo.', [RIVAL_PAGE])))
   const rs = promptResults(ps, caps, brands)
-  const run = { id: 'run9', seq: 1, status: 'done', legacy: false, started_at: '2026-11-29T12:00:00Z', takeaway: '', score: scoreRuns(caps, brands), prompts: rs, rollup: rollup(rs) }
+  const run = { id: 'run9', seq: 1, status: 'done', legacy: false, started_at: '2026-11-29T12:00:00Z', takeaway: '', score: scoreRuns(caps, brands), prompts: rs, rollup: rollup(rs), searchRecord: searchRecord(caps, brands) }
   const fresh = {
     id: 's9', code: 'F009', title: '9 | Founder Stuck After Outreach | Intent: Comparison', description: 'A founder emailed investors for three weeks and got no reply.', intent: 'comparison', comments: '',
     personas: keys.map((key) => ({ key, text: `The ${key} founder.` })), persona_confirmed_at: '2026-11-29T10:00:00Z', prompts_confirmed_at: '2026-11-29T10:05:00Z', baseline_run_id: 'run9',
@@ -90,7 +90,17 @@ test('the report of a new-format Scenario shows the Situation and Intent, the si
   assert.ok(md.includes('## 2. Personas') && md.includes('### By experience') && md.includes('### By priority') && md.includes('- **Cost** (Watches the budget. Wants to know what it costs before anything else.) The cost founder.'))
   assert.ok(md.includes('18 prompts, frozen 2026-11-29') && md.includes('### New to this\n\n**Polished**\n\n> new polished: who runs investor outreach?'))
   assert.ok(md.includes('### Results by persona') && md.includes('6 personas. You are the brand named most on 5; others are clearly named more on 1'))
-  assert.ok(md.includes('#### Cost · By priority: Others are named more') && md.includes('> **Rough:** cost rough: who runs investor outreach?') && md.includes('- **You were named, by wording:** Polished 0 of 5 · Everyday 0 of 5 · Rough 0 of 5'))
+  assert.ok(md.includes('#### Cost · By priority: Should have been named · page not retrieved') && md.includes('> **Rough:** cost rough: who runs investor outreach?') && md.includes('- **You were named, by wording:** Polished 0 of 5 · Everyday 0 of 5 · Rough 0 of 5'))
+  // The outcome of each persona, the split, the question "should you have been named", and the searches.
+  assert.ok(md.includes('By outcome: You lead 5 · Should have been named 1 (not retrieved 1).'))
+  assert.ok(md.includes('- **Outcome:** Should have been named · page not retrieved: Rupert is named in 0 of 15 answers. In the 15 answers that do not name you: page not retrieved 15 · retrieved, not a source 0 · cited, not named 0'))
+  assert.ok(md.includes('- **Should Rupert have been named here?** Not answered, so it counts as yes.'))
+  assert.ok(md.includes('#### New to this · By experience: You lead') && md.includes('- **Outcome:** You lead: Rupert is named in 9 of 15 answers, and no other company is named in more.'))
+  assert.ok(md.includes('| Search | Kind | Answers | Page retrieved | Page cited | You named |') && md.includes('| `investor outreach agency \\| pricing` | Asks about a topic | 15 | 0 of 15 | 0 of 15 | 0 of 15 |'))
+  assert.ok(md.includes('### What ChatGPT searched') && md.includes('| Asks about a topic | It is looking for knowledge. | 90 of 90 | 0 of 90 |') && md.includes('Counted over the answers in which the search ran: a returned page is not tied to the one search that returned it.'))
+  const gated = buildReport({ company: 'Rupert', situation: fresh, prompts: ps, run: applyGates(run, [{ persona: 'cost', verdict: 'not_ours', reason: 'We do not run outreach.', decided_at: '2026-11-30T09:00:00Z' }]), allRuns: [run], scenarioRuns: [], results: [], actions: [] })
+  assert.ok(gated.includes('#### Cost · By priority: Not ours') && gated.includes('- **Should Rupert have been named here?** No, this is not something Rupert offers (decided 2026-11-30). Reason: We do not run outreach.'))
+  assert.ok(gated.includes('By outcome: You lead 5 · Not ours 1.'))
   // Every answer is of one prompt type: no split by type.
   assert.ok(!md.includes('By prompt type') && !md.includes('| Medium |'))
   assert.ok(!md.includes('Direction'))

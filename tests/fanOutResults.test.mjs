@@ -71,8 +71,8 @@ test('where others are named more, the result shows who, through which pages, an
   assert.deepEqual(r.searchesMissed.slice(0, 2).map((s) => [s.q, s.runs]), [['warm intro services', 6], ['sec finder rules', 4]])
   assert.deepEqual(funnelLines(r), [
     'ChatGPT did not search the web: 1 of 8 (no page can win these)',
-    'No page of the company was found: 2 of 8',
-    `A page of the company was found and not used: 4 of 8 (most often ${ARTICLE.url})`,
+    'No page of the company was retrieved: 2 of 8',
+    `A page of the company was retrieved, not a source: 4 of 8 (most often ${ARTICLE.url})`,
     `A page of the company was cited as a source, and the company still not named: 1 of 8 (${ARTICLE.url}): ChatGPT used it to name others`,
   ])
   // The brand above is named through its home page, so ChatGPT is choosing providers: the app rules a commercial page.
@@ -134,7 +134,7 @@ test('the app rules on the kind of action from the pages ChatGPT used', () => {
   const mk = (rivalPage, found, cited = []) => promptResult(P('p'), times(10, () => cap('p', { answer: 'RivalCo.', cited: [rivalPage, ...cited], found })), brands)
   assert.equal(mk(RIVAL_HOME, [ARTICLE]).ruling, 'commercial_page') // named through its home page
   assert.equal(mk(blog, []).ruling, 'article') // named through an article, and nothing of ours was found
-  assert.equal(mk(blog, [ARTICLE]).ruling, 'site') // named through an article, ours was found and passed over
+  assert.equal(mk(blog, [ARTICLE]).ruling, 'site') // named through an article, ours was retrieved, not a source
   assert.equal(mk(blog, [], [ARTICLE]).ruling, 'site') // ours was cited and we were still not named
   assert.ok(Object.keys(RULINGS).every((k) => RULINGS[k].length > 40))
 })
@@ -154,7 +154,7 @@ test('the results of a Run are listed by angle when the prompts are pairs, each 
   ]
   const rs = promptResults(prompts, runs, brands)
   assert.deepEqual(rs.map((r) => [r.label, kindOfResult(r)]), [['Bare ask 1', 'gap'], ['With context 1', 'first'], ['Bare ask 2', 'none'], ['With context 2', 'first'], ['Bare ask 3', 'close']])
-  assert.deepEqual(rollup(rs), { prompts: 5, none: 1, first: 2, behind: 1, close: 1 })
+  assert.deepEqual(rollup(rs), { prompts: 5, none: 1, first: 2, behind: 1, close: 1, outcomes: { none: 1, leads: 2, behind: 1, not_ours: 0, not_retrieved: 1, retrieved: 0, cited: 0 } })
   // The same question, asked the other way: the bare ask names the company in 0 of 10, the one with context in 10 of 10.
   assert.deepEqual(rs[0].pair, { label: 'With context 1', form: 'context', x: 10, n: 10 })
   assert.deepEqual(rs[1].pair, { label: 'Bare ask 1', form: 'bare', x: 0, n: 10 })
@@ -199,7 +199,7 @@ test('the reply for a prompt where others are named more is checked against the 
   assert.ok(!/\{[a-z0-9_]+\}/.test(req), 'no unfilled field')
   assert.ok(req.includes('Rupert was named in 2 of the 8') && req.includes('- RivalCo: named in 8 of 8 answers. Its own page is cited: https://rivalco.com/ (its home page).'))
   assert.ok(req.includes('  "RivalCo offers warm introductions to seed investors through its partner network."'))
-  assert.ok(req.includes('q1 · 6 · sec finder rules') && req.includes('q2 · 6 · warm intro services') && req.includes('A page of the company was found and not used: 6 of 6'))
+  assert.ok(req.includes('q1 · 6 · sec finder rules') && req.includes('q2 · 6 · warm intro services') && req.includes('A page of the company was retrieved, not a source: 6 of 6'))
   assert.ok(req.includes(`THE APP'S RULING ON THE KIND OF ACTION: ${RULINGS.commercial_page}`))
   assert.ok(req.includes('w1 · States the service in the first line · 3') && req.includes('a1 · New commercial page · A page for warm intros') && req.includes("RivalCo's own page"))
   assert.ok(/AT MOST ONE lesson/.test(req) && /Never two changes to the same page/.test(req) && /may only claim what its own page above says it does/.test(req))
@@ -369,7 +369,8 @@ test('prompts written from personas are read by persona: one unit of three promp
   assert.deepEqual([rs[0].own.x, kindOfResult(rs[0]), rs[0].lead], [5, 'gap', 10])
   assert.deepEqual([kindOfResult(rs[1]), kindOfResult(rs[2])], ['gap', 'first'])
   assert.ok(rs.every((r) => r.pair === null && r.type === 'Persona'))
-  assert.deepEqual(rollup(rs), { prompts: 3, none: 0, first: 1, behind: 2, close: 0 })
+  assert.deepEqual(rollup(rs), { prompts: 3, none: 0, first: 1, behind: 2, close: 0, outcomes: { none: 0, leads: 1, behind: 1, not_ours: 0, not_retrieved: 1, retrieved: 0, cited: 0 } })
+  assert.deepEqual(rs.map((r) => r.outcome), ['behind', 'not_retrieved', 'leads'])
   assert.deepEqual(byPersona(rs), true)
   assert.equal(unitTitle(rs[1]), 'Cost · By priority')
   assert.equal(styleLine(rs[0]), 'Polished 5 of 5 · Everyday 0 of 5 · Rough 0 of 5')

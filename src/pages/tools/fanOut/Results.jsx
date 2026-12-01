@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
-import { Fold, SummaryCard } from "./Score";
+import { Fold, SearchTable, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
-import { ACTION_TYPES, HOW, RESULTS, RULINGS, byPersona, funnelLines, kindOf, kindOfResult, readingCurrent, styleLine } from "../../../../lib/fan-out/results.js";
+import { ACTION_TYPES, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, RULINGS, SHOULD_HAVE, asksIfOurs, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, styleLine } from "../../../../lib/fan-out/results.js";
 import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
 
 const TONE = {
@@ -10,6 +10,16 @@ const TONE = {
   first: "border-emerald-300 bg-emerald-50 text-emerald-800",
   gap: "border-amber-300 bg-amber-50 text-amber-900",
   close: "border-border bg-background text-foreground",
+};
+/** The colour of each outcome: leads green, behind amber, should have been named red, the rest grey. */
+const OUTCOME_TONE = {
+  none: TONE.none,
+  not_ours: TONE.none,
+  leads: TONE.first,
+  behind: TONE.gap,
+  not_retrieved: "border-red-300 bg-red-50 text-red-800",
+  retrieved: "border-red-300 bg-red-50 text-red-800",
+  cited: "border-red-300 bg-red-50 text-red-800",
 };
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 
@@ -64,7 +74,7 @@ function Works({ r, saved }) {
         {r.ownCited.length ? pageList(r.ownCited, r.own.x) : "None of your pages was cited in the answers that name you: ChatGPT named you from what it already knew."}
         <Unread pages={saved?.pages} />
       </Line>
-      <Line label="What ChatGPT searched"><Searches rows={r.searchesNamed} /></Line>
+      <Line label="What ChatGPT searched">{r.searchRecord ? <SearchTable rec={r.searchRecord} /> : <Searches rows={r.searchesNamed} />}</Line>
       <Quotes label="How ChatGPT described you" quotes={r.ownQuotes} />
       {saved && (
         <Line label="What works" by="ai">
@@ -114,11 +124,11 @@ function Gap({ r, saved, actions }) {
           <>
             <span className="block text-muted-foreground">In the {r.missed} of {r.runs} answers that do not name you:</span>
             <ul className="list-disc space-y-0.5 pl-4">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
-            {r.ownUnused.length > 1 && <span className="mt-1 block text-muted-foreground">Found and not used: {r.ownUnused.slice(0, 4).map((p, i) => <React.Fragment key={p.url}>{i > 0 && " · "}{link(p)} ({p.runs})</React.Fragment>)}</span>}
+            {r.ownUnused.length > 1 && <span className="mt-1 block text-muted-foreground">Retrieved, not a source: {r.ownUnused.slice(0, 4).map((p, i) => <React.Fragment key={p.url}>{i > 0 && " · "}{link(p)} ({p.runs})</React.Fragment>)}</span>}
           </>
         )}
       </Line>
-      <Line label="What ChatGPT searched"><Searches rows={r.searchesMissed.length ? r.searchesMissed : r.searchesNamed} /></Line>
+      <Line label="What ChatGPT searched">{r.searchRecord ? <SearchTable rec={r.searchRecord} /> : <Searches rows={r.searchesMissed.length ? r.searchesMissed : r.searchesNamed} />}</Line>
       {saved && (
         <>
           {r.ruling && <Line label="Kind of action">{RULINGS[r.ruling]}</Line>}
@@ -215,9 +225,15 @@ function PromptCard({ r, saved, actions, working, onRead, startOpen = false }) {
 function PersonaCard({ r, open, onToggle }) {
   const kind = kindOfResult(r);
   const lead = r.ranking.find((x) => !x.ignored);
+  const o = r.outcome;
   return (
     <button type="button" aria-expanded={open} onClick={onToggle} className={`flex h-full flex-col gap-1 rounded-md border px-2.5 py-2 text-left ${open ? "border-foreground" : "border-border hover:border-foreground/40"}`}>
-      <span className={`w-fit rounded border px-1.5 py-0.5 text-[11px] ${TONE[kind]}`}>{RESULTS[kind]}</span>
+      {o ? (
+        <span className={`w-fit rounded border px-1.5 py-0.5 text-[11px] ${OUTCOME_TONE[o]}`} title={OUTCOMES[o]}>
+          {SHOULD_HAVE.includes(o) && <span className="block">Should have been named</span>}
+          <span className={SHOULD_HAVE.includes(o) ? "font-medium" : ""}>{OUTCOME_SHORT[o]}</span>
+        </span>
+      ) : <span className={`w-fit rounded border px-1.5 py-0.5 text-[11px] ${TONE[kind]}`}>{RESULTS[kind]}</span>}
       <span className="text-xs font-medium text-foreground">{r.label}</span>
       <span className="text-[11px] text-muted-foreground">{PERSONA_SETS[r.set]?.label}</span>
       {r.own ? <span className="text-2xl font-medium tabular-nums leading-none text-foreground">{r.own.x} <span className="text-xs font-normal text-muted-foreground">of {r.runs} name you</span></span> : <span className="text-xs text-muted-foreground">{r.runs} answers</span>}
@@ -225,6 +241,45 @@ function PersonaCard({ r, open, onToggle }) {
       {r.reach?.hasOwn && <span className="text-xs text-muted-foreground">Page retrieved {r.reach.found.x} · cited {r.reach.cited.x}</span>}
       <span className="mt-auto flex items-center gap-1 pt-1 text-[11px] text-muted-foreground">{open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}{open ? "Close" : "Open"}</span>
     </button>
+  );
+}
+
+/**
+ * "Should the company have been named here?", for a persona where it is named in fewer than a third of the
+ * answers. Until the user says no (with a reason), it counts as "should have been named"; nothing is stored.
+ */
+function OursQuestion({ r, working, onGate }) {
+  const [choosing, setChoosing] = useState(false);
+  const [reason, setReason] = useState("");
+  const who = r.own.name;
+  const question = `Should ${who} have been named here?`;
+  if (r.gate?.verdict === "not_ours") {
+    return (
+      <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+        <p className="font-medium text-foreground">{question}</p>
+        <p className="mt-0.5 text-foreground">No, this is not something {who} offers. <span className="text-muted-foreground">Your reason: “{r.gate.reason}”</span></p>
+        <button type="button" className="mt-1 text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working || !onGate} onClick={() => onGate(r.persona, "")}>Undo</button>
+      </div>
+    );
+  }
+  const name = `ours-${r.persona}`;
+  const save = (e) => { e.preventDefault(); if (reason.trim()) onGate(r.persona, "not_ours", reason.trim()); };
+  return (
+    <div className="rounded-md border border-border px-3 py-2 text-xs">
+      <p className="font-medium text-foreground">{question}</p>
+      <p className="text-muted-foreground">{who} is named in {r.own.x} of {r.runs} answers, fewer than {NAMED_MIN(r.runs)}. Until you say otherwise, this persona counts as one where {who} should have been named.</p>
+      <div className="mt-1.5 space-y-1">
+        <label className="flex items-center gap-2 text-foreground"><input type="radio" name={name} checked={!choosing} disabled={working || !onGate} onChange={() => { setChoosing(false); setReason(""); }} />Yes, it should have been</label>
+        <label className="flex items-center gap-2 text-foreground"><input type="radio" name={name} checked={choosing} disabled={working || !onGate} onChange={() => setChoosing(true)} />No, this is not something we offer</label>
+      </div>
+      {choosing && (
+        <form className="mt-1.5 flex flex-wrap items-center gap-2" onSubmit={save}>
+          <input className="h-8 min-w-0 flex-1 basis-64 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" value={reason} maxLength={200} required placeholder={`What this persona asks for that ${who} does not offer`} aria-label="Why this is not something you offer" onChange={(e) => setReason(e.target.value)} />
+          <Button type="submit" size="sm" variant="outline" disabled={working || !reason.trim()}>Save</Button>
+          <span className="w-full text-muted-foreground">Required, up to 200 characters. It holds for every Run of this Scenario.</span>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -272,7 +327,7 @@ function StyleTable({ r }) {
  * companies (nothing to do), where the company is named most (what works), and where others are named more (why,
  * and what the company needs to have).
  */
-export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead, startOpen = false }) {
+export default function ResultsBlock({ run, results, actions, working, busy, progress, onAnalyze, onRead, onGate, startOpen = false }) {
   const [picked, setPicked] = useState(null);
   if (!run) return null;
   const list = run.prompts || [];
@@ -308,13 +363,15 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
       {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
       {perPersona ? (
         <>
-          <p className="text-xs text-muted-foreground">{groups.filter(([, key]) => run.rollup[key]).map(([, key, label]) => `${label}: ${run.rollup[key]}`).join(" · ")}. Open a persona to see its three writing styles and the detail.</p>
+          <p className="text-xs text-muted-foreground">{outcomeRollupLine(run.rollup) || groups.filter(([, key]) => run.rollup[key]).map(([, key, label]) => `${label}: ${run.rollup[key]}`).join(" · ")}. Open a persona to see its three writing styles and the detail.</p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {list.map((r) => <PersonaCard key={r.promptId} r={r} open={shown?.promptId === r.promptId} onToggle={() => setPicked(shown?.promptId === r.promptId ? "" : r.promptId)} />)}
           </div>
           {shown && (
             <div className="space-y-3 rounded-md border border-foreground px-3 py-3">
-              <p className="text-sm font-medium text-foreground">{shown.label} <span className="text-xs font-normal text-muted-foreground">· {PERSONA_SETS[shown.set]?.label} · {RESULTS[kindOfResult(shown)]}</span></p>
+              <p className="text-sm font-medium text-foreground">{shown.label} <span className="text-xs font-normal text-muted-foreground">· {PERSONA_SETS[shown.set]?.label} · {shown.outcome ? OUTCOMES[shown.outcome] : RESULTS[kindOfResult(shown)]}</span></p>
+              {shown.outcome && <p className="text-xs text-foreground">{outcomeLine(shown)}</p>}
+              {asksIfOurs(shown) && <OursQuestion key={shown.persona} r={shown} working={working} onGate={onGate} />}
               <StyleTable r={shown} />
               <Detail r={shown} saved={savedOf(shown.promptId)} actions={actionsOf(savedOf(shown.promptId))} working={working} onRead={onRead} framed={false} />
             </div>
@@ -343,10 +400,18 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
         </>
       )}
       <Fold title="How to read this" figure="what the kinds of result mean, and what is counted or estimated">
+        {perPersona && list.some((r) => r.outcome) && (
+          <>
+            <p className="text-foreground"><span className="font-medium">What each card says.</span> Retrieved: a page of yours was in the search results ChatGPT got back, cited or not. Cited: it was among the sources of the answer. Named: you are named in the answer. We cannot see whether ChatGPT opened or read a page.</p>
+            <p className="text-foreground"><span className="font-medium">{OUTCOMES.leads}:</span> you are named in at least a third of the persona&apos;s answers, and no other company is named in more (a tie counts as leading). <span className="font-medium">{OUTCOMES.behind}:</span> you are named in at least a third, and another company is named in more.</p>
+            <p className="text-foreground"><span className="font-medium">Should have been named:</span> you are named in fewer than a third of the answers. The card says how far your pages got in most of the answers that do not name you: not retrieved (no page of yours in the search results, or no search at all), retrieved, not a source, or cited, not named. On a tie it shows the one further along. The open persona shows the split.</p>
+            <p className="text-foreground"><span className="font-medium">{OUTCOMES.not_ours}:</span> you confirmed that the persona asks for something you do not offer, with your reason. <span className="font-medium">{OUTCOMES.none}:</span> ChatGPT does not answer these prompts by naming companies.</p>
+          </>
+        )}
         {perPersona && <p className="text-foreground"><span className="font-medium">By persona:</span> a handful of answers to one prompt is too few to read, so each persona is read on its three prompts together. They ask the same question in three writing styles; the count for each style shows whether the wording changed the result.</p>}
         <p className="text-foreground"><span className="font-medium">No companies recommended:</span> ChatGPT named a company in fewer than 3 of 10 answers. It is not thinking in terms of recommending, so there is nothing to do. On a Discovery Scenario this is common.</p>
         <p className="text-foreground"><span className="font-medium">You are named most:</span> no brand is named in more answers than you. The card shows which of your pages ChatGPT cited, and the estimate of what on them fits what was asked.</p>
-        <p className="text-foreground"><span className="font-medium">Others are named more:</span> a clear gap. The card shows up to three brands named in more answers than you, how ChatGPT described them, the pages cited in the answers that name them, and how far your own pages got: not found, found and not used, or cited without you being named. The app rules on the kind of action from the pages ChatGPT used; the AI writes it.</p>
+        <p className="text-foreground"><span className="font-medium">Others are named more:</span> a clear gap. The card shows up to three brands named in more answers than you, how ChatGPT described them, the pages cited in the answers that name them, and how far your own pages got: not retrieved, retrieved but not a source, or cited without you being named. The app rules on the kind of action from the pages ChatGPT used; the AI writes it.</p>
         <p className="text-foreground"><span className="font-medium">Close call:</span> others lead by fewer than 3 of 10 answers. At this number of answers that is no more than chance produces, so nothing is read and no action is proposed.</p>
         <p className="text-muted-foreground">The counts are the app&apos;s. Lines marked “estimate” are the AI&apos;s reading of the pages ChatGPT cited: we can see what it searched and cited, not why it chose those pages. The next Run tests the estimate.</p>
       </Fold>
