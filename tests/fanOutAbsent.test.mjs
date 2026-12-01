@@ -111,7 +111,7 @@ test('how each winner came to be named, and what the app reads off the page text
   const c = absentChecks(readPages(), winners, brands, { appears: 'entry' })
   assert.deepEqual(c.pages.map((p) => [p.url, p.names, p.listsUs]), [[OPENVC_HOME.url, ['Foundersuite', 'OpenVC'], false], [LIST.url, ['Foundersuite', 'OpenVC'], true]])
   // The company's own cited page names all three brands named instead: it feeds the answer and names others.
-  assert.deepEqual([c.cited.names, c.cited.of, c.cited.listsUs, c.cited.confirmed], [['Foundersuite', 'OpenVC', 'Waveup'], 3, true, true])
+  assert.deepEqual([c.cited.names, c.cited.of, c.cited.listsUs, c.cited.confirmed], [['Foundersuite', 'OpenVC', 'Waveup'], 3, true, null]) // its name on its own page confirms nothing
   // "entry", and the page does not name the company: not confirmed. Another estimate: nothing to confirm.
   assert.equal(absentChecks(readPages('Best tools: OpenVC, Foundersuite, Waveup.'), winners, brands, { appears: 'entry' }).cited.confirmed, false)
   assert.equal(absentChecks(readPages(), winners, brands, { appears: 'author_only' }).cited.confirmed, null)
@@ -279,4 +279,23 @@ test('the page and the report say no action, no kind of action and no list of wh
   assert.ok(absent.length > 1000 && !/Kind of action|What you need to have|Actions/.test(absent))
   assert.ok(!/\b(funnel|gate|ruling|verdict)\b/i.test(absent))
   assert.ok(ui.includes("The engine&apos;s suggestion (AI estimate): this may not be something {who} offers.") && ui.includes('Use this as my reason'))
+})
+
+test('review fixes: a sitemap is followed only on its own site; only web addresses enter the list of pages', async () => {
+  const { readSitemap } = await import('../lib/fan-out/pages.js')
+  const asked = []
+  const fetchText = async (url) => {
+    asked.push(url)
+    if (url === 'https://heyrupert.com/sitemap.xml') return { ok: true, body: '<sitemapindex><sitemap><loc>https://evil.example/huge.xml</loc></sitemap><sitemap><loc>http://heyrupert.com/a.xml</loc></sitemap><sitemap><loc>https://www.heyrupert.com/pages.xml</loc></sitemap></sitemapindex>' }
+    if (url === 'https://www.heyrupert.com/pages.xml') return { ok: true, body: '<urlset><url><loc>https://www.heyrupert.com/pricing/</loc></url></urlset>' }
+    return { ok: false, error: 'refused' }
+  }
+  const got = await readSitemap('heyrupert.com', { fetchText })
+  assert.deepEqual(asked, ['https://heyrupert.com/sitemap.xml', 'https://www.heyrupert.com/pages.xml'])
+  assert.deepEqual([got.ok, got.urls], [true, ['https://www.heyrupert.com/pricing/']])
+  const none = await readSitemap('heyrupert.com', { fetchText: async () => ({ ok: true, body: '<sitemapindex><sitemap><loc>https://heyrupert.com/x.xml.gz</loc></sitemap></sitemapindex>' }) })
+  assert.equal(none.ok, false)
+  const own = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
+  const inv = ownInventory([{ search_results: [{ url: 'javascript://heyrupert.com/%0aalert(1)//investor-outreach', title: 'x' }, { url: 'https://www.heyrupert.com/pricing/?utm=1', title: 'Pricing' }], cited: [] }], own)
+  assert.deepEqual(inv.map((p) => p.url), ['https://www.heyrupert.com/pricing/'])
 })
