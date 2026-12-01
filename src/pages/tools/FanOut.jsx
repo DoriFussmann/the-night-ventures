@@ -831,7 +831,7 @@ export default function FanOut() {
 
           {situation && (
             <>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Panel {...panel("describe")} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
                 <div>
                   <label className="text-xs font-medium text-foreground" htmlFor="fo-title">Name</label>
