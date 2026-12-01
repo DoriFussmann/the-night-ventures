@@ -45,6 +45,10 @@ export const loadScore = (companyId, situationId) => post("score", companyId, { 
 /** Reads one result (a persona, or a prompt of an earlier format): the cited pages are read, then the AI's estimate of why and what to do. Its actions go to the company's list. */
 export const analyzePrompt = (companyId, scenarioRunId, promptId) => post("analyze", companyId, { scenarioRunId, promptId });
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
+/** Works out the actions of one Scenario from the readings of its latest Run. Answers `missing` (persona names) when a reading is needed first. */
+export const writeActions = (companyId, situationId) => post("actions", companyId, { situationId });
+/** Done, Decided, Dismiss or Reopen. Reopening where an open entry with the same key exists merges into it (`merged`, `message`). Answers the company's list. */
+export const setActionStatus = (companyId, actionId, status) => post("action_status", companyId, { actionId, status });
 
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {
@@ -137,11 +141,14 @@ export async function clearGate(situationId, persona) {
 
 /** The company's list of actions, from every Scenario: articles to write and changes to make by hand. */
 export async function loadActions(companyId) {
-  return ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").limit(500), "Actions") || [];
-}
-
-export async function updateAction(id, patch) {
-  return ok(await supabase.from("fo_actions").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("*").single(), "Action");
+  // Every action of the company, read in pages so that none is missed.
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const page = ok(await supabase.from("fo_actions").select("*").eq("company_id", companyId).order("created_at").order("id").range(from, from + 999), "Actions") || [];
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return rows;
 }
 
 export async function loadRunDetail(id) {

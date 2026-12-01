@@ -95,7 +95,7 @@ function PageList({ pages, n }) {
       {pages.map((p) => (
         <li key={p.url || p.domain} className="flex gap-2">
           <span className="w-20 shrink-0 tabular-nums text-muted-foreground">{p.runs} of {n}</span>
-          {p.url ? <a className="min-w-0 break-all text-foreground underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.url}</a> : <span className="text-foreground">{p.domain}</span>}
+          {/^https?:\/\//i.test(p.url || "") ? <a className="min-w-0 break-all text-foreground underline underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.url}</a> : <span className="break-all text-foreground">{p.url || p.domain}</span>}
         </li>
       ))}
     </ul>
@@ -170,7 +170,7 @@ function RunSearches({ rec }) {
   if (!rec || !rec.n) return null;
   return (
     <Fold title="What ChatGPT searched" figure={`${rec.themes.length} ${rec.themes.length === 1 ? "search" : "searches"} · ChatGPT searched in ${rec.searched} of ${rec.n} answers`}>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {SEARCH_KIND_KEYS.map((k) => (
           <div key={k} className="rounded-md border border-border px-3 py-2">
             <p className="text-muted-foreground">{SEARCH_KINDS[k].label}</p>
