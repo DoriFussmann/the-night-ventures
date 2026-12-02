@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addDays, isWeekend } from "../../../../lib/publish-schedule/plan.js";
 import { pipelineOf, planPublishDays, planPushToTop } from "../../../../lib/aeo/schedule.js";
+import { isTopBrief } from "../../../../lib/fan-out/brief.js";
 import { formatDay } from "./DraftPanel";
 
 function firstWorkdayAfter(day) {
@@ -52,7 +53,11 @@ export default function SchedulePanel({ approved, today, taken, movable = taken,
   const dayFor = new Map(order.map((id, i) => [id, days[i]]));
   const skipped = where === "day" ? taken.filter((d) => d >= start && days.length && d <= days[days.length - 1]) : [];
 
-  const toggle = (id) => setOrder((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  // Ticking an article marked for the top of the pipeline (in Fan-Out) pre-selects "Push to the top"; it can still be changed.
+  const toggle = (id) => {
+    if (!order.includes(id) && isTopBrief(approved.find((b) => b.id === id))) setWhere("top");
+    setOrder((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   if (!approved.length) return null;
 
@@ -100,7 +105,7 @@ export default function SchedulePanel({ approved, today, taken, movable = taken,
           disabled={busy}
           checked={order.length === approved.length}
           ref={(el) => { if (el) el.indeterminate = order.length > 0 && order.length < approved.length; }}
-          onChange={() => setOrder(order.length === approved.length ? [] : approved.map((b) => b.id))}
+          onChange={() => { if (order.length !== approved.length && approved.some(isTopBrief)) setWhere("top"); setOrder(order.length === approved.length ? [] : approved.map((b) => b.id)); }}
         />
         Select all {approved.length}, in the order listed
       </label>
@@ -115,6 +120,7 @@ export default function SchedulePanel({ approved, today, taken, movable = taken,
                 <span className="w-8 text-right text-xs text-muted-foreground">{pos !== -1 ? `#${pos + 1}` : ""}</span>
                 <span className="min-w-0 flex-1 truncate">
                   {b.title}
+                  {isTopBrief(b) ? <span className="ml-2 text-[11px] text-emerald-700">top of the pipeline</span> : null}
                   {b.warn ? <span className="ml-2 text-[11px] text-amber-700">{b.warn}</span> : null}
                 </span>
                 <span className="w-28 shrink-0 text-right text-xs text-foreground">{dayFor.get(b.id) ? formatDay(dayFor.get(b.id)) : ""}</span>

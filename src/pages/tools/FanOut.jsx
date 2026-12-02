@@ -833,9 +833,9 @@ export default function FanOut() {
   const changeAction = (id, patch) => guard("action-edit", async () => {
     try {
       if (patch.brief) {
-        const made = await makeActionBrief(companyId, id);
+        const made = await makeActionBrief(companyId, id, patch.top);
         if (made.actions) setActions(made.actions);
-        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its brief in AEO Generation." : `Brief made in AEO Generation, under "Fan-Out": ${made.brief?.title || ""} (${made.brief?.pillar || ""}). Read it there, complete it and write the article.` }));
+        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its brief in AEO Generation." : `Brief made in AEO Generation, under "Fan-Out": ${made.brief?.title || ""} (${made.brief?.pillar || ""}). Read it there, complete it and write the article.${patch.top && !made.existed ? " It is marked for the top of the pipeline: that is pre-selected when you schedule it." : ""}` }));
         return;
       }
       const out = await setActionStatus(companyId, id, patch.status);

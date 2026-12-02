@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_SETTINGS, PROMPT_KEYS, placeholders } from '../lib/fan-out/core.js'
-import { BRIEF_BATCH, actionSearches, briefLinks, briefRows, buildBriefPrompt, nextCode, parseBrief } from '../lib/fan-out/brief.js'
+import { BRIEF_BATCH, BRIEF_BATCH_TOP, isTopBrief, actionSearches, briefLinks, briefRows, buildBriefPrompt, nextCode, parseBrief } from '../lib/fan-out/brief.js'
 import { mergeFresh } from '../lib/fan-out/actions.js'
 import { pipelineOf, planPublishDays, planPushToTop } from '../lib/aeo/schedule.js'
 
@@ -50,6 +50,9 @@ test('the rows of a brief: the group under its pillar, the buyers\' prompts with
   // No prompt behind the action: the searches stand in as the reader questions.
   const bare = briefRows({ companyId: 'co', action, brief: parseBrief(reply, { pillars }), pillar: pillars[1], groups: [], prompts: [], questions: [], intent: 'discovery' })
   assert.deepEqual([bare.group.code, bare.prompts.length, bare.prompts[0].code, bare.prompts[0].intent_tier, bare.brief.cta.primary], ['B01', 2, 'R001', 'Problem', 'tool'])
+  // Marked for the top of the pipeline: its own batch, read back by the schedule.
+  const topRows = briefRows({ companyId: 'co', action, brief: parseBrief(reply, { pillars }), pillar: pillars[1], top: true })
+  assert.deepEqual([topRows.brief.batch_label, isTopBrief(topRows.brief), isTopBrief(bare.brief)], [BRIEF_BATCH_TOP, true, false])
   assert.equal(nextCode([{ code: 'A09' }, { code: 'AX' }, { code: 'B40' }], 'A', 2), 'A10')
 })
 

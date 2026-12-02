@@ -782,6 +782,7 @@ function AimedAt({ searches }) {
 function ActionEntry({ a, situationCode, working, onChange, startOpen = false }) {
   const { companyId } = useParams();
   const [open, setOpen] = useState(startOpen);
+  const [top, setTop] = useState(false);
   const spec = a.spec || {};
   const ai = spec.worded_by === "ai";
   const codes = actionCodes(a);
@@ -836,9 +837,14 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
                 </>
               ) : a.status === "open" ? (
                 <>
-                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { brief: true })}>
+                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { brief: true, top })}>
                     {working ? "Working…" : "Make the brief in AEO Generation"}
                   </Button>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
+                    <input type="checkbox" checked={top} disabled={working} onChange={(e) => setTop(e.target.checked)} />
+                    Top of the pipeline
+                  </label>
+                  <span className="basis-full text-muted-foreground">Ticked: when the article is written and approved, "Push to the top" is pre-selected for it in the schedule. Nothing is scheduled now.</span>
                   <span className="text-muted-foreground">Writes a draft brief from these searches, the buyers' prompts and the pages ChatGPT cited. Takes about a minute. You read it, complete it and write the article there.</span>
                 </>
               ) : null}

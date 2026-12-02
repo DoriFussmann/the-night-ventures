@@ -50,7 +50,7 @@ export const writeActions = (companyId, situationId) => post("actions", companyI
 /** Done, Decided, Dismiss or Reopen. Reopening where an open entry with the same key exists merges into it (`merged`, `message`). Answers the company's list. */
 export const setActionStatus = (companyId, actionId, status) => post("action_status", companyId, { actionId, status });
 /** An action "write a new article" as a draft brief in AEO Generation (asked twice, the same brief). Answers the brief and the company's list. */
-export const makeActionBrief = (companyId, actionId) => post("action_brief", companyId, { actionId });
+export const makeActionBrief = (companyId, actionId, top = false) => post("action_brief", companyId, { actionId, top: Boolean(top) });
 
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {
