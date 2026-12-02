@@ -68,6 +68,7 @@ import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
 import { applyGates, readingCurrent, readingKind } from "../../../lib/fan-out/results.js";
 import CompanySearches from "./fanOut/Searches";
+import OpenActions from "./fanOut/OpenActions";
 import CompareBlock from "./fanOut/Compare";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
@@ -429,6 +430,13 @@ export default function FanOut() {
   }, [situation, has, okRuns, read, myActions]);
 
   useEffect(() => setModal(""), [situation?.id]);
+  // "Open actions": a click on an action opens its Scenario at step 6, once that Scenario is on the page.
+  const [goTo, setGoTo] = useState(""); // situation id
+  useEffect(() => {
+    if (!goTo || situation?.id !== goTo) return;
+    setGoTo("");
+    setModal("push");
+  }, [goTo, situation?.id]);
   const panel = (step) => ({ step, state: states[step], open: modal === step, onOpenChange: (v) => setModal(v ? step : "") });
 
   const patchSituation = async (patch) => {
@@ -1014,6 +1022,7 @@ export default function FanOut() {
                 {situations.map((s) => <option key={s.id} value={s.id}>{nameOf(s)}{due.includes(s) ? " · due for a re-run" : ""}</option>)}
               </select>
               {situation && <Button type="button" size="sm" variant="ghost" disabled={working} onClick={remove}><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete</Button>}
+              {actions.some((a) => a.status === "open") && <OpenActions actions={actions} situations={situations} disabled={working} onGo={(id) => { setGoTo(id); setParams({ s: id }); }} />}
               {situation && situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} disabled={working} />}
             </div>
             {due.length > 0 && (
