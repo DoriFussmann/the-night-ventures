@@ -197,23 +197,23 @@ function SituationInputs({ value, onChange, disabled, idPrefix }) {
     <div className="space-y-3">
       <div>
         <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-situation`}>Situation <span className="font-normal text-muted-foreground">· the person and the moment, in your own words</span></label>
-        <Textarea id={`${idPrefix}-situation`} className="mt-1 min-h-[110px]" value={value.description} disabled={disabled} onChange={(e) => set("description", e.target.value)} placeholder="For example: the founder and CEO of a three-person B2B software company has spent three weeks emailing investors and got no replies. She wants to raise a seed round in the next three months." />
+        <Textarea id={`${idPrefix}-situation`} className="mt-1 min-h-[55px]" rows={2} value={value.description} disabled={disabled} onChange={(e) => set("description", e.target.value)} placeholder="For example: the founder and CEO of a three-person B2B software company has spent three weeks emailing investors and got no replies. She wants to raise a seed round in the next three months." />
         {thinSituation(value.description) && <p className="mt-1 text-xs text-amber-800">{THIN_WARNING}</p>}
       </div>
       <fieldset>
         <legend className="text-xs font-medium text-foreground">Intent <span className="font-normal text-muted-foreground">· what they want from ChatGPT right now. It decides what every prompt asks for.</span></legend>
-        <div className="mt-1 grid gap-2 md:grid-cols-3">
+        <div className="mt-1 grid grid-cols-3 gap-2">
           {Object.entries(INTENTS).map(([k, it]) => (
-            <label key={k} className={`flex cursor-pointer gap-2 rounded-md border px-3 py-2 text-xs ${value.intent === k ? "border-foreground" : "border-border"}`}>
-              <input type="radio" className="mt-0.5" name={`${idPrefix}-intent`} checked={value.intent === k} disabled={disabled} onChange={() => set("intent", k)} />
-              <span><span className="font-medium text-foreground">{it.label}</span><span className="block text-muted-foreground">“{it.ask}”</span></span>
+            <label key={k} title={`“${it.ask}”`} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs ${value.intent === k ? "border-foreground" : "border-border"}`}>
+              <input type="radio" name={`${idPrefix}-intent`} checked={value.intent === k} disabled={disabled} onChange={() => set("intent", k)} />
+              <span className="font-medium text-foreground">{it.label}</span>
             </label>
           ))}
         </div>
       </fieldset>
       <div>
         <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-comments`}>Additional comments <span className="font-normal text-muted-foreground">· optional; passed as extra context to the personas and the prompts</span></label>
-        <Textarea id={`${idPrefix}-comments`} className="mt-1 min-h-[56px]" value={value.comments} disabled={disabled} onChange={(e) => set("comments", e.target.value)} />
+        <input id={`${idPrefix}-comments`} className={`${inputClass} mt-1 h-9 w-full text-sm`} value={value.comments} disabled={disabled} onChange={(e) => set("comments", e.target.value)} />
       </div>
     </div>
   );
@@ -223,7 +223,7 @@ function SituationInputs({ value, onChange, disabled, idPrefix }) {
  * Step 1 for a new Scenario: write the Situation and choose the Intent, get a suggested name and the Situations of
  * this company that are close to it, then choose: open a close one, or create this one anyway.
  */
-function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
+function NewSituation({ companyId, working, guard, busy, onCreated, onOpen, extra }) {
   const [input, setInput] = useState(EMPTY_INPUTS);
   const [checked, setChecked] = useState(null); // { name, matches, input }: the check, and the inputs it was made for
   const [name, setName] = useState("");
@@ -253,6 +253,7 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
         </Button>
         {!ready && <span className="text-xs text-muted-foreground">Write the Situation and choose the Intent first.</span>}
         {checked && !current && <span className="text-xs text-amber-800">The Situation changed since the check. Check again.</span>}
+        {extra}
       </div>
 
       {current && (
@@ -1006,6 +1007,7 @@ export default function FanOut() {
                 {situations.map((s) => <option key={s.id} value={s.id}>{nameOf(s)}{due.includes(s) ? " · due for a re-run" : ""}</option>)}
               </select>
               {situation && <Button type="button" size="sm" variant="ghost" disabled={working} onClick={remove}><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete</Button>}
+              {situation && situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} disabled={working} />}
             </div>
             {due.length > 0 && (
               <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -1015,13 +1017,10 @@ export default function FanOut() {
             )}
             {!situation && (
               <>
-                <p className="text-xs text-muted-foreground">
-                  {situations.length ? "Pick a Scenario above to check it again, or define a new Situation here. One Situation per Scenario: to compare Situations, create another Scenario." : "Define the Situation: the moment that makes this person open ChatGPT."}
-                </p>
-                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
+                {!situations.length && <p className="text-xs text-muted-foreground">Define the Situation: the moment that makes this person open ChatGPT.</p>}
+                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} extra={situations.length > 0 ? <CompanySearches key={companyId} companyId={companyId} disabled={working} /> : null} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
               </>
             )}
-            {situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} />}
           </section>
 
           {situation && (
