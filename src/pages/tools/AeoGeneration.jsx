@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check, ListPlus, Loader2, PenLine, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { loadPlaybook } from "./aeoPlaybook/api";
-import { BRIEF_STATUS_LABELS, createBriefs, loadBriefs, nextFreeBatchLabel } from "./aeoGeneration/briefs";
+import { createBriefs, loadBriefs, nextFreeBatchLabel } from "./aeoGeneration/briefs";
 import BriefCard from "./aeoGeneration/BriefCard";
 import SchedulePanel from "./aeoGeneration/SchedulePanel";
 import MonthPlanPanel from "./aeoGeneration/MonthPlanPanel";
@@ -28,14 +28,6 @@ const BATCH_SIZE = 5;
 const DONE = new Set(["published"]);
 
 const STAGE_ORDER = ["draft", "ready", "generated", "approved", "scheduled", "skipped"];
-
-/** e.g. "2 Ready to write · 3 Written · review · 1 Scheduled" (stages present only). */
-function stageCounts(list) {
-  return STAGE_ORDER.map((status) => [status, list.filter((b) => b.status === status).length])
-    .filter(([, n]) => n > 0)
-    .map(([status, n]) => `${n} ${BRIEF_STATUS_LABELS[status]}`)
-    .join(" · ");
-}
 
 function ElapsedTime({ since }) {
   const [now, setNow] = useState(Date.now());
@@ -166,11 +158,16 @@ export default function AeoGeneration() {
         String(a.created_at).localeCompare(String(b.created_at)) ||
         String(lookups?.groupById.get(a.group_id)?.code || "").localeCompare(String(lookups?.groupById.get(b.group_id)?.code || ""))
     );
-  const batches = openBriefs.reduce((m, b) => {
-    const key = b.batch_label || "Single articles";
-    m.set(key, [...(m.get(key) || []), b]);
-    return m;
-  }, new Map());
+  // One list, no batch headings. Scheduled first, the next to go live on top; then the rest, closest to publishing first
+  // (approved, written, ready, draft), oldest first within a stage.
+  const goesLive = (b) => (b.status === "scheduled" ? publishAt.get(b.generated_article_id)?.getTime() ?? Infinity : Infinity);
+  const stageRank = (b) => { const i = STAGE_ORDER.indexOf(b.status); return i === -1 ? 99 : i; };
+  const allOpen = [...openBriefs].sort((a, b) =>
+    (a.status === "scheduled" ? 0 : 1) - (b.status === "scheduled" ? 0 : 1) ||
+    goesLive(a) - goesLive(b) ||
+    stageRank(b) - stageRank(a)
+  );
+  const batches = new Map(allOpen.length ? [["", allOpen]] : []);
 
   const onCreate = async () => {
     setCreating(true);
@@ -422,12 +419,7 @@ export default function AeoGeneration() {
           {[...batches.entries()].map(([label, list]) => (
             <section key={label} className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-medium text-foreground">
-                  {label}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    · {stageCounts(list)}
-                  </span>
-                </h2>
+<span />
                 <div className="flex gap-2">
                   {(() => {
                     const written = list.filter((b) => b.status === "generated");
@@ -437,7 +429,7 @@ export default function AeoGeneration() {
                     return (
                       <Button type="button" variant="outline" size="sm" disabled={busy || drafting}
                         onClick={() => {
-                          const msg = `Approve ${ok.length} written draft${ok.length === 1 ? "" : "s"} in "${label}"?` +
+                          const msg = `Approve ${ok.length} written draft${ok.length === 1 ? "" : "s"}?` +
                             (skipped ? ` ${skipped} without a hero image stay unapproved.` : "") +
                             " You can still unapprove any of them before it is scheduled.";
                           if (window.confirm(msg)) run(async () => { for (const b of ok) await approveBrief(b); });
@@ -467,7 +459,7 @@ export default function AeoGeneration() {
                   })()}
                 </div>
               </div>
-              {progress?.batch === label && (
+              {progress && (
                 <p className="flex items-center gap-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                   {progress.text}
