@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Fold, SearchTable, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
@@ -779,6 +780,7 @@ function AimedAt({ searches }) {
 
 /** One action of the new kinds: what to do, the points, why, the page, the searches, where it comes from. */
 function ActionEntry({ a, situationCode, working, onChange, startOpen = false }) {
+  const { companyId } = useParams();
   const [open, setOpen] = useState(startOpen);
   const spec = a.spec || {};
   const ai = spec.worded_by === "ai";
@@ -827,8 +829,19 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
           {ai && <p className="py-1.5 text-muted-foreground">{OTHERS_FACTS_NOTE}</p>}
           {a.type === "new_article" && (
             <div className="flex flex-wrap items-center gap-2 py-1.5">
-              <Button type="button" size="sm" variant="outline" disabled>Send to AEO Generation</Button>
-              <span className="text-muted-foreground">Coming next: not connected yet.</span>
+              {spec.brief?.id ? (
+                <>
+                  <span className="text-foreground">Brief in AEO Generation: {spec.brief.title} · {spec.brief.pillar}</span>
+                  <Link className="underline underline-offset-2 hover:text-foreground" to={`/company/${companyId}/aeo-generation`}>Open AEO Generation</Link>
+                </>
+              ) : a.status === "open" ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { brief: true })}>
+                    {working ? "Working…" : "Make the brief in AEO Generation"}
+                  </Button>
+                  <span className="text-muted-foreground">Writes a draft brief from these searches, the buyers' prompts and the pages ChatGPT cited. Takes about a minute. You read it, complete it and write the article there.</span>
+                </>
+              ) : null}
             </div>
           )}
         </div>

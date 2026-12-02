@@ -287,7 +287,7 @@ test('settings: 5 runs per prompt, one prompt length for every style, and a save
   const d = mergeSettings({})
   assert.deepEqual([d.runs_per_prompt, d.prompt_sentences, d.prompt_words], [5, '2–3', '40–70'])
   assert.ok(!('ranges' in DEFAULT_SETTINGS) && !('prompt_structure' in DEFAULT_SETTINGS) && !('prompt_profile' in DEFAULT_SETTINGS) && !('prompt_persona' in DEFAULT_SETTINGS))
-  assert.deepEqual(PROMPT_KEYS, ['prompt_check', 'prompt_personas', 'prompt_prompts', 'prompt_review', 'prompt_labels', 'prompt_works', 'prompt_behind', 'prompt_absent', 'prompt_actions', 'prompt_gap', 'prompt_takeaway'])
+  assert.deepEqual(PROMPT_KEYS, ['prompt_check', 'prompt_personas', 'prompt_prompts', 'prompt_review', 'prompt_labels', 'prompt_works', 'prompt_behind', 'prompt_absent', 'prompt_actions', 'prompt_brief', 'prompt_gap', 'prompt_takeaway'])
   const m = mergeSettings({ runs_per_prompt: 40, prompt_sentences: '  ', prompt_words: '50–80', real_move_points: '', signal: { strong: 0.2, occasional: 0.5 } })
   assert.deepEqual([m.runs_per_prompt, m.prompt_sentences, m.prompt_words, m.real_move_points, m.signal.strong], [10, '2–3', '50–80', 15, 0.5])
   // An edit that keeps every field is used; one written for the earlier prompts (with {angle_1}) or missing a field is not.

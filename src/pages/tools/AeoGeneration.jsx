@@ -269,7 +269,7 @@ export default function AeoGeneration() {
     });
   };
 
-  const schedule = (list, start) =>
+  const schedule = (list, start, { top = false } = {}) =>
     run(async () => {
       const placed = await scheduleBriefs({
         companyId,
@@ -278,6 +278,7 @@ export default function AeoGeneration() {
         pillarsById: lookups.pillarById,
         draftsById: drafts,
         start,
+        top,
       });
       setNote(`Scheduled: ${placed.map((p) => `${p.day} · ${p.brief.title}`).join(" | ")}`);
     });
