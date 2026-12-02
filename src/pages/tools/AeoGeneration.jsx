@@ -61,6 +61,7 @@ export default function AeoGeneration() {
   const [genStatus, setGenStatus] = useState({});
   const [note, setNote] = useState("");
   const [taken, setTaken] = useState([]);
+  const [movable, setMovable] = useState([]);
   const [publishAt, setPublishAt] = useState(new Map());
   const [progress, setProgress] = useState(null);
   // Draft pipeline: while one draft is being written, more ready briefs can be
@@ -103,6 +104,7 @@ export default function AeoGeneration() {
       setDrafts(await loadDrafts(b.map((x) => x.generated_article_id).filter(Boolean)));
       const publishing = await loadPublishing(companyId).catch(() => ({ taken: [], publishAt: new Map() }));
       setTaken(publishing.taken);
+      setMovable(publishing.movable || []);
       setPublishAt(publishing.publishAt);
     } catch (err) {
       setError(
@@ -269,7 +271,7 @@ export default function AeoGeneration() {
     });
   };
 
-  const schedule = (list, start) =>
+  const schedule = (list, start, { top = false } = {}) =>
     run(async () => {
       const placed = await scheduleBriefs({
         companyId,
@@ -278,6 +280,7 @@ export default function AeoGeneration() {
         pillarsById: lookups.pillarById,
         draftsById: drafts,
         start,
+        top,
       });
       setNote(`Scheduled: ${placed.map((p) => `${p.day} · ${p.brief.title}`).join(" | ")}`);
     });
@@ -411,6 +414,7 @@ export default function AeoGeneration() {
               })}
             today={todayHere()}
             taken={taken}
+            movable={movable}
             busy={busy}
             onSchedule={schedule}
           />

@@ -3,7 +3,7 @@ import { CalendarCheck, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addDays, isWeekend } from "../../../../lib/publish-schedule/plan.js";
-import { planPublishDays } from "../../../../lib/aeo/schedule.js";
+import { pipelineOf, planPublishDays, planPushToTop } from "../../../../lib/aeo/schedule.js";
 import { formatDay } from "./DraftPanel";
 
 function firstWorkdayAfter(day) {
@@ -16,11 +16,18 @@ function firstWorkdayAfter(day) {
  * Pick a start workday, tick approved articles in the order they should go
  * out: each tick takes the next free workday.
  */
-export default function SchedulePanel({ approved, today, taken, busy, onSchedule }) {
+export default function SchedulePanel({ approved, today, taken, movable = taken, busy, onSchedule }) {
   const [start, setStart] = useState(() => firstWorkdayAfter(today));
   const [order, setOrder] = useState([]);
+  // Where the ticked articles go: after everything scheduled ("end"), before it ("top"), or from a day you pick ("day").
+  const [where, setWhere] = useState("end");
+  const pipeline = useMemo(() => pipelineOf(taken, today), [taken, today]);
+  const topStart = planPushToTop(1, { today, fixed: taken.filter((d) => !movable.includes(d)) }).days[0] || firstWorkdayAfter(today);
+  const endStart = planPublishDays(1, { today, start: pipeline.last ? addDays(pipeline.last, 1) : "", taken })[0] || firstWorkdayAfter(today);
 
-  const startProblem = !start
+  const startProblem = where !== "day"
+    ? ""
+    : !start
     ? "Pick a start day."
     : start <= today
       ? "Pick a day after today."
@@ -28,12 +35,22 @@ export default function SchedulePanel({ approved, today, taken, busy, onSchedule
         ? "Pick a workday (Monday to Friday)."
         : "";
 
-  const days = useMemo(
-    () => (startProblem ? [] : planPublishDays(order.length, { today, start, taken })),
-    [order.length, start, startProblem, taken, today]
+  const pushed = useMemo(
+    () => {
+      // The days of articles that can move (scheduled) and of those that cannot (being written or published), as the scheduling itself counts them.
+      const left = [...movable];
+      const fixed = taken.filter((d) => { const i = left.indexOf(d); if (i === -1) return true; left.splice(i, 1); return false; });
+      return planPushToTop(order.length, { today, scheduled: movable.map((d, i) => ({ id: `${d}-${i}`, publish_on: d })), fixed });
+    },
+    [order.length, taken, movable, today]
   );
+  const days = useMemo(
+    () => (startProblem ? [] : where === "top" ? pushed.days : planPublishDays(order.length, { today, start: where === "end" ? endStart : start, taken })),
+    [order.length, start, startProblem, taken, today, where, pushed, endStart]
+  );
+  const lastAfterPush = pushed.moves.reduce((m, x) => (x.to > m ? x.to : m), pipeline.last);
   const dayFor = new Map(order.map((id, i) => [id, days[i]]));
-  const skipped = taken.filter((d) => d >= start && days.length && d <= days[days.length - 1]);
+  const skipped = where === "day" ? taken.filter((d) => d >= start && days.length && d <= days[days.length - 1]) : [];
 
   const toggle = (id) => setOrder((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
@@ -45,13 +62,35 @@ export default function SchedulePanel({ approved, today, taken, busy, onSchedule
         <div>
           <h2 className="text-sm font-medium text-foreground">Schedule approved articles</h2>
           <p className="text-xs text-muted-foreground">
-            Pick the first day, then tick articles in the order they should go out. One per workday.
+            Choose where they go, then tick articles in the order they should go out. One per workday.
           </p>
         </div>
-        <label className="space-y-1">
-          <span className="block text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Start on</span>
-          <Input type="date" className="h-8 w-44 text-xs" value={start} min={addDays(today, 1)} onChange={(e) => setStart(e.target.value)} />
-        </label>
+        {where === "day" && (
+          <label className="space-y-1">
+            <span className="block text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Start on</span>
+            <Input type="date" className="h-8 w-44 text-xs" value={start} min={addDays(today, 1)} onChange={(e) => setStart(e.target.value)} />
+          </label>
+        )}
+      </div>
+      <div className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3 text-xs">
+        <p className="font-medium text-foreground">
+          {pipeline.count
+            ? `In the pipeline now: ${pipeline.count} article${pipeline.count === 1 ? "" : "s"} scheduled, the last on ${formatDay(pipeline.last)}.`
+            : "Nothing is scheduled after today."}
+        </p>
+        {[
+          ["end", "Add to the end of the pipeline", pipeline.count ? `Starts ${formatDay(endStart)}, after the ${pipeline.count} already scheduled. Nothing moves.` : `Starts ${formatDay(endStart)}.`],
+          ["top", "Push to the top of the pipeline", pipeline.count ? `Starts ${formatDay(topStart)}. ${order.length ? `${pushed.moves.length} scheduled article${pushed.moves.length === 1 ? "" : "s"} move back; the last would go out on ${formatDay(lastAfterPush)} instead of ${formatDay(pipeline.last)}.` : "The articles already scheduled move back, one workday for each article you tick."}` : `Starts ${formatDay(topStart)}.`],
+          ["day", "Start on a day I pick", "Takes the free workdays from that day on. Nothing moves."],
+        ].map(([key, label, hint]) => (
+          <label key={key} className="flex cursor-pointer items-start gap-2">
+            <input type="radio" name="schedule-where" className="mt-0.5" checked={where === key} disabled={busy} onChange={() => setWhere(key)} />
+            <span>
+              <span className="text-foreground">{label}</span>
+              <span className="block text-muted-foreground">{hint}</span>
+            </span>
+          </label>
+        ))}
       </div>
       {startProblem && <p className="text-xs text-destructive">{startProblem}</p>}
 
@@ -94,7 +133,7 @@ export default function SchedulePanel({ approved, today, taken, busy, onSchedule
           size="sm"
           disabled={busy || !order.length || Boolean(startProblem)}
           onClick={async () => {
-            await onSchedule(order.map((id) => approved.find((b) => b.id === id)).filter(Boolean), start);
+            await onSchedule(order.map((id) => approved.find((b) => b.id === id)).filter(Boolean), where === "end" ? endStart : where === "day" ? start : "", { top: where === "top" });
             setOrder([]);
           }}
         >

@@ -105,7 +105,8 @@ There is no CI and no `.github/` folder.
 ## Open work
 - Fan-Out: apply migration 098, write one Scenario in the new format on Rupert and run it, to see the whole flow on live data; then move F001 and F002 to the new flow. Known risk: the earlier finding that the gap sat in short prompts; one-line prompts are no longer written (CEO).
 - Fan-Out: actions worked out live on F001, F002 and F003 (2026-12-01); rules tightened after reading them (see DECISIONS).
-- Fan-Out: connect `new_article` actions to AEO Generation (the control is shown disabled, "coming next").
+- Fan-Out: directed upgrade of an existing article from an action (not built; Article Updates cannot do it).
+- Fan-Out: per-action before/after on a re-run (not built).
 - Fan-Out: actions whose only evidence is a deleted Scenario stay on the company's list.
 - Fan-Out: the page reader checks what a name resolves to before fetching, but does not pin the connection to that address.
 - Fan-Out: RLS on the `fo_*` tables lets any signed-in user read and write any company's rows (the app has no roles).

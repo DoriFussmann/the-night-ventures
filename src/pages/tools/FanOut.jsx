@@ -62,6 +62,7 @@ import {
   writeTakeaway,
   writeActions,
   setActionStatus,
+  makeActionBrief,
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
@@ -823,11 +824,17 @@ export default function FanOut() {
   // Done, Decided, Dismiss, Reopen. A failure is shown in plain words; a reopen that meets an open entry with the same key merges into it.
   const changeAction = (id, patch) => guard("action-edit", async () => {
     try {
+      if (patch.brief) {
+        const made = await makeActionBrief(companyId, id);
+        if (made.actions) setActions(made.actions);
+        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its brief in AEO Generation." : `Brief made in AEO Generation, under "Fan-Out": ${made.brief?.title || ""} (${made.brief?.pillar || ""}). Read it there, complete it and write the article.` }));
+        return;
+      }
       const out = await setActionStatus(companyId, id, patch.status);
       if (out.actions) setActions(out.actions);
       setActionsWork((w) => ({ ...w, note: out.merged ? out.message : w.note }));
     } catch (err) {
-      throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : "This change could not be saved. Try again.");
+      throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : patch.brief ? "The brief could not be made. Try again." : "This change could not be saved. Try again.");
     }
   });
 

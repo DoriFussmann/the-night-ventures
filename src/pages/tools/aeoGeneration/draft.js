@@ -7,7 +7,7 @@ import { jsonAuthHeaders } from "@/lib/authHeaders";
 import { saveGeneratedArticles } from "../articleGeneration/saveGeneratedArticles";
 import { groupStats } from "../../../../lib/aeo/nextUp.js";
 import { slugCandidates, slugify } from "../../../../lib/aeo/slug.js";
-import { aeoScheduleSlug, ctaAngleFor, planPublishDays, searchIntentFor } from "../../../../lib/aeo/schedule.js";
+import { aeoScheduleSlug, ctaAngleFor, planPublishDays, planPushToTop, searchIntentFor } from "../../../../lib/aeo/schedule.js";
 import { OPEN_SCHEDULE_STATUSES, normalizeSettings, publishMoment, takenDays, todayIn } from "../../../../lib/publish-schedule/plan.js";
 import { browserTimezone } from "../articlesAutomation/publishSchedule";
 
@@ -280,20 +280,46 @@ export async function loadPublishing(companyId) {
     const at = publishMoment(item.publish_on, timezoneById.get(item.schedule_id));
     if (at) publishAt.set(item.generated_article_id, at);
   }
-  return { taken: takenDays(items), publishAt };
+  return { taken: takenDays(items), publishAt, movable: takenDays(items.filter((it) => it.status === "scheduled")) };
 }
 
 export function todayHere() {
   return todayIn(browserTimezone());
 }
 
-export async function scheduleBriefs({ companyId, briefs, groupsById, pillarsById, draftsById, start = "" }) {
+export async function scheduleBriefs({ companyId, briefs, groupsById, pillarsById, draftsById, start = "", top = false }) {
   if (!briefs.length) return [];
   const timezone = browserTimezone();
   const today = todayIn(timezone);
   const { schedules, items } = await loadOpenSchedules(companyId);
-  const days = planPublishDays(briefs.length, { today, start, taken: takenDays(items) });
   const now = new Date().toISOString();
+  // Everything that could stop the scheduling is checked first: nothing is moved for articles that cannot be placed.
+  for (const brief of briefs) {
+    const group = groupsById.get(brief.group_id);
+    const pillar = pillarsById.get(group?.pillar_id);
+    if (!group || !pillar || !draftsById.get(brief.generated_article_id)) throw new Error(`"${brief.title}" has no draft or pillar.`);
+    const existing = schedules.find((s) => s.pillar_slug === aeoScheduleSlug(pillar));
+    if (existing && existing.status !== "active") throw new Error(`The ${pillar.name} schedule is ${existing.status}. Resume it in Articles automation first.`);
+  }
+  let days;
+  if (top) {
+    // Top of the pipeline: these take the next free workdays; what is scheduled moves back, the latest first.
+    // An article being written or published cannot move: its day stays its own.
+    const plan = planPushToTop(briefs.length, { today, scheduled: items.filter((it) => it.status === "scheduled"), fixed: takenDays(items.filter((it) => it.status !== "scheduled")) });
+    days = plan.days;
+    for (const move of [...plan.moves].sort((a, b) => b.to.localeCompare(a.to))) {
+      const item = items.find((it) => it.id === move.id);
+      const { error } = await supabase.from("publish_schedule_items").update({ publish_on: move.to, updated_at: now }).eq("id", move.id).eq("status", "scheduled");
+      fail(error, "Moving a scheduled article");
+      if (item) item.publish_on = move.to;
+      if (item?.generated_article_id) {
+        const res = await supabase.from("aeo_briefs").update({ publish_on: move.to, updated_at: now }).eq("company_id", companyId).eq("generated_article_id", item.generated_article_id).eq("status", "scheduled");
+        fail(res.error, "Moving a scheduled brief");
+      }
+    }
+  } else {
+    days = planPublishDays(briefs.length, { today, start, taken: takenDays(items) });
+  }
   const scheduleByPillar = new Map(schedules.map((s) => [s.pillar_slug, s]));
   const out = [];
 
