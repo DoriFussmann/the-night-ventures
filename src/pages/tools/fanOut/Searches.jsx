@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Fold } from "./Score";
+import { Loader2, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { loadCompanySearches } from "./api";
 import { SEARCH_KINDS, SEARCH_NOTE, searchViews } from "../../../../lib/fan-out/results.js";
 
@@ -82,12 +83,22 @@ export function Body({ companyId, data, onData }) {
   );
 }
 
-/** "What ChatGPT searched, across all Scenarios": collapsed; it loads only when opened. */
-export default function CompanySearches({ companyId }) {
+/** "What ChatGPT searched, across all Scenarios": a button that opens it in a modal; it loads only when opened. */
+export default function CompanySearches({ companyId, disabled }) {
   const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
   return (
-    <Fold title="What ChatGPT searched, across all Scenarios" figure={data?.n ? `${data.themes.length} searches in ${data.n} answers` : "the latest finished Run of each Scenario"}>
-      <Body companyId={companyId} data={data} onData={setData} />
-    </Fold>
+    <>
+      <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => setOpen(true)}><Search className="mr-1.5 h-3.5 w-3.5" />What ChatGPT searched</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base">What ChatGPT searched, across all Scenarios</DialogTitle>
+            <DialogDescription className="text-xs">{data?.n ? `${data.themes.length} searches in ${data.n} answers` : "The latest finished Run of each Scenario"}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 text-xs">{open && <Body companyId={companyId} data={data} onData={setData} />}</div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
