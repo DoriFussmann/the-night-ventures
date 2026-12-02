@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, Download, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
+import { ArrowLeft, Check, Download, FastForward, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -237,9 +237,10 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
     setName(scenarioName({ name: out.name }));
   });
 
-  const save = () => guard("create", async () => {
+  // `to`: after saving, run every step on its own up to the Results ("topics") or the Actions ("push").
+  const save = (to = "") => guard("create", async () => {
     if (!name.trim()) throw new Error("Give the Situation a name first.");
-    onCreated(await createSituation(companyId, { situation: input, title: name }));
+    onCreated(await createSituation(companyId, { situation: input, title: name }), to);
   });
 
   return (
@@ -275,9 +276,13 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen }) {
               ))}
             </div>
           )}
-          <Button type="button" size="sm" disabled={working || !name.trim()} onClick={save}>
-            {busy === "create" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}{current.matches.length ? "Create this one anyway" : "Save to the bank"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" disabled={working || !name.trim()} onClick={() => save()}>
+              {busy === "create" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}{current.matches.length ? "Create this one anyway" : "Save to the bank"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={working || !name.trim()} onClick={() => save("topics")}><FastForward className="mr-1.5 h-3.5 w-3.5" />Save and Run all (to 5)</Button>
+            <Button type="button" size="sm" variant="outline" disabled={working || !name.trim()} onClick={() => save("push")}><FastForward className="mr-1.5 h-3.5 w-3.5" />Save and Run all (to 6)</Button>
+          </div>
         </div>
       )}
     </div>
@@ -436,7 +441,7 @@ export default function FanOut() {
 
   // Saves the three inputs. For an earlier-format Scenario this is the move to the new flow: personas and prompts
   // are then written new, and the next Run is a new Baseline. Its Runs and results stay.
-  const saveInputs = () => guard("describe", async () => {
+  const persistInputs = async () => {
     if (runOpen) throw new Error(OPEN_RUN);
     if (!input.description.trim()) throw new Error("Write the Situation first.");
     if (!INTENTS[input.intent]) throw new Error("Choose the Intent first.");
@@ -446,7 +451,7 @@ export default function FanOut() {
     // prompts, and everything after them, go out of date.
     const before = situationInputs(situation);
     const textChanged = converting || ["description", "comments"].some((k) => String(input[k] || "").trim() !== String(before[k] || "").trim());
-    if (converting && scenarioRuns.length && !window.confirm("This moves the Scenario to the new flow. Its Runs and results stay stored, but the personas and prompts are written new and the next Run is a new Baseline. Go on?")) return;
+    if (converting && scenarioRuns.length && !window.confirm("This moves the Scenario to the new flow. Its Runs and results stay stored, but the personas and prompts are written new and the next Run is a new Baseline. Go on?")) return false;
     const saved = await patchSituation({
       ...situationRow(input),
       // The name carries neither the number nor the Intent: both are shown beside it.
@@ -461,7 +466,9 @@ export default function FanOut() {
     setTitle(cleanName(saved.title));
     setInput(situationInputs(saved));
     await reloadList();
-  });
+    return true;
+  };
+  const saveInputs = () => guard("describe", persistInputs);
 
   // Runs stay stored when what produced them changes, but they stop counting: say so before it happens.
   const okToReset = (what) => scenarioRuns.length === 0 || window.confirm(`${what} The runs you already have stay stored, but they no longer count: the next Run is a new Baseline. Go on?`);
@@ -797,7 +804,7 @@ export default function FanOut() {
   });
 
   /* Step 6: the actions of this Scenario, worked out from the readings of its latest Run. */
-  const doActions = () => guard("actions", async () => {
+  const workActions = async () => {
     setActionsWork({ progress: `Working out the actions of ${situation.code}: reading your pages and wording the actions…`, missing: [], note: "" });
     try {
       const out = await writeActions(companyId, situation.id);
@@ -808,7 +815,8 @@ export default function FanOut() {
       setActionsWork({ progress: "", missing: [], note: "" });
       throw err;
     }
-  });
+  };
+  const doActions = () => guard("actions", workActions);
   useEffect(() => setActionsWork({ progress: "", missing: [], note: "" }), [situation?.id]);
 
   // Done, Decided, Dismiss, Reopen. A failure is shown in plain words; a reopen that meets an open entry with the same key merges into it.
@@ -821,6 +829,140 @@ export default function FanOut() {
       throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : "This change could not be saved. Try again.");
     }
   });
+
+  /*
+   * Run all: from the saved Situation, every step on its own, each one confirmed, up to the Results (step 5) or
+   * the Actions (step 6). A step that is done and up to date is skipped; an open Run is continued. Each stage reads
+   * the Scenario fresh from the database, so nothing depends on what the page showed when the button was clicked.
+   */
+  const [allStage, setAllStage] = useState("");
+  const runAll = (to) => guard("all", async () => {
+    stopRef.current = false;
+    setModal("");
+    const id = situation.id;
+    if (personaDirty) throw new Error("The personas in step 2 have edits that are not saved. Save or confirm them first, then Run all.");
+    if (unsaved) throw new Error("A prompt in step 3 has an edit that is not saved. Save it first, then Run all.");
+    const count = frozen && prompts.length ? prompts.length : PERSONAS.length * 3;
+    const perRun = situation.runs || 5;
+    const captures = count * perRun;
+    const mins = (sec) => Math.max(1, Math.round((perRun * Math.ceil(count / 4) * sec) / 60));
+    const steps = to === "push" ? "personas, prompts, the Run, the results and the actions" : "personas, prompts, the Run and the results";
+    if (!window.confirm(`Run all ${to === "push" ? "(to 6)" : "(to 5)"}: writes and confirms the ${steps}, skipping any step that is already done and up to date. A new Run asks about ${captures} captures (${count} prompts × ${perRun}): about $${(captures * 0.004).toFixed(2)} and ${mins(35)} to ${mins(60)} minutes. Keep this tab open.${scenarioRuns.length ? " If the personas or prompts are written again, the Runs you have stay stored but no longer count: the next Run is a new Baseline." : ""} Go on?`)) return;
+    const stopped = () => stopRef.current;
+    const hasOf = (d) => ({ persona: personasOf(d.situation).length > 0, prompts: d.prompts.length > 0, run: d.runs.length > 0, topics: d.results.length > 0, push: d.results.length > 0 });
+    const staleAt = (d) => (d.situation.stale_from ? STEPS.indexOf(d.situation.stale_from) : -1);
+    const staleBy = (d, step) => staleAt(d) !== -1 && staleAt(d) <= STEPS.indexOf(step);
+    try {
+      // Step 1: the Situation as typed on the page.
+      if (inputsDirty || !newFormat) {
+        setAllStage("Step 1: saving the Situation…");
+        if (!(await persistInputs())) return;
+      }
+      let d = await loadSituation(id);
+
+      // Step 2: write the personas if they are missing or out of date, then confirm them.
+      if (stopped()) return;
+      if (!personasComplete(d.situation) || staleBy(d, "persona")) {
+        setAllStage("Step 2: writing the six personas…");
+        const out = await writePersonas(companyId, id);
+        if (out.failed?.length) throw new Error(`Run all stopped at step 2: not written: ${out.failed.join(", ")}. Write ${out.failed.length === 1 ? "that one" : "those"} again in step 2.`);
+        d = await loadSituation(id);
+      }
+      if (!d.situation.persona_confirmed_at) {
+        const named = personasOf(d.situation).filter((p) => promptIssues(p.text, map.allNames).block.length).map((p) => PERSONA_BY_KEY[p.key]?.label || p.key);
+        if (named.length) throw new Error(`Run all stopped at step 2: the personas are brand-blind, and these name a company: ${named.join(", ")}. Fix them in step 2.`);
+        setAllStage("Step 2: confirming the personas…");
+        await updateSituation(id, { persona_confirmed_at: new Date().toISOString(), ...(d.situation.stale_from === "persona" ? { stale_from: staleAfter("persona", hasOf(d)) } : {}) });
+        d = await loadSituation(id);
+      }
+
+      // Step 3: write the prompts if they are missing, incomplete or out of date, check them, then freeze them.
+      if (stopped()) return;
+      const fromPersonas = d.prompts.filter((p) => PERSONA_BY_KEY[p.persona]);
+      const incomplete = !fromPersonas.length || fromPersonas.length < d.prompts.length || PERSONAS.some((p) => !fromPersonas.some((x) => x.persona === p.key));
+      if (incomplete || staleBy(d, "prompts")) {
+        setAllStage("Step 3: writing the 18 prompts…");
+        const out = await writePrompts(companyId, id);
+        if (out?.failed?.length) throw new Error(`Run all stopped at step 3: the prompts of ${out.failed.join(", ")} were not written. Write the prompts again in step 3.`);
+        d = await loadSituation(id);
+      }
+      const bad = d.prompts.filter((p) => promptIssues(p.prompt, map.allNames).block.length);
+      if (bad.length) throw new Error(`Run all stopped at step 3: ${bad.length === 1 ? "a prompt cannot" : `${bad.length} prompts cannot`} be confirmed yet; see the note under ${bad.length === 1 ? "it" : "them"} in step 3.`);
+      if (!d.situation.prompts_confirmed_at) {
+        setAllStage("Step 3: checking the prompts before freezing them…");
+        // The check is advice: its flags stay shown in step 3, and the prompts are frozen either way.
+        await reviewPrompts(companyId, id).catch(() => null);
+        d = await loadSituation(id);
+        setAllStage("Step 3: freezing the prompts…");
+        await updateSituation(id, { prompts_confirmed_at: new Date().toISOString(), stale_from: d.situation.stale_from === "prompts" ? staleAfter("prompts", hasOf(d)) : d.situation.stale_from });
+        d = await loadSituation(id);
+      }
+      setData(d);
+
+      // Step 4: the Run. An open Run is continued; a finished, up-to-date Run is kept as it is.
+      if (stopped()) return;
+      const runsOf = (dd) => dd.scenarioRuns || [];
+      let run = runsOf(d).find((r) => r.status === "running") || null;
+      const last = runsOf(d)[runsOf(d).length - 1];
+      const lastOk = last && d.runs.some((r) => r.scenario_run_id === last.id && r.status === "ok");
+      if (run || !lastOk || staleBy(d, "run")) {
+        if (!run) {
+          setAllStage("Step 4: starting the Run…");
+          const started = await startRun(companyId, id);
+          if (started.capReached) throw new Error(`Run all stopped at step 4: this Run is estimated at $${Number(started.estCost).toFixed(2)}, which would pass the monthly cap: $${Number(started.monthSpent).toFixed(2)} of $${Number(started.cap).toFixed(2)} is spent. Raise the cap in AEO Playbook › Prompt Tests.`);
+          run = started.run;
+        }
+        setAllStage("Step 4: asking ChatGPT…");
+        const ids = (run.prompt_ids || []).map((x) => ({ id: x }));
+        // Two passes: the second tries once more the captures that failed in the first.
+        for (let pass = 0; pass < 2; pass += 1) {
+          const fresh = await loadSituation(id);
+          const plan = planRuns(ids, run.runs_per_prompt, fresh.runs.filter((r) => r.scenario_run_id === run.id));
+          const total = plan.reduce((a, x) => a + x.length, 0);
+          let done = 0;
+          for (const calls of plan) {
+            if (stopped()) break;
+            setProgress(`Asking ChatGPT${pass ? " again for the captures that failed" : ""}: ${done} of ${total} captures done (run ${calls[0].runNo} of ${run.runs_per_prompt} for each prompt). A capture takes 35 to 60 seconds and ${calls.length} run at a time. Keep this tab open.`);
+            const out = await runStep(companyId, run.id, calls);
+            if (out.capReached) throw new Error(`Run all stopped at step 4: the monthly cap is reached ($${Number(out.monthSpent).toFixed(2)} of $${Number(out.cap).toFixed(2)}). Raise it in AEO Playbook › Prompt Tests, then continue the Run in step 4.`);
+            done += calls.length;
+            setData(await loadSituation(id));
+          }
+          if (stopped()) break;
+        }
+        setProgress("");
+        if (stopped()) return;
+        const fresh = await loadSituation(id);
+        const missing = planRuns(ids, run.runs_per_prompt, fresh.runs.filter((r) => r.scenario_run_id === run.id)).length > 0;
+        // Step 5 follows inside: labeling, then the pages behind each result are read.
+        setAllStage("Step 5: labeling and reading the results…");
+        await endRun(run, missing);
+      } else if (!read) {
+        setAllStage("Step 5: reading the results…");
+        await analyze(last.id);
+      }
+
+      // Step 6: the actions, only when asked for.
+      if (to === "push" && !stopped()) {
+        setAllStage("Step 6: working out the actions…");
+        await workActions();
+      }
+    } finally {
+      setAllStage("");
+      setProgress("");
+      await open(id).catch(() => null);
+    }
+  });
+  // "Save and Run all" on a new Scenario: runs once the new Scenario is on the page.
+  const [pendingAll, setPendingAll] = useState(null); // { id, to }
+  const runAllRef = useRef(runAll);
+  runAllRef.current = runAll;
+  useEffect(() => {
+    if (!pendingAll || situation?.id !== pendingAll.id || busy) return;
+    const { to } = pendingAll;
+    setPendingAll(null);
+    runAllRef.current(to);
+  }, [pendingAll, situation?.id, busy]);
 
   const remove = () => guard("delete", async () => {
     if (!window.confirm(`Delete ${situation.code} with its prompts, Runs and results? Actions already on the company's list stay there.`)) return;
@@ -876,7 +1018,7 @@ export default function FanOut() {
                 <p className="text-xs text-muted-foreground">
                   {situations.length ? "Pick a Scenario above to check it again, or define a new Situation here. One Situation per Scenario: to compare Situations, create another Scenario." : "Define the Situation: the moment that makes this person open ChatGPT."}
                 </p>
-                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row) => { await reloadList(); setParams({ s: row.id }); }} />
+                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
               </>
             )}
             {situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} />}
@@ -884,6 +1026,16 @@ export default function FanOut() {
 
           {situation && (
             <>
+              {busy === "all" && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="font-medium">Run all · {allStage || "Working…"}</p>
+                    {(progress || analysis || actionsWork.progress) && <p>{progress || analysis || actionsWork.progress}</p>}
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={() => { stopRef.current = true; setAllStage("Stopping after the step under way…"); }}><Square className="mr-1.5 h-3.5 w-3.5" />Stop</Button>
+                </div>
+              )}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Panel {...panel("describe")} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
                 <div>
@@ -907,6 +1059,12 @@ export default function FanOut() {
                     <Button type="button" size="sm" disabled={working || !inputsReady} onClick={saveInputs}>
                       {busy === "describe" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}Confirm the Situation
                     </Button>
+                  )}
+                  {newFormat && (
+                    <>
+                      <Button type="button" size="sm" variant="outline" disabled={working || !inputsReady} onClick={() => runAll("topics")}><FastForward className="mr-1.5 h-3.5 w-3.5" />Run all (to 5)</Button>
+                      <Button type="button" size="sm" variant="outline" disabled={working || !inputsReady} onClick={() => runAll("push")}><FastForward className="mr-1.5 h-3.5 w-3.5" />Run all (to 6)</Button>
+                    </>
                   )}
                   {!inputsReady && <span className="text-xs text-muted-foreground">Write the Situation and choose the Intent.</span>}
                   {newFormat && inputsDirty && inputsReady && has.persona && <span className="text-xs text-amber-800">Saving a changed Situation marks the personas, and everything after them, out of date.</span>}
