@@ -329,9 +329,14 @@ test('a reply that leaves actions out never deletes or rewrites an open entry th
   // A forgotten id, and a kept item with an empty "what": their entries stay as they were.
   const forget = pass(c, first, (cands) => { const r = JSON.parse(replyFor(cands)); r.actions = r.actions.filter((x) => x.id !== 'c1'); r.actions.find((x) => x.id === 'c2').what = ''; return JSON.stringify(r) }).rows
   for (const k of [pageKey('upgrade_article', CONSULT.url), pageKey('upgrade_article', ARTICLE.url)]) assert.deepEqual(same(forget.filter((r) => r.key === k)), same(first.filter((r) => r.key === k)))
-  // keep: false on an entry the rules still make: left, with the reason recorded.
-  const dropped = pass(c, first, (cands) => replyFor(cands, { drop: ['c3'] })).rows.find((r) => r.key === pageKey('off_site', LIST.url))
-  assert.ok(dropped && dropped.spec.notes.includes('The engine would now drop this: The pages of Rupert do not say this.'))
+  // keep: false, said in so many words with its reason: the entry comes off the list for this Scenario. The others stay.
+  const afterDrop = pass(c, first, (cands) => replyFor(cands, { drop: ['c3'] })).rows
+  assert.ok(!afterDrop.some((r) => r.key === pageKey('off_site', LIST.url)))
+  assert.equal(afterDrop.length, first.length - 1)
+  // The same entry with evidence from another Scenario too: it stays, without this Scenario's evidence.
+  const sharedFirst = first.map((r) => (r.key === pageKey('off_site', LIST.url) ? { ...r, evidence: [...r.evidence, { situation_id: 'other', result_id: 'ro', line: 'other' }] } : r))
+  const kept = pass(c, sharedFirst, (cands) => replyFor(cands, { drop: ['c3'] })).rows.find((r) => r.key === pageKey('off_site', LIST.url))
+  assert.deepEqual(kept.evidence.map((e) => e.situation_id), ['other'])
   // No entry yet and no wording: nothing is written.
   assert.deepEqual(pass(c, [], '{}').rows, [])
   // An entry whose key the rules no longer make still loses this Scenario's evidence.
@@ -617,7 +622,7 @@ test('searches about a topic: at most two new articles a Scenario, none about a 
   assert.deepEqual(topics.map((x) => [x.type, x.target.title, x.answers]), [['new_article', 'how to raise a seed round guidance', 6], ['new_article', 'SAFE legal fees guidance for founders', 5]])
   assert.ok(topics[0].ruleTexts[0].includes('Set "keep" to false when the search is about another company'))
   assert.ok(!got.some((x) => ['new_article', 'add_core_page'].includes(x.type) && (/combinator/i.test(x.target.title) || x.searches.some((q) => /combinator/i.test(q)))))
-  // The consultant article came back in 3 of the 6 answers where the first search ran: it is upgraded, no new article beside it.
+  // The consultant article came back in 3 of the 6 answers (half) where the first search ran: it is upgraded, no new article beside it.
   const back = case2({ tweak: (r, i) => { const t = topic(r, i); return t && /^new-/.test(r.prompt_id) && i % 15 < 3 ? { ...t, search_results: [...r.search_results, CONSULT] } : t } })
   const got2 = scenarioCandidates(back)
   assert.ok(!got2.some((x) => x.spec.topic && x.target.title === 'how to raise a seed round guidance'))
