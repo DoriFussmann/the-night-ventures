@@ -629,3 +629,20 @@ test('searches about a topic: at most two new articles a Scenario, none about a 
   const up = got2.find((x) => x.rules.includes('E3') && x.key === pageKey('upgrade_article', CONSULT.url))
   assert.ok(up && up.ruleTexts[0].includes('was in the search results of 3 of them'))
 })
+
+test('no new page for a search about one company, or one that compares companies none of which is tracked', () => {
+  const q = { one: 'OpenVC official platform startup founders find investors features', strangers: 'equity crowdfunding platform fees Republic Wefunder issuers', mixed: 'best tools find startup investors compare OpenVC Signal NFX' }
+  const c = case2({ tweak: (r, i) => (/^new-/.test(r.prompt_id) ? { fan_out: [i % 15 < 5 ? q.one : i % 15 < 10 ? q.strangers : q.mixed], brand_entities: [...r.brand_entities, { name: 'Wefunder' }, { name: 'Republic' }, { name: 'Signal NFX' }] } : null) })
+  const titles = (x) => scenarioCandidates(x).filter((y) => ['new_article', 'add_core_page'].includes(y.type)).map((y) => y.target.title)
+  const fresh = titles(c)
+  assert.ok(!fresh.includes(q.one), fresh.join(' | '))
+  assert.ok(fresh.includes(q.mixed), fresh.join(' | '))
+  assert.ok(!fresh.includes(q.strangers), fresh.join(' | '))
+  // One-word names the user set aside do not count as companies: that search then stands.
+  assert.ok(titles({ ...c, ignored: ['Republic', 'Wefunder'] }).includes(q.strangers))
+  // A plain one-word name counts only as written: "republic" in lower case is a word.
+  const lower = case2({ tweak: (r, i) => (/^new-/.test(r.prompt_id) ? { fan_out: ['how a republic taxes wefunder style crowdfunding compare options'], brand_entities: [...r.brand_entities, { name: 'Wefunder' }, { name: 'Republic' }] } : null) })
+  assert.ok(titles(lower).some((x) => /republic/.test(x)))
+  const c2 = case2({ tweak: (r, i) => (/^new-/.test(r.prompt_id) ? { fan_out: [i % 15 < 8 ? 'crowdfunding fees WeFunder StartEngine issuers' : q.mixed], brand_entities: [...r.brand_entities, { name: 'WeFunder' }, { name: 'StartEngine' }] } : null) })
+  assert.ok(!scenarioCandidates(c2).some((x) => /crowdfunding/.test(x.target.title)))
+})
