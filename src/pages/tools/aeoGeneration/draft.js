@@ -280,7 +280,7 @@ export async function loadPublishing(companyId) {
     const at = publishMoment(item.publish_on, timezoneById.get(item.schedule_id));
     if (at) publishAt.set(item.generated_article_id, at);
   }
-  return { taken: takenDays(items), publishAt };
+  return { taken: takenDays(items), publishAt, movable: takenDays(items.filter((it) => it.status === "scheduled")) };
 }
 
 export function todayHere() {
@@ -293,10 +293,19 @@ export async function scheduleBriefs({ companyId, briefs, groupsById, pillarsByI
   const today = todayIn(timezone);
   const { schedules, items } = await loadOpenSchedules(companyId);
   const now = new Date().toISOString();
+  // Everything that could stop the scheduling is checked first: nothing is moved for articles that cannot be placed.
+  for (const brief of briefs) {
+    const group = groupsById.get(brief.group_id);
+    const pillar = pillarsById.get(group?.pillar_id);
+    if (!group || !pillar || !draftsById.get(brief.generated_article_id)) throw new Error(`"${brief.title}" has no draft or pillar.`);
+    const existing = schedules.find((s) => s.pillar_slug === aeoScheduleSlug(pillar));
+    if (existing && existing.status !== "active") throw new Error(`The ${pillar.name} schedule is ${existing.status}. Resume it in Articles automation first.`);
+  }
   let days;
   if (top) {
-    // Top of the pipeline: these take the next workdays; what is already scheduled moves back, the latest first.
-    const plan = planPushToTop(briefs.length, { today, scheduled: items.filter((it) => it.status === "scheduled") });
+    // Top of the pipeline: these take the next free workdays; what is scheduled moves back, the latest first.
+    // An article being written or published cannot move: its day stays its own.
+    const plan = planPushToTop(briefs.length, { today, scheduled: items.filter((it) => it.status === "scheduled"), fixed: takenDays(items.filter((it) => it.status !== "scheduled")) });
     days = plan.days;
     for (const move of [...plan.moves].sort((a, b) => b.to.localeCompare(a.to))) {
       const item = items.find((it) => it.id === move.id);

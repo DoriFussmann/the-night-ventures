@@ -16,13 +16,13 @@ function firstWorkdayAfter(day) {
  * Pick a start workday, tick approved articles in the order they should go
  * out: each tick takes the next free workday.
  */
-export default function SchedulePanel({ approved, today, taken, busy, onSchedule }) {
+export default function SchedulePanel({ approved, today, taken, movable = taken, busy, onSchedule }) {
   const [start, setStart] = useState(() => firstWorkdayAfter(today));
   const [order, setOrder] = useState([]);
   // Where the ticked articles go: after everything scheduled ("end"), before it ("top"), or from a day you pick ("day").
   const [where, setWhere] = useState("end");
   const pipeline = useMemo(() => pipelineOf(taken, today), [taken, today]);
-  const topStart = planPublishDays(1, { today })[0] || firstWorkdayAfter(today);
+  const topStart = planPushToTop(1, { today, fixed: taken.filter((d) => !movable.includes(d)) }).days[0] || firstWorkdayAfter(today);
   const endStart = planPublishDays(1, { today, start: pipeline.last ? addDays(pipeline.last, 1) : "", taken })[0] || firstWorkdayAfter(today);
 
   const startProblem = where !== "day"
@@ -36,8 +36,13 @@ export default function SchedulePanel({ approved, today, taken, busy, onSchedule
         : "";
 
   const pushed = useMemo(
-    () => planPushToTop(order.length, { today, scheduled: taken.filter((d) => d > today).map((d, i) => ({ id: `${d}-${i}`, publish_on: d })) }),
-    [order.length, taken, today]
+    () => {
+      // The days of articles that can move (scheduled) and of those that cannot (being written or published), as the scheduling itself counts them.
+      const left = [...movable];
+      const fixed = taken.filter((d) => { const i = left.indexOf(d); if (i === -1) return true; left.splice(i, 1); return false; });
+      return planPushToTop(order.length, { today, scheduled: movable.map((d, i) => ({ id: `${d}-${i}`, publish_on: d })), fixed });
+    },
+    [order.length, taken, movable, today]
   );
   const days = useMemo(
     () => (startProblem ? [] : where === "top" ? pushed.days : planPublishDays(order.length, { today, start: where === "end" ? endStart : start, taken })),

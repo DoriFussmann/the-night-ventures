@@ -78,4 +78,10 @@ test('the pipeline: add to the end, or push to the top and move what is schedule
   // Nothing scheduled: nothing moves. Today's article is never touched.
   assert.deepEqual(planPushToTop(1, { today: '2026-12-02', scheduled: [] }), { days: ['2026-12-03'], moves: [] })
   assert.ok(!two.moves.some((m) => m.id === 'old'))
+  // A day that cannot move (an article being written) is never taken: the new one goes to Fri, and b moves past it.
+  const held = planPushToTop(1, { today: '2026-12-02', scheduled: [{ id: 'b', publish_on: '2026-12-04' }, { id: 'c', publish_on: '2026-12-07' }], fixed: ['2026-12-03'] })
+  assert.deepEqual([held.days, held.moves.map((m) => [m.id, m.to])], [['2026-12-04'], [['b', '2026-12-07'], ['c', '2026-12-08']]])
+  // An article scheduled on a Saturday stays there when nothing takes its day.
+  const sat = planPushToTop(1, { today: '2026-12-02', scheduled: [{ id: 's', publish_on: '2026-12-05' }, { id: 'm', publish_on: '2026-12-07' }] })
+  assert.deepEqual(sat.moves, [])
 })
