@@ -21,6 +21,9 @@
 import { WTS_END, WTS_START, replaceWtsSection } from "../../../../lib/article-updates/wts.js";
 import { shortAnswerErrors } from "../../../../lib/generate-article/shortAnswer.js";
 import { stripNoVolumeTag } from "../../../../lib/stripNoVolumeTag.js";
+import { sectionHeadings, shortAnswerOfBody, withoutCode } from "./articleScene.js";
+
+export { shortAnswerOfBody };
 
 export const LETTER_PAYLOAD_VERSION = 1;
 export const LETTER_EXPORT_PATH = "/api/newsletter/export";
@@ -596,36 +599,9 @@ export function suggestPillar(letter, pillars) {
 
 const SCENE_SKIP_HEADINGS = /^(?:the short answer|where things stand|key takeaways)$/i;
 
-/** H2 headings of a saved body outside code blocks, in order, without trailing #s. */
-function h2Headings(body) {
-  return withoutCode(String(body || "").replace(/\r\n?/g, "\n"))
-    .split("\n")
-    .map((line) => line.match(/^##[ \t]+(.+?)[ \t#]*$/))
-    .filter(Boolean)
-    .map((m) => m[1].trim())
-    .filter(Boolean);
-}
-
-/** The first paragraph of the "## The Short Answer" section of a saved body; "" when there is none. */
-export function shortAnswerOfBody(body) {
-  const lines = String(body || "").replace(/\r\n?/g, "\n").split("\n");
-  const start = lines.findIndex((line) => /^##[ \t]+The Short Answer[ \t]*$/i.test(line));
-  if (start === -1) return "";
-  const para = [];
-  for (const line of lines.slice(start + 1)) {
-    if (/^#{1,6}[ \t]/.test(line) || /^<!--/.test(line.trim())) break;
-    if (!line.trim()) {
-      if (para.length) break;
-      continue;
-    }
-    para.push(line.trim());
-  }
-  return para.join(" ");
-}
-
 /** The body's own section headings: every ## heading except The Short Answer, Where Things Stand and Key Takeaways. */
 export function letterSectionHeadings(body) {
-  return h2Headings(body).filter((h) => !SCENE_SKIP_HEADINGS.test(h));
+  return sectionHeadings(body, SCENE_SKIP_HEADINGS);
 }
 
 /**
@@ -775,11 +751,6 @@ function keyTakeawayBullets(body) {
   const match = body.match(/(?:^|\n)##\s+Key Takeaways\s*\n([\s\S]*?)(?=\n##\s+|\n<!--|$)/);
   if (!match) return 0;
   return match[1].split("\n").filter((line) => /^\s*[-*+]\s+\S/.test(line)).length;
-}
-
-/** The body without fenced code blocks, so a "#" inside code is not an H1. */
-function withoutCode(body) {
-  return String(body || "").replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "");
 }
 
 /**
