@@ -159,7 +159,8 @@ export async function commitLibraryArticle({
     );
   }
 
-  await updateCoveragePublished({
+  // A letter is not a planned article of the keyword map: never mark one published there.
+  if (row.source !== "letter") await updateCoveragePublished({
     companyId,
     pillarKeyword: row.pillar_keyword,
     supportingKeyword: String(row.supporting_keyword || "").trim(),
