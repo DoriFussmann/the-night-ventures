@@ -19,7 +19,7 @@ import {
   formatPublishProgress,
   isPublishDestinationMapped,
 } from "../articleGeneration/publishToSite";
-import { commitLibraryArticle } from "./commitLibraryArticle";
+import { applyArticleForm, commitLibraryArticle } from "./commitLibraryArticle";
 
 function asStringList(value) {
   if (!Array.isArray(value)) return [];
@@ -122,6 +122,7 @@ export default function ArticleCmsDialog({
   onOpenChange,
   onDelete,
   onUpdated,
+  commitBlockers,
 }) {
   const fileRef = useRef(null);
   const [editing, setEditing] = useState(false);
@@ -207,6 +208,13 @@ export default function ArticleCmsDialog({
 
   const runCommit = async (mode) => {
     if (busy || !article) return;
+    // Letters are checked before anything reaches the site (a draft commit is built by the site too).
+    const blockers = commitBlockers?.(editing && form ? applyArticleForm(article, form) : article) || [];
+    if (blockers.length) {
+      setNote("");
+      setError(`Not committed. Fix these first: ${blockers.join(" ")}`);
+      return;
+    }
     setBusy(true);
     setError("");
     setNote("");

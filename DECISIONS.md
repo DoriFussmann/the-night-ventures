@@ -147,3 +147,12 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Pipeline:** scheduling offers the end of the pipeline, the top of it, or a day picked. The top takes the next free workdays; scheduled articles keep their day when free, else move to the next free workday, in order. Articles being written or published never move. Everything is checked before anything moves.
 - **Not built (decided):** the per-action before/after scoreboard; directed upgrades of existing articles (the Article Updates tool only makes one small random improvement and never touches headings).
 - **Top of the pipeline, decided up front:** a tick beside the Fan-Out button saves the brief under the batch "Fan-Out · top of the pipeline"; the schedule pre-selects "Push to the top" when such an article is ticked. Nothing is scheduled early.
+
+## 2026-12-05 · Letters pushed from the hey-rupert portal are published here
+- **Decided (CEO):** TNV stays the publication source for heyrupert.com: a newsletter letter is pushed from the portal and published here, like an article.
+- **Decided (Claude):**
+  - The handoff is a link the signed-in user opens, read from the company's own site with a single-use, ten-minute token. No shared secret between the two systems and no new serverless function.
+  - The letter lands as a draft and is published with the existing flow; nothing under `lib/publish-to-site/**` changed.
+  - A new `source` value, `letter` (migration 101): none of the existing values described it honestly.
+  - Anything that could break the site's build or reach its frontmatter unescaped refuses the letter or blocks its publishing, because new articles merge straight to the site's main branch.
+- **Rejected:** calling `publish-to-site` from the portal (needs a service secret and skips the CEO's publish step); the `generate-article` modify mode (it rewrites the text); a separate `/letters/<slug>/` address on the site (about ten hard-coded paths in the publishing code).

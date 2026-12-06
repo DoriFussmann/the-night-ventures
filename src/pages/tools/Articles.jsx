@@ -7,6 +7,7 @@ import { scanLiveArticles, syncLibraryFromLive } from "./articles/scanLiveApi";
 import FaceliftPanel from "./articles/FaceliftPanel";
 import ArticleCmsDialog from "./articles/ArticleCmsDialog";
 import LetterImportCard from "./articles/LetterImportCard";
+import { letterPublishBlockers } from "./articles/letterImport";
 import { isLibraryDraft, publishDrafts } from "./articles/publishDrafts";
 import { Input } from "@/components/ui/input";
 import {
@@ -278,6 +279,7 @@ export default function Articles() {
   const importLetterParam = searchParams.get("import_letter") || "";
   // Kept in state: the card stays after the parameter leaves the address bar.
   const [letterImportUrl, setLetterImportUrl] = useState(importLetterParam);
+  const [companyDomain, setCompanyDomain] = useState("");
 
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -324,6 +326,24 @@ export default function Articles() {
   useEffect(() => {
     if (importLetterParam) setLetterImportUrl(importLetterParam);
   }, [importLetterParam]);
+
+  // The site's domain: letters are checked against it before they are committed.
+  useEffect(() => {
+    setCompanyDomain("");
+    if (!companyId) return;
+    let cancelled = false;
+    supabase
+      .from("company_profiles")
+      .select("domain")
+      .eq("company_id", companyId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setCompanyDomain(String(data?.domain || ""));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
 
   useEffect(() => {
     setScanResult(null);
@@ -497,6 +517,16 @@ export default function Articles() {
     [displayArticles, loading]
   );
 
+  /** Blocking problems of letter rows about to be committed; "" when none. */
+  const letterGate = (rows) => {
+    const lines = [];
+    for (const row of rows) {
+      const blockers = letterPublishBlockers(row, { domain: companyDomain, publishedSlugs: publishedSlugs || [] });
+      if (blockers.length) lines.push(`“${row.title || row.slug}”: ${blockers.join(" ")}`);
+    }
+    return lines.length ? `Nothing was published. Fix these letters first. ${lines.join(" ")}` : "";
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget?.id || !companyId || deleting) return;
 
@@ -638,6 +668,12 @@ export default function Articles() {
     // Library data, not the live-scan overlay.
     const byId = new Map(articles.map((a) => [a.id, a]));
     const rows = draftsInView.map((a) => byId.get(a.id)).filter(Boolean);
+    const blocked = letterGate(rows);
+    if (blocked) {
+      setBulkResults(null);
+      setBulkError(blocked);
+      return;
+    }
 
     bulkStopRef.current = false;
     setBulkRunning(true);
@@ -672,6 +708,13 @@ export default function Articles() {
       `Publish ${filtered.length} article(s) from the library to ${publishDestination.owner}/${publishDestination.repo} (${DEFAULT_PUBLISH_BRANCH})? Heroes are read from storage by slug. This merges via the GitHub API.`
     );
     if (!ok) return;
+    const byIdForGate = new Map(articles.map((a) => [a.id, a]));
+    const blocked = letterGate(filtered.map((a) => byIdForGate.get(a.id)).filter(Boolean));
+    if (blocked) {
+      setPublishResult(null);
+      setPublishError(blocked);
+      return;
+    }
 
     setPublishing(true);
     setPublishProgress(null);
@@ -1298,6 +1341,9 @@ export default function Articles() {
         }}
         onDelete={() => selected && setDeleteId(selected.id)}
         onUpdated={upsertArticleRow}
+        commitBlockers={(row) =>
+          letterPublishBlockers(row, { domain: companyDomain, publishedSlugs: publishedSlugs || [] })
+        }
         badges={
           selected ? (
             <>

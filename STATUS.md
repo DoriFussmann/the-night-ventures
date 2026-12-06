@@ -1,7 +1,7 @@
 # STATUS — The Night Ventures (TNV)
 
 Maintained by Claude at the end of every working session. Framework: "Operating Framework" doc in the Night Ventures Claude project.
-Last updated: 2026-12-01 (Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
+Last updated: 2026-12-05 (letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
 
 ## What this is
 TNV is the CMS and control plane for all destination sites (hey-rupert and others). Each company lives at `/company/:companyId/...`. Feature areas:
@@ -101,6 +101,18 @@ There is no CI and no `.github/` folder.
 - Fan-Out outcomes stage 2a on branch `fan-out-readings-a` (not pushed; no migration). Checked by tests and a server-side render; the `prompt_behind` reading and the `searches` action have not run against live data.
 - Fan-Out outcomes stage 1 on branch `fan-out-outcomes` (not pushed). Migration 099 (`fo_gates`) not applied: until it is, the score loads with no answers and saving an answer fails. Checked by tests and a server-side render of the results; not clicked through.
 - Not yet exercised on live data: anything of the new flow. The name and closeness check, the six personas, the 18 prompts and their check, a Run of 90 answers, the reading by persona (including the three-wordings text the reading requests get), the takeaway by persona, a second Run (the comparison), and the move of an earlier-format Scenario (F001, F002) to the new flow. The steps 1 to 3 page has been built and linted but not clicked through.
+
+## Letters from a company's own site (since the letter-import PR, 2026-12-05)
+- **What it is:** the hey-rupert portal's newsletter tool pushes a finished letter here to be published like an article. The portal opens `/company/<companyId>/articles?import_letter=<its export link>`; the Articles tool shows a card and, on Import, fetches the letter and saves it as a draft (`source: 'letter'`, `category: 'Letters'`, `type: 'flex'`). The CEO then publishes it the normal way. No server code and no shared secret: the insert runs as the signed-in user.
+- **Code:** `src/pages/tools/articles/letterImport.js` (pure, tested in `tests/letterImport.test.mjs`: the link check, payload parsing, the row, the problem lists, the replace decision, the capped fetch), `LetterImportCard.jsx`, small hooks in `Articles.jsx` and `ArticleCmsDialog.jsx`. Migration 101 adds `'letter'` to the `generated_articles.source` check (applied 2026-12-05).
+- **The link** must be exactly `https://<company_profiles.domain or www.>/api/newsletter/export?t=<token>`; the fetch sends no credentials, follows no redirect, and stops at 500,000 bytes or 15 seconds.
+- **A letter is refused outright** for: a slug that is not lowercase words and hyphens; a line break or control character in a one-line field; any raw HTML tag, entity-hidden scheme or non-http(s) link; the Where Things Stand markers in its text; tags or keywords that are not plain words; a wrong version, type or size.
+- **Body layout:** `## The Short Answer`, the letter's body, `## Where Things Stand` with the markers from `lib/article-updates/wts.js`, `## Key Takeaways`.
+- **Problems** are split into blocking (what the site's schema or build fails on: title 55 to 60, description 140 to 160, 4 to 6 tags, image alt, markers, links to pages that are not published articles, an H1 in the body, values YAML would misread) and advisory. A letter with blocking problems cannot be saved or published from the Articles tool (`letterPublishBlockers`, rows with `source = 'letter'` only).
+- **Replacing a draft** happens only for an earlier import of the same letter that has no image, no published fields, no open schedule item and no brief; a published row is never touched.
+- **The image:** only "Fix & publish drafts" generates one. After an import the list is filtered to the letter, so that button acts on it alone.
+- **Not run live yet** (2026-12-05): the fetch from the real export link, the insert, and the browser reads of `publish_schedule_items` and `aeo_briefs` under RLS.
+- **Known gaps:** the login redirect drops `?import_letter`, so a signed-out user has to push again; the scheduled publisher (`lib/publish-schedule/run.js`) does not run the letter checks (letters are not scheduled today); `generatedArticleToPublishItem` drops `internal_links`, so only links in the body are published.
 
 ## Open work
 - Fan-Out: apply migration 098, write one Scenario in the new format on Rupert and run it, to see the whole flow on live data; then move F001 and F002 to the new flow. Known risk: the earlier finding that the gap sat in short prompts; one-line prompts are no longer written (CEO).

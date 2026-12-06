@@ -10,10 +10,12 @@ import {
   fetchLetter,
   letterProblems,
   letterToArticleRow,
+  replaceDecision,
+  replacementPatch,
 } from "./letterImport";
 
-const PUBLISHED_TAKEN =
-  "A published article already uses this address. Change the letter's address in Rupert, or edit the article here.";
+/** Publish-schedule items that still act on their article. */
+const OPEN_SCHEDULE_STATUSES = ["to_write", "scheduled", "publishing", "failed"];
 
 function todayIsoDate() {
   return new Date().toISOString().slice(0, 10);
@@ -59,8 +61,9 @@ export default function LetterImportCard({
   const [domain, setDomain] = useState("");
   const [pending, setPending] = useState(null);
   const [saved, setSaved] = useState(null);
-  const [problems, setProblems] = useState([]);
+  const [problems, setProblems] = useState({ blocking: [], advisory: [] });
   const clearedRef = useRef(false);
+  const busyRef = useRef(false);
 
   const clearParam = () => {
     if (clearedRef.current) return;
@@ -75,7 +78,7 @@ export default function LetterImportCard({
     setMessage("");
     setPending(null);
     setSaved(null);
-    setProblems([]);
+    setProblems({ blocking: [], advisory: [] });
     (async () => {
       const { data, error } = await supabase
         .from("company_profiles")
@@ -103,18 +106,46 @@ export default function LetterImportCard({
     // The check runs once per link; onClearParam is a fresh closure each render.
   }, [companyId, importUrl]);
 
+  /** Is the existing draft tied to a schedule item or a brief? */
+  const draftLinks = async (existing) => {
+    const [schedule, briefs] = await Promise.all([
+      supabase
+        .from("publish_schedule_items")
+        .select("id")
+        .eq("company_id", companyId)
+        .eq("generated_article_id", existing.id)
+        .in("status", OPEN_SCHEDULE_STATUSES)
+        .limit(1),
+      supabase
+        .from("aeo_briefs")
+        .select("id")
+        .eq("company_id", companyId)
+        .eq("generated_article_id", existing.id)
+        .limit(1),
+    ]);
+    const failed = schedule.error || briefs.error;
+    if (failed) throw new Error(`Could not check the library, so nothing was imported. ${failed.message || ""}`.trim());
+    return { scheduled: (schedule.data || []).length > 0, briefed: (briefs.data || []).length > 0 };
+  };
+
   const save = async (row, existing) => {
     const query = existing
       ? supabase
           .from("generated_articles")
-          .update(row)
+          .update(replacementPatch(row))
           .eq("id", existing.id)
           .eq("company_id", companyId)
+          .eq("source", "letter")
           .neq("status", "published")
+          .is("hero_storage_path", null)
+          .is("published_url", null)
+          .is("published_at", null)
+          .is("last_synced_at", null)
+          .is("hero_source", null)
       : supabase.from("generated_articles").insert(row);
     const { data, error } = await query.select().maybeSingle();
     if (error) throw new Error(saveErrorMessage(error));
-    if (!data) throw new Error(PUBLISHED_TAKEN);
+    if (!data) throw new Error(existing ? LETTER_MESSAGES.replaceRefused : LETTER_MESSAGES.publishedTaken);
     return data;
   };
 
@@ -131,7 +162,8 @@ export default function LetterImportCard({
   };
 
   const runImport = async () => {
-    if (phase !== "confirm") return;
+    if (phase !== "confirm" || busyRef.current) return;
+    busyRef.current = true;
     // The link is single-use: once fetched it cannot run again, so take it out of the address bar now.
     clearParam();
     setPhase("working");
@@ -146,13 +178,16 @@ export default function LetterImportCard({
       });
       const { data: existing, error } = await supabase
         .from("generated_articles")
-        .select("id, status, title")
+        .select("id, status, title, source, hero_storage_path, hero_source, published_url, published_at, last_synced_at")
         .eq("company_id", companyId)
         .eq("slug", row.slug)
         .maybeSingle();
       if (error) throw new Error(`Could not check the library, so nothing was imported. ${error.message || ""}`.trim());
-      if (existing?.status === "published") throw new Error(PUBLISHED_TAKEN);
       if (existing) {
+        const quick = replaceDecision(existing);
+        if (!quick.ok) throw new Error(/** @type {{ message: string }} */ (quick).message);
+        const decision = replaceDecision(existing, await draftLinks(existing));
+        if (!decision.ok) throw new Error(/** @type {{ message: string }} */ (decision).message);
         setPending({ row, existing });
         setPhase("replace");
         return;
@@ -161,11 +196,14 @@ export default function LetterImportCard({
     } catch (err) {
       setMessage(err?.message || "The import failed, so nothing was imported.");
       setPhase("error");
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const confirmReplace = async () => {
-    if (!pending) return;
+    if (!pending || busyRef.current) return;
+    busyRef.current = true;
     setPhase("working");
     try {
       finish(await save(pending.row, pending.existing));
@@ -174,6 +212,7 @@ export default function LetterImportCard({
       setPhase("error");
     } finally {
       setPending(null);
+      busyRef.current = false;
     }
   };
 
@@ -186,7 +225,7 @@ export default function LetterImportCard({
     phase === "refused" || phase === "error"
       ? "border-destructive/30 bg-destructive/5"
       : phase === "done"
-        ? problems.length
+        ? problems.blocking.length || problems.advisory.length
           ? "border-amber-200 bg-amber-50"
           : "border-emerald-200 bg-emerald-50"
         : "border-border bg-muted/30";
@@ -231,8 +270,9 @@ export default function LetterImportCard({
       {phase === "replace" && pending ? (
         <>
           <p className="text-sm text-foreground">
-            A draft already uses this address: “{pending.existing.title || pending.row.slug}”. Replace it with
-            the letter?
+            An earlier import of this letter is in the library as a draft: “
+            {pending.existing.title || pending.row.slug}”. Replace it? Its title, description, text, tags,
+            keywords, FAQs and links are replaced with the letter, and any edits made to it here are lost.
           </p>
           <div className="flex gap-2">
             <Button type="button" size="sm" onClick={confirmReplace}>
@@ -266,23 +306,40 @@ export default function LetterImportCard({
       {phase === "done" && saved ? (
         <>
           <p className="text-sm text-foreground">“{saved.title}”</p>
-          {problems.length ? (
+          {problems.blocking.length ? (
             <div className="space-y-1">
-              <p className="text-sm text-foreground">Fix these in the article before publishing:</p>
+              <p className="text-sm font-medium text-foreground">
+                Fix these in the article first. It cannot be published until they are fixed:
+              </p>
               <ul className="list-disc pl-5 text-sm text-foreground space-y-0.5">
-                {problems.map((p) => (
+                {problems.blocking.map((p) => (
                   <li key={p}>{p}</li>
                 ))}
               </ul>
             </div>
-          ) : (
-            <p className="text-sm text-foreground">It passes the article checks.</p>
+          ) : null}
+          {problems.advisory.length ? (
+            <div className="space-y-1">
+              <p className="text-sm text-foreground">Worth fixing too:</p>
+              <ul className="list-disc pl-5 text-sm text-foreground space-y-0.5">
+                {problems.advisory.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {problems.blocking.length ? null : (
+            <>
+              {problems.advisory.length ? null : (
+                <p className="text-sm text-foreground">It passes the article checks.</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                To publish: use “Fix &amp; publish drafts” below (the list now shows only this letter). It adds a
+                hero image, then publishes. The Publish button inside the article needs an image first: upload one
+                there with Add image.
+              </p>
+            </>
           )}
-          <p className="text-xs text-muted-foreground">
-            To publish: use “Fix &amp; publish drafts” below (the list now shows only this letter). It adds a hero
-            image, then publishes. The Publish button inside the article needs an image first: upload one there
-            with Add image.
-          </p>
           <div className="flex gap-2">
             <Button type="button" size="sm" onClick={() => onOpen?.(saved)}>
               Open it

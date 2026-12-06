@@ -5,14 +5,21 @@ import {
   LETTER_LIMITS,
   LETTER_MESSAGES,
   LETTER_SOURCE,
-  MAX_PAYLOAD_CHARS,
+  MAX_PAYLOAD_BYTES,
+  REPLACE_CLEARS,
   allowedLetterSource,
   apexOfDomain,
-  bodyArticleLinks,
   buildLetterBody,
   convertInternalLinks,
   fetchLetter,
   letterProblems,
+  letterPublishBlockers,
+  badSiteLinks,
+  readCappedText,
+  replaceDecision,
+  replacementPatch,
+  unsafeMarkup,
+  yamlUnsafeValue,
   letterToArticleRow,
   parseLetterPayload,
 } from '../src/pages/tools/articles/letterImport.js'
@@ -30,7 +37,7 @@ function goodLetter(overrides = {}) {
     description: 'A plain guide to monthly investor updates: what to include, how long to make them, and how to turn a routine email into follow-on interest today.',
     slug: 'investor-updates-that-get-read',
     short_answer: words(70, 'answer'),
-    body_md: '## Why updates matter\n\nUpdates keep investors close. See [our guide](/articles/how-to-find-investors/) and [the list](https://www.heyrupert.com/articles/angel-list/).',
+    body_md: '## Why updates matter\n\nUpdates keep investors close. See [our guide](https://www.heyrupert.com/articles/how-to-find-investors/) and [the list](https://www.heyrupert.com/articles/angel-list/).',
     key_takeaways: ['Send monthly.', '- Keep it short.', 'Ask for one thing.'],
     where_things_stand: 'Recent reporting indicates that founders send fewer updates in 2026. Investors still read them.',
     faqs: [
@@ -51,7 +58,6 @@ function goodLetter(overrides = {}) {
     ],
     external_links: [
       { label: 'Carta data', url: 'https://carta.com/data/' },
-      { label: 'bad', url: 'javascript:alert(1)' },
       { label: '', url: 'https://nvca.org/' },
     ],
     date: '2026-12-04',
@@ -134,12 +140,12 @@ test('parseLetterPayload: refuses an unknown version, a missing letter, wrong ty
   bad(payload(goodLetter({ title: 'x'.repeat(LETTER_LIMITS.title + 1) })), /too long/)
   bad(payload(goodLetter({ body_md: 'x'.repeat(LETTER_LIMITS.body_md + 1) })), /too long/)
   bad(payload(goodLetter({ tags: Array.from({ length: LETTER_LIMITS.tags + 1 }, (_, i) => `t${i}`) })), /at most/)
-  bad(payload(goodLetter({ body_md: 'Hello <script>alert(1)</script>' })), /script/)
+  bad(payload(goodLetter({ body_md: 'Hello <script>alert(1)</script>' })), /raw HTML/)
   bad(payload(goodLetter({ body_md: '[x](javascript:alert(1))' })), /script/)
-  bad(payload(goodLetter({ short_answer: '<iframe src="https://x"></iframe>' })), /script/)
+  bad(payload(goodLetter({ short_answer: '<iframe src="https://x"></iframe>' })), /raw HTML/)
 
-  // Control characters are dropped; unknown fields ignored; optional fields default.
-  const r = parseLetterPayload({ version: 1, extra: true, letter: { title: 'A\u0000B', slug: 's', body_md: 'Text', other: 1 } })
+  // Unknown fields ignored; optional fields default.
+  const r = parseLetterPayload({ version: 1, extra: true, letter: { title: 'AB', slug: 's', body_md: 'Text', other: 1 } })
   assert.ok(r.ok)
   assert.equal(r.letter.title, 'AB')
   assert.deepEqual(r.letter.tags, [])
@@ -229,43 +235,41 @@ test('the body: Short Answer, the letter, Where Things Stand between the wts.js 
   assert.equal(bare, 'Just text.\n')
 })
 
-test('letterProblems: a letter that meets the rules has none', () => {
-  assert.deepEqual(letterProblems(rowFor()), [])
-  assert.deepEqual(letterProblems(rowFor(), { domain: DOMAIN, publishedSlugs: ['how-to-find-investors', 'angel-list'] }), [])
+const PUBLISHED = ['how-to-find-investors', 'angel-list']
+const OPTS = { domain: 'https://www.heyrupert.com/', publishedSlugs: PUBLISHED }
+
+test('letterProblems: a letter that meets the rules has none, blocking or advisory', () => {
+  assert.deepEqual(letterProblems(rowFor(), OPTS), { blocking: [], advisory: [] })
 })
 
 test('letterProblems: each rule', () => {
-  const has = (row, re, opts) => {
-    const list = letterProblems(row, opts)
-    assert.ok(list.some((p) => re.test(p)), `${re} not in ${JSON.stringify(list)}`)
+  // kind: 'blocking' | 'advisory'
+  const has = (row, re, kind = 'blocking', opts = OPTS) => {
+    const result = letterProblems(row, opts)
+    assert.ok(result[kind].some((p) => re.test(p)), `${re} not in ${kind}: ${JSON.stringify(result)}`)
   }
   has(rowFor(goodLetter({ title: 'Too short a title' })), /title is 17 characters\. It must be 55 to 60/)
   has(rowFor(goodLetter({ title: 'x'.repeat(61) })), /title is 61 characters/)
   has(rowFor(goodLetter({ description: 'Short.' })), /description is 6 characters\. It must be 140 to 160/)
   has(rowFor(goodLetter({ tags: ['a', 'b', 'c'] })), /are 3 tags\. It needs 4 to 6/)
   has(rowFor(goodLetter({ tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })), /are 7 tags/)
-  has(rowFor(goodLetter({ slug: 'Bad_Slug' })), /lower-case letters, numbers and single hyphens/)
+  has({ ...rowFor(), slug: 'Bad_Slug' }, /lower-case letters, numbers and single hyphens/)
   has({ ...rowFor(), body: '' }, /no text/)
   has({ ...rowFor(), image_alt: 'short' }, /alt text/)
   has({ ...rowFor(), date: '' }, /date/)
-  has(rowFor(goodLetter({ short_answer: '' })), /must open with "The Short Answer"/)
-  has(rowFor(goodLetter({ short_answer: words(120) })), /Short Answer is 120 words/)
-  has(rowFor(goodLetter({ body_md: '## The Short Answer\n\nAgain.' })), /must open with "The Short Answer"/)
+  has(rowFor(goodLetter({ short_answer: '' })), /should open with "The Short Answer"/, 'advisory')
+  has(rowFor(goodLetter({ short_answer: words(120) })), /Short Answer is 120 words/, 'advisory')
+  has(rowFor(goodLetter({ body_md: '## The Short Answer\n\nAgain.' })), /should open with "The Short Answer"/, 'advisory')
   has(rowFor(goodLetter({ where_things_stand: '' })), /Where Things Stand section is missing/)
   has({ ...rowFor(), body: rowFor().body + `\n${WTS_START}\n` }, /markers must appear once each \(found 2 start, 1 end\)/)
-  has({ ...rowFor(), body: rowFor().body.replace(/(<!-- WHERE-THINGS-STAND:START -->\n)[^\n]+\n/, '$1') }, /Where Things Stand section is empty/)
+  has({ ...rowFor(), body: rowFor().body.replace(/(<!-- WHERE-THINGS-STAND:START -->\n)[^\n]+\n/, '$1') }, /Where Things Stand section is empty/, 'advisory')
   has(rowFor(goodLetter({ key_takeaways: [] })), /Key Takeaways section is missing/)
-  has(rowFor(goodLetter({ key_takeaways: ['One.', 'Two.'] })), /Key Takeaways has 2 points\. It needs 3 to 5/)
-  has(rowFor(goodLetter({ key_takeaways: ['1', '2', '3', '4', '5', '6'] })), /has 6 points/)
+  has(rowFor(goodLetter({ key_takeaways: ['One.', 'Two.'] })), /Key Takeaways has 2 points\. It needs 3 to 5/, 'advisory')
+  has(rowFor(goodLetter({ key_takeaways: ['1', '2', '3', '4', '5', '6'] })), /has 6 points/, 'advisory')
   has(rowFor(goodLetter({ body_md: 'Text\n\n## Key Takeaways\n\n- a' })), /appears 2 times/)
-  has(rowFor(goodLetter({ faqs: [{ question: 'Q?', answer: 'A.' }] })), /is 1 FAQ\. It needs 2 to 4/)
-  has(rowFor(goodLetter({ faqs: [{ question: 'Q?', answer: '' }, { question: 'Q2?', answer: 'A.' }] })), /FAQ 1 has no answer/)
-  has(rowFor(), /\/articles\/angel-list\/.*does not exist/, { domain: DOMAIN, publishedSlugs: ['how-to-find-investors'] })
-})
-
-test('bodyArticleLinks: relative and absolute links to this site\'s articles', () => {
-  const body = '[a](/articles/one/) [b](https://www.heyrupert.com/articles/two/#x) [c](https://other.example/articles/three/) [d](/pricing/) [e](</articles/four/> "t")'
-  assert.deepEqual(bodyArticleLinks(body, DOMAIN).sort(), ['four', 'one', 'two'])
+  has(rowFor(goodLetter({ faqs: [{ question: 'Q?', answer: 'A.' }] })), /is 1 FAQ\. It needs 2 to 4/, 'advisory')
+  has(rowFor(goodLetter({ faqs: [{ question: 'Q?', answer: '' }, { question: 'Q2?', answer: 'A.' }] })), /FAQ 1 has no answer/, 'advisory')
+  has(rowFor(), /https:\/\/www\.heyrupert\.com\/articles\/angel-list\/.*does not exist/, 'blocking', { domain: DOMAIN, publishedSlugs: ['how-to-find-investors'] })
 })
 
 // ---------------------------------------------------------------------------
@@ -307,5 +311,202 @@ test('fetchLetter: no cookies, no redirects; plain errors for expired, network, 
   await rejects({ hang: true }, 'timeout', LETTER_MESSAGES.timeout)
   await rejects({ body: '<html>' }, 'shape')
   await rejects({ body: JSON.stringify(payload(goodLetter(), { version: 9 })) }, 'shape')
-  await rejects({ body: ' '.repeat(MAX_PAYLOAD_CHARS + 1) }, 'shape')
+  await rejects({ body: ' '.repeat(MAX_PAYLOAD_BYTES + 1) }, 'shape')
+})
+
+// ---------------------------------------------------------------------------
+// Review fixes
+
+const refused = (letter, re) => {
+  const r = parseLetterPayload(payload(letter))
+  assert.equal(r.ok, false, `accepted: ${JSON.stringify(letter).slice(0, 120)}`)
+  if (re) assert.match(r.error, re)
+}
+const accepted = (letter) => {
+  const r = parseLetterPayload(payload(letter))
+  assert.ok(r.ok, r.error)
+  return r.letter
+}
+
+test('M1: the slug must match the generator rule, or the letter is refused and nothing can be built from it', () => {
+  for (const slug of ['ok\nrobots: noindex', 'Good-Slug', '../../etc/passwd', 'a/b', 'a--b', '-a', 'a-', 'a_b', 'a b', 'a.md', 'é', 'x'.repeat(LETTER_LIMITS.slug + 1)]) {
+    refused(goodLetter({ slug }))
+  }
+  accepted(goodLetter({ slug: 'a1-b2-c3' }))
+  assert.throws(() => letterToArticleRow({ ...goodLetter(), slug: '../x' }, { companyId: 'c1' }), /not valid/)
+})
+
+test('M1: line breaks and control characters are refused in every single-line field', () => {
+  const nl = 'x\ny'
+  refused(goodLetter({ title: nl }), /title contains a line break/)
+  refused(goodLetter({ description: 'a\u0000b' }), /description/)
+  refused(goodLetter({ target_keyword: 'a\rb' }), /target_keyword/)
+  refused(goodLetter({ tags: ['Fundraising', 'a\tb', 'c', 'd'] }), /tags item 2/)
+  refused(goodLetter({ keywords: ['a b'] }), /keywords item 1/)
+  refused(goodLetter({ faqs: [{ question: 'Q\nrobots: x', answer: 'A' }] }), /question/)
+  refused(goodLetter({ external_links: [{ label: 'L\nx', url: 'https://a.example/' }] }), /label/)
+  refused(goodLetter({ internal_links: [{ url: 'https://www.heyrupert.com/articles/a/', anchor: 'a\nb' }] }), /anchor/)
+  refused(goodLetter({ key_takeaways: ['one\ntwo', 'b', 'c'] }), /key_takeaways item 1/)
+  // Multi-line fields keep newlines (CRLF normalised) but not other control characters.
+  assert.equal(accepted(goodLetter({ body_md: 'One\r\n\r\nTwo' })).body_md, 'One\n\nTwo')
+  refused(goodLetter({ body_md: 'One\u0007Two' }), /control character/)
+  assert.ok(accepted(goodLetter({ faqs: [{ question: 'Q?', answer: 'Line one.\nLine two.' }, { question: 'Q2?', answer: 'A.' }] })))
+})
+
+test('S1: raw HTML, entities and script/data schemes are refused in every field; a plain "<" is text', () => {
+  const bodies = [
+    '<div>x</div>', '</p>', '<!-- note -->', '<!DOCTYPE html>', '<img src=x onerror=alert(1)>', 'see <a href="https://x">x</a>',
+    'a &#106;avascript b', '&#x6A;', 'java&colon;script', 'x &Tab; y', '&NewLine;',
+    'javascript:alert(1)', 'JaVaScRiPt :alert(1)', 'java script:alert(1)', 'java\tscript:alert(1)', 'vbscript:msgbox', 'data:text/html;base64,xx',
+    '[x](javascript:alert(1))', '[x](mailto:a@b.c)', '![i](data:image/png;base64,xx)', '[x](//evil.example/)', '[x](ftp://a.example/)', '[ref]: javascript:alert(1)',
+  ]
+  for (const body_md of bodies) refused(goodLetter({ body_md }))
+  refused(goodLetter({ tags: ['<b>', 'b', 'c', 'd'] }))
+  refused(goodLetter({ keywords: ['javascript:x'] }))
+  refused(goodLetter({ target_keyword: '<script>' }), /raw HTML/)
+  refused(goodLetter({ title: 'Read &#60;this&#62;' }), /entity/)
+  refused(goodLetter({ external_links: [{ label: 'x', url: 'data:text/html,hi' }] }))
+  // Plain text that only looks close.
+  for (const body_md of ['Rounds < $2M close fast.', 'Teams of <5 people.', 'a < b and c > d', 'The data: three rounds.', 'Use [the guide](https://example.com/guide) and [this](https://www.heyrupert.com/articles/angel-list/).', 'A & B', 'R&D']) {
+    accepted(goodLetter({ body_md }))
+  }
+  assert.equal(unsafeMarkup('5 < 6'), '')
+})
+
+test('S2: section markers in any field are refused', () => {
+  refused(goodLetter({ body_md: `Text\n${WTS_START}\nx\n${WTS_END}` }), /section marker/)
+  refused(goodLetter({ where_things_stand: 'WHERE-THINGS-STAND:END' }), /section marker/)
+  refused(goodLetter({ short_answer: '<!-- CMS-INTERNAL:START -->' }), /section marker/)
+  refused(goodLetter({ key_takeaways: ['A CMS-INTERNAL:END b', 'b', 'c'] }), /section marker/)
+  refused(goodLetter({ faqs: [{ question: 'q', answer: 'where-things-stand' }] }), /section marker/)
+})
+
+test('S3: tags and keywords must be plain words; YAML-unsafe values are blocking problems', () => {
+  for (const tag of ['- list', "'quoted", '"q"', '~', 'null', 'True', 'false', '2026', '1e3', '[a]', '{a}', '&a', '*a', '!a', '|a', '>a', '%a', '@a', '`a`', 'a, b', 'a: b', 'Yes']) {
+    refused(goodLetter({ tags: [tag, 'b', 'c', 'd'] }), /plain words|raw HTML/)
+    refused(goodLetter({ keywords: [tag] }), /plain words|raw HTML/)
+  }
+  accepted(goodLetter({ tags: ['Seed round', 'B2B SaaS', 'Côte d', 'Series-A'] }))
+
+  for (const v of ['2026', '1e3', '0x1F', '.5', '- item', "'quoted", '~', 'n', 'Y']) assert.equal(yamlUnsafeValue(v), true, v)
+  // The serializer already quotes these, so they reach the site as text.
+  for (const v of ['null', 'TRUE', 'yes', 'off']) assert.equal(yamlUnsafeValue(v), false, v)
+  for (const v of ['How long should it be?', 'Rounds: what to know', '"Quoted" answer', '2026-12-05', 'Plain answer.', '-5% drop', '5 ways']) assert.equal(yamlUnsafeValue(v), false, v)
+
+  const has = (row, re) => {
+    const { blocking } = letterProblems(row, OPTS)
+    assert.ok(blocking.some((p) => re.test(p)), `${re} not in ${JSON.stringify(blocking)}`)
+  }
+  has(rowFor(goodLetter({ faqs: [{ question: '2026', answer: 'A.' }, { question: 'Q?', answer: 'B.' }] })), /FAQ 1's question would not be read as text/)
+  has(rowFor(goodLetter({ faqs: [{ question: '- Why not', answer: 'A.' }, { question: 'Q?', answer: '~' }] })), /FAQ 1's question, FAQ 2's answer/)
+  has(rowFor(goodLetter({ target_keyword: '1e3' })), /target keyword/)
+  has({ ...rowFor(), tags: ['a', 'b', 'c', '2026'] }, /plain words.*"2026"/)
+  has({ ...rowFor(), keywords: ['ok', 'a: b'] }, /plain words.*"a: b"/)
+  has({ ...rowFor(), external_links: [{ label: '2026', url: 'https://a.example/', addedAt: '2026-12-04' }] }, /link 1's label/i)
+})
+
+test('S4: problems split into blocking (site schema and build) and advisory (generator only)', () => {
+  const { blocking, advisory } = letterProblems(rowFor(goodLetter({ title: 'Short', short_answer: words(20), faqs: [] })), OPTS)
+  assert.ok(blocking.some((p) => /title is 5/.test(p)))
+  assert.ok(!blocking.some((p) => /Short Answer|FAQ/.test(p)))
+  assert.ok(advisory.some((p) => /Short Answer is 20 words/.test(p)))
+  assert.ok(advisory.some((p) => /are 0 FAQs/.test(p)))
+})
+
+test('S4: the gate before a commit checks only letters, needs the domain, and returns the blocking list', () => {
+  const good = rowFor()
+  assert.deepEqual(letterPublishBlockers(good, OPTS), [])
+  const bad = { ...good, title: 'Short' }
+  assert.ok(letterPublishBlockers(bad, OPTS).some((p) => /title is 5/.test(p)))
+  // Advisory problems do not block.
+  assert.deepEqual(letterPublishBlockers({ ...good, faqs: [] }, OPTS), [])
+  // Not a letter: never blocked here.
+  assert.deepEqual(letterPublishBlockers({ ...bad, source: 'cluster' }, OPTS), [])
+  // No domain: blocked with a reason.
+  assert.match(letterPublishBlockers(good, { publishedSlugs: PUBLISHED })[0], /site address could not be loaded/)
+  // An edit in the dialog that adds an H1 or HTML is caught.
+  assert.ok(letterPublishBlockers({ ...good, body: `# Title\n\n${good.body}` }, OPTS).some((p) => /top-level heading/.test(p)))
+  assert.ok(letterPublishBlockers({ ...good, body: `${good.body}\n<iframe src="x"></iframe>` }, OPTS).some((p) => /raw HTML/.test(p)))
+})
+
+test('S5: links to this site must be https://www.<domain>/articles/<slug>/ of a published article', () => {
+  const body = [
+    '[a](https://www.heyrupert.com/articles/angel-list/)', // ok
+    '[b](/articles/angel-list/)', // relative
+    '[c](https://heyrupert.com/articles/angel-list/)', // bare domain
+    '[d](https://www.heyrupert.com/pricing/)', // other page
+    '[e](https://www.heyrupert.com/articles/not-published/)', // unpublished
+    '[f](https://www.heyrupert.com/articles/angel-list)', // no trailing slash
+    '[g](http://www.heyrupert.com/articles/angel-list/)', // http
+    '[h](https://www.heyrupert.com/articles/angel-list/?utm=1)', // query
+    '[i](https://example.com/x)', // other site: fine
+    '[j](#section)', // fragment: fine
+    '[k](page.html)', // relative
+    '```\n[l](/in-code/)\n```', // code: ignored
+  ].join('\n')
+  assert.deepEqual(badSiteLinks(body, { domain: 'https://www.heyrupert.com/', publishedSlugs: PUBLISHED }), [
+    '/articles/angel-list/', 'https://heyrupert.com/articles/angel-list/', 'https://www.heyrupert.com/pricing/',
+    'https://www.heyrupert.com/articles/not-published/', 'https://www.heyrupert.com/articles/angel-list',
+    'http://www.heyrupert.com/articles/angel-list/', 'https://www.heyrupert.com/articles/angel-list/?utm=1', 'page.html',
+  ])
+  // No list of published articles: every article link is blocking.
+  assert.deepEqual(badSiteLinks('[a](https://www.heyrupert.com/articles/angel-list/)', { domain: DOMAIN }), ['https://www.heyrupert.com/articles/angel-list/'])
+  const { blocking } = letterProblems(rowFor(goodLetter({ body_md: 'See [x](/articles/angel-list/).' })), OPTS)
+  assert.ok(blocking.some((p) => /not published articles at https:\/\/www\.heyrupert\.com\/articles\/<address>\/: \/articles\/angel-list\//.test(p)))
+})
+
+test('S5: an H1 in the body is blocking (#, setext, <h1> after an edit); ## and # inside code are not', () => {
+  const blockingOf = (body_md) => letterProblems({ ...rowFor(), body: rowFor(goodLetter({ body_md })).body }, OPTS).blocking
+  assert.ok(blockingOf('# A heading\n\nText').some((p) => /top-level heading/.test(p)))
+  assert.ok(blockingOf('A heading\n===\n\nText').some((p) => /top-level heading/.test(p)))
+  assert.ok(letterProblems({ ...rowFor(), body: rowFor().body + '\n<h1>x</h1>' }, OPTS).blocking.some((p) => /top-level heading/.test(p)))
+  assert.ok(!blockingOf('## Fine\n\n```\n# comment\n```').some((p) => /top-level heading/.test(p)))
+})
+
+test('M2: replacing an existing draft only when it is a plain earlier import of a letter', () => {
+  const draft = { id: 'd1', status: 'drafted', source: 'letter', hero_storage_path: null, hero_source: null, published_url: null, published_at: null, last_synced_at: null }
+  assert.deepEqual(replaceDecision(draft), { ok: true })
+  assert.deepEqual(replaceDecision(null), { ok: true })
+  assert.equal(replaceDecision({ ...draft, status: 'published' }).message, LETTER_MESSAGES.publishedTaken)
+  assert.equal(replaceDecision({ ...draft, source: 'cluster' }).message, LETTER_MESSAGES.replaceNotLetter)
+  assert.equal(replaceDecision({ ...draft, source: undefined }).message, LETTER_MESSAGES.replaceNotLetter)
+  for (const patch of [{ hero_storage_path: 'c1/x.png' }, { hero_source: { source: 'openai' } }, { published_url: 'https://x' }, { published_at: '2026-12-01T00:00:00Z' }, { last_synced_at: '2026-12-01T00:00:00Z' }]) {
+    assert.equal(replaceDecision({ ...draft, ...patch }).message, LETTER_MESSAGES.replaceRefused, JSON.stringify(patch))
+  }
+  assert.equal(replaceDecision(draft, { scheduled: true }).message, LETTER_MESSAGES.replaceRefused)
+  assert.equal(replaceDecision(draft, { briefed: true }).message, LETTER_MESSAGES.replaceRefused)
+  assert.match(LETTER_MESSAGES.replaceRefused, /already scheduled or has an image/)
+  // The update clears the old draft's image and live fields and keeps its company and slug.
+  const patch = replacementPatch(rowFor())
+  for (const [key, value] of Object.entries(REPLACE_CLEARS)) assert.equal(patch[key], value, key)
+  assert.deepEqual(Object.keys(REPLACE_CLEARS).sort(), ['hero_source', 'hero_storage_path', 'last_synced_at', 'published_at', 'published_url'])
+  assert.equal('company_id' in patch, false)
+  assert.equal('slug' in patch, false)
+  assert.equal(patch.source, 'letter')
+})
+
+test('nit: the body is read with a byte cap; Content-Length over the cap stops before reading', async () => {
+  let read = false
+  await assert.rejects(
+    readCappedText({ headers: { get: (h) => (h === 'content-length' ? '999999' : null) }, text: () => { read = true; return Promise.resolve('{}') } }, 1000),
+    /too large/
+  )
+  assert.equal(read, false)
+
+  // Streamed: stops and cancels once the count passes the cap.
+  let cancelled = false
+  let pulls = 0
+  const chunk = new Uint8Array(400).fill(32)
+  const stream = { getReader: () => ({ read: () => { pulls += 1; return Promise.resolve(pulls > 100 ? { done: true } : { done: false, value: chunk }) }, cancel: () => { cancelled = true; return Promise.resolve() } }) }
+  await assert.rejects(readCappedText({ headers: { get: () => null }, body: stream }, 1000), /too large/)
+  assert.equal(cancelled, true)
+  assert.equal(pulls, 3)
+
+  // Under the cap, multi-byte text decodes across chunks.
+  const bytes = new TextEncoder().encode('{"a":"é€"}')
+  const parts = [bytes.slice(0, 7), bytes.slice(7)]
+  const small = { getReader: () => ({ read: () => Promise.resolve(parts.length ? { done: false, value: parts.shift() } : { done: true }), cancel: () => Promise.resolve() }) }
+  assert.equal(await readCappedText({ headers: { get: () => '13' }, body: small }, 1000), '{"a":"é€"}')
+  // No stream: the text is checked in bytes.
+  await assert.rejects(readCappedText({ headers: { get: () => null }, text: () => Promise.resolve('é'.repeat(600)) }, 1000), /too large/)
 })
