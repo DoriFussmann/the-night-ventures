@@ -124,6 +124,8 @@ export default function ArticleCmsDialog({
   onUpdated,
   commitBlockers,
   busyReason = "",
+  onMakeImage,
+  imageBlockedReason = "",
 }) {
   const fileRef = useRef(null);
   const [editing, setEditing] = useState(false);
@@ -136,6 +138,12 @@ export default function ArticleCmsDialog({
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [imageNote, setImageNote] = useState("");
+  const [makingImage, setMakingImage] = useState(false);
+  const [imageError, setImageError] = useState("");
+  // The article a "Make another image" run started for: a late result never shows on another one.
+  const articleIdRef = useRef(article?.id);
+  articleIdRef.current = article?.id;
 
   const destinationMapped = isPublishDestinationMapped(destination);
   const display = editing && form ? { ...article, ...form, body: form.body } : article;
@@ -150,6 +158,9 @@ export default function ArticleCmsDialog({
     setError("");
     setNote("");
     setProgress(null);
+    setImageNote("");
+    setMakingImage(false);
+    setImageError("");
   }, [open, article?.id]);
 
   useEffect(() => {
@@ -169,7 +180,29 @@ export default function ArticleCmsDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, companyId, article?.id, article?.hero_storage_path, article?.slug]);
+    // updated_at: a new image of a letter is saved at the same path.
+  }, [open, companyId, article?.id, article?.hero_storage_path, article?.slug, article?.updated_at]);
+
+  /** Letters only: a new art-director image, with an optional direction. */
+  const makeAnotherImage = async () => {
+    if (!onMakeImage || makingImage || imageBlockedReason) return;
+    const startedFor = article?.id;
+    setMakingImage(true);
+    setImageError("");
+    try {
+      const result = await onMakeImage(imageNote);
+      if (articleIdRef.current !== startedFor) return;
+      if (result?.error) {
+        setImageError(
+          `The new image could not be made: ${result.error}.${result.earlierKept === false ? "" : " The earlier image is kept."}`
+        );
+      } else {
+        setImageNote("");
+      }
+    } finally {
+      if (articleIdRef.current === startedFor) setMakingImage(false);
+    }
+  };
 
   const startEdit = () => {
     setForm(formFromArticle(article));
@@ -209,9 +242,10 @@ export default function ArticleCmsDialog({
 
   const runCommit = async (mode) => {
     if (busy || !article) return;
-    if (busyReason) {
+    const waitReason = busyReason || (makingImage ? "An image is being made for a letter. Wait for it to finish." : "");
+    if (waitReason) {
       setNote("");
-      setError(busyReason);
+      setError(waitReason);
       return;
     }
     // Letters are checked before anything reaches the site (a draft commit is built by the site too).
@@ -350,6 +384,36 @@ export default function ArticleCmsDialog({
                       onChange={(e) => pickReplacement(e.target.files?.[0])}
                     />
                   </div>
+                  {onMakeImage ? (
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          aria-label="Direction for the new image (optional)"
+                          className="h-8 max-w-sm text-sm"
+                          placeholder="Optional: e.g. a term sheet and a calculator, morning light"
+                          maxLength={300}
+                          value={imageNote}
+                          disabled={makingImage}
+                          onChange={(e) => setImageNote(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy || makingImage || Boolean(busyReason) || Boolean(imageBlockedReason)}
+                          title={imageBlockedReason || undefined}
+                          onClick={makeAnotherImage}
+                        >
+                          {makingImage ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                          {makingImage ? "Making the image…" : "Make another image"}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {imageBlockedReason || "Each image costs about the same as an article image."}
+                      </p>
+                      {imageError ? <p className="text-xs text-destructive">{imageError}</p> : null}
+                    </div>
+                  ) : null}
                   <div className="overflow-hidden rounded-lg border border-border bg-muted/30">
                     {heroLoading && !previewSrc ? (
                       <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
@@ -593,7 +657,7 @@ export default function ArticleCmsDialog({
                     type="button"
                     size="sm"
                     title={busyReason || undefined}
-                    disabled={busy || !destinationMapped || Boolean(busyReason)}
+                    disabled={busy || !destinationMapped || Boolean(busyReason) || makingImage}
                     onClick={() => runCommit("publish")}
                   >
                     {busy ? (

@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { scanLiveArticles, syncLibraryFromLive } from "./articles/scanLiveApi";
 import FaceliftPanel from "./articles/FaceliftPanel";
 import ArticleCmsDialog from "./articles/ArticleCmsDialog";
-import LetterImportCard, { IMAGE_BUSY_REASON } from "./articles/LetterImportCard";
-import { letterPublishBlockers, withoutImageInProgress } from "./articles/letterImport";
+import LetterImportCard, { BULK_RUNNING_REASON, IMAGE_BUSY_REASON } from "./articles/LetterImportCard";
+import { addBusy, canMakeLetterImage, letterPublishBlockers, removeBusy, withoutImageInProgress } from "./articles/letterImport";
+import { saveLetterHero } from "./articles/letterHero";
 import { isLibraryDraft, publishDrafts } from "./articles/publishDrafts";
 import { Input } from "@/components/ui/input";
 import {
@@ -281,7 +282,16 @@ export default function Articles() {
   const [letterImportUrl, setLetterImportUrl] = useState(importLetterParam);
   const [companyDomain, setCompanyDomain] = useState("");
   // Id of the letter whose hero image the import card is making; nothing publishes it meanwhile.
-  const [imageBusyId, setImageBusyId] = useState(null);
+  // Ids of letters whose hero image is being made (card, article window, automatic step).
+  // A set: each run adds its id on start and removes only its own id when it ends.
+  const [imageBusyIds, setImageBusyIds] = useState(() => new Set());
+  const imageBusyRef = useRef(new Set());
+  const reportImageBusy = (id, busy) => {
+    imageBusyRef.current = busy ? addBusy(imageBusyRef.current, id) : removeBusy(imageBusyRef.current, id);
+    setImageBusyIds(imageBusyRef.current);
+  };
+  const anyImageBusy = imageBusyIds.size > 0;
+
 
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -660,7 +670,7 @@ export default function Articles() {
 
   const publishDraftsInView = async () => {
     if (bulkRunning || draftsInView.length === 0 || !destinationMapped) return;
-    if (imageBusyId) {
+    if (anyImageBusy) {
       setBulkError(IMAGE_BUSY_REASON);
       return;
     }
@@ -673,7 +683,7 @@ export default function Articles() {
 
     // Library data, not the live-scan overlay.
     const byId = new Map(articles.map((a) => [a.id, a]));
-    const rows = withoutImageInProgress(draftsInView.map((a) => byId.get(a.id)).filter(Boolean), imageBusyId);
+    const rows = withoutImageInProgress(draftsInView.map((a) => byId.get(a.id)).filter(Boolean), imageBusyRef.current);
     const blocked = letterGate(rows);
     if (blocked) {
       setBulkResults(null);
@@ -710,7 +720,7 @@ export default function Articles() {
 
   const publishFilteredToSite = async () => {
     if (publishing || filtered.length === 0 || !destinationMapped) return;
-    if (imageBusyId) {
+    if (anyImageBusy) {
       setPublishError(IMAGE_BUSY_REASON);
       return;
     }
@@ -830,7 +840,9 @@ export default function Articles() {
           publishedSlugs={publishedSlugs}
           libraryRows={articles}
           onRowUpdated={upsertArticleRow}
-          onImageBusy={setImageBusyId}
+          onImageBusy={reportImageBusy}
+          imageBusyIds={imageBusyIds}
+          bulkRunning={bulkRunning}
           onClearParam={() => clearImportLetterParam()}
           onImported={(row) => {
             setArticles((prev) => [row, ...prev.filter((item) => item.id !== row.id)]);
@@ -983,9 +995,9 @@ export default function Articles() {
             loading ||
             publishing ||
             !destinationMapped ||
-            Boolean(imageBusyId)
+            anyImageBusy
           }
-          title={imageBusyId ? IMAGE_BUSY_REASON : undefined}
+          title={anyImageBusy ? IMAGE_BUSY_REASON : undefined}
           onClick={publishFilteredToSite}
         >
           {publishing ? (
@@ -1014,7 +1026,7 @@ export default function Articles() {
                 loading ||
                 draftsInView.length === 0 ||
                 !destinationMapped ||
-                Boolean(imageBusyId)
+                anyImageBusy
               }
               onClick={publishDraftsInView}
             >
@@ -1042,7 +1054,7 @@ export default function Articles() {
               </Button>
             ) : null}
             <span className="text-xs text-muted-foreground">
-              {imageBusyId
+              {anyImageBusy
                 ? IMAGE_BUSY_REASON
                 : "Drafts in the current view. Adds a hero image where missing, then publishes."}
             </span>
@@ -1359,7 +1371,26 @@ export default function Articles() {
         }}
         onDelete={() => selected && setDeleteId(selected.id)}
         onUpdated={upsertArticleRow}
-        busyReason={selected && selected.id === imageBusyId ? IMAGE_BUSY_REASON : ""}
+        busyReason={selected && imageBusyIds.has(selected.id) ? IMAGE_BUSY_REASON : ""}
+        imageBlockedReason={bulkRunning ? BULK_RUNNING_REASON : ""}
+        onMakeImage={
+          canMakeLetterImage(selected)
+            ? async (note) => {
+                const row = selected;
+                if (bulkRunning) return { error: BULK_RUNNING_REASON, earlierKept: true };
+                if (imageBusyRef.current.has(row.id)) return { error: "an image for this letter is still being made", earlierKept: true };
+                reportImageBusy(row.id, true);
+                try {
+                  upsertArticleRow(await saveLetterHero({ companyId, row, note }));
+                  return {};
+                } catch (err) {
+                  return { error: err?.message || "unknown error", earlierKept: err?.earlierKept !== false };
+                } finally {
+                  reportImageBusy(row.id, false);
+                }
+              }
+            : undefined
+        }
         commitBlockers={(row) =>
           letterPublishBlockers(row, { domain: companyDomain, publishedSlugs: publishedSlugs || [] })
         }

@@ -591,10 +591,124 @@ export function suggestPillar(letter, pillars) {
   return best && best.score > 0 ? { keyword: best.keyword, score: best.score } : null;
 }
 
-/** The rows a bulk publish may act on: never the letter whose image is still being made. */
-export function withoutImageInProgress(rows, busyId) {
+// ---------------------------------------------------------------------------
+// The art-director hero image for a letter (sceneHero.makeHero / /api/aeo-hero-scene)
+
+const SCENE_SKIP_HEADINGS = /^(?:the short answer|where things stand|key takeaways)$/i;
+
+/** H2 headings of a saved body outside code blocks, in order, without trailing #s. */
+function h2Headings(body) {
+  return withoutCode(String(body || "").replace(/\r\n?/g, "\n"))
+    .split("\n")
+    .map((line) => line.match(/^##[ \t]+(.+?)[ \t#]*$/))
+    .filter(Boolean)
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+}
+
+/** The first paragraph of the "## The Short Answer" section of a saved body; "" when there is none. */
+export function shortAnswerOfBody(body) {
+  const lines = String(body || "").replace(/\r\n?/g, "\n").split("\n");
+  const start = lines.findIndex((line) => /^##[ \t]+The Short Answer[ \t]*$/i.test(line));
+  if (start === -1) return "";
+  const para = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^#{1,6}[ \t]/.test(line) || /^<!--/.test(line.trim())) break;
+    if (!line.trim()) {
+      if (para.length) break;
+      continue;
+    }
+    para.push(line.trim());
+  }
+  return para.join(" ");
+}
+
+/** The body's own section headings: every ## heading except The Short Answer, Where Things Stand and Key Takeaways. */
+export function letterSectionHeadings(body) {
+  return h2Headings(body).filter((h) => !SCENE_SKIP_HEADINGS.test(h));
+}
+
+/**
+ * What makeHero is given for a letter: title, description, angle = the Short Answer
+ * (the payload's while it is in memory, else from the saved body), outline = the
+ * body's section headings (makeHero sends them as `headings`).
+ * @param {{ title?: string, description?: string, body?: string }} row
+ * @param {{ shortAnswer?: string }} [options]
+ */
+export function letterSceneRequest(row, { shortAnswer } = {}) {
+  const angle = oneLine(shortAnswer) || oneLine(shortAnswerOfBody(row?.body));
+  return {
+    title: oneLine(row?.title),
+    description: oneLine(row?.description),
+    angle,
+    outline: letterSectionHeadings(row?.body).map((heading) => ({ heading })),
+  };
+}
+
+/**
+ * Scenes of the company's recent images (rows newest first), for the endpoint's `avoid`: distinct, at most 6, not this row's.
+ * @param {Array<{ id?: string, hero_source?: { scene?: string } | null }>} rows
+ * @param {{ excludeId?: string, max?: number }} [options]
+ */
+export function recentScenes(rows, { excludeId, max = 6 } = {}) {
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (excludeId && row?.id === excludeId) continue;
+    const scene = typeof row?.hero_source?.scene === "string" ? oneLine(row.hero_source.scene) : "";
+    if (!scene || out.includes(scene)) continue;
+    out.push(scene);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** hero_source for an art-director image, as AEO Generation's newHeroForDraft writes it. */
+export function sceneHeroSource(scene, note) {
+  return { source: "openai", sourceId: null, attribution: null, scene: String(scene || ""), note: oneLine(note) || null };
+}
+
+/**
+ * Storage name a new letter image is first uploaded under: `<slug>--new-<time in base 36>`.
+ * A slug never contains "--", so the upload's own "record the path on the row with this
+ * slug" step matches no row, and the letter's current image file is never touched until
+ * the new one is promoted (letterHero.promoteLetterHero).
+ * @param {string} slug
+ * @param {number} nowMs a clock value (Date.now())
+ */
+export function tempHeroName(slug, nowMs) {
+  const s = String(slug || "").trim();
+  const t = Math.max(0, Math.floor(Number(nowMs) || 0)).toString(36);
+  return `${s}--new-${t}`;
+}
+
+/** Busy image runs, one id per row: a new set with the id added. */
+export function addBusy(set, id) {
+  const next = new Set(set || []);
+  if (id) next.add(id);
+  return next;
+}
+
+/** Busy image runs: a new set with the id removed (other runs stay busy). */
+export function removeBusy(set, id) {
+  const next = new Set(set || []);
+  next.delete(id);
+  return next;
+}
+
+/** May "Make another image" run for this row? Letters that are not published only. */
+export function canMakeLetterImage(row) {
+  return Boolean(row?.id) && row.source === LETTER_SOURCE && row.status !== "published";
+}
+
+/**
+ * The rows a bulk publish may act on: never a letter whose image is still being made.
+ * @param {object[]} rows
+ * @param {Set<string> | string[] | string | null | undefined} busy one id, or the busy ids
+ */
+export function withoutImageInProgress(rows, busy) {
   const list = Array.isArray(rows) ? rows : [];
-  return busyId ? list.filter((row) => row?.id !== busyId) : list;
+  const ids = busy instanceof Set ? busy : new Set(Array.isArray(busy) ? busy : busy ? [busy] : []);
+  return ids.size ? list.filter((row) => !ids.has(row?.id)) : list;
 }
 
 // ---------------------------------------------------------------------------

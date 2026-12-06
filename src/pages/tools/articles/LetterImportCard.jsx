@@ -3,12 +3,12 @@ import { Loader2, Mail } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_AUTHOR } from "../articleGeneration/publishToSite";
-import { loadCompanyPositioning } from "../articleGeneration/singleArticle";
-import { generateHeroPatch } from "./publishDrafts";
+import { saveLetterHero } from "./letterHero";
 import {
   LETTER_MESSAGES,
   LETTER_SOURCE,
   allowedLetterSource,
+  canMakeLetterImage,
   apexOfDomain,
   companyPillars,
   fetchLetter,
@@ -46,6 +46,7 @@ function saveErrorMessage(error) {
 }
 
 export const IMAGE_BUSY_REASON = "An image is being made for a letter. Wait for it to finish.";
+export const BULK_RUNNING_REASON = "“Fix & publish drafts” is running. Images wait until it finishes.";
 
 function elapsedLabel(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -87,7 +88,9 @@ async function loadPillars(companyId, libraryRows) {
  *   onClearParam: () => void,
  *   onImported: (row: object) => void,
  *   onRowUpdated?: (row: object) => void,
- *   onImageBusy?: (rowId: string | null) => void,
+ *   onImageBusy?: (rowId: string, busy: boolean) => void,
+ *   imageBusyIds?: Set<string>,
+ *   bulkRunning?: boolean,
  *   onOpen: (row: object) => void,
  *   onClose: () => void,
  * }} props
@@ -101,6 +104,8 @@ export default function LetterImportCard({
   onImported,
   onRowUpdated,
   onImageBusy,
+  imageBusyIds,
+  bulkRunning = false,
   onOpen,
   onClose,
 }) {
@@ -116,12 +121,17 @@ export default function LetterImportCard({
   const [suggested, setSuggested] = useState("");
   const [saved, setSaved] = useState(null);
   const [problems, setProblems] = useState({ blocking: [], advisory: [] });
-  // idle | running | ready | failed
+  // idle | waiting | running | ready | failed
   const [image, setImage] = useState({ state: "idle", startedAt: 0, reason: "" });
   const [now, setNow] = useState(Date.now());
   const clearedRef = useRef(false);
   const busyRef = useRef(false);
   const imageRunsRef = useRef(new Set());
+  // The letter's Short Answer as sent (the scene's angle) while it is in memory.
+  const shortAnswerRef = useRef("");
+  const [note, setNote] = useState("");
+  // The automatic image waits here while "Fix & publish drafts" runs.
+  const waitingRowRef = useRef(null);
 
   const clearParam = () => {
     if (clearedRef.current) return;
@@ -215,47 +225,59 @@ export default function LetterImportCard({
   };
 
   /**
-   * The hero image for the letter this card just saved: the image step of
-   * "Fix & publish drafts" (generateHeroPatch), never the publish step.
-   * Letters only; once per row (a failure can be retried by hand).
-   * Skipped only when the row itself records an image (a replaced earlier import keeps
-   * its image). A new import always gets a fresh image: an object left at
-   * <companyId>/<slug>.png by a deleted draft is overwritten, never reused.
+   * The hero image for the letter this card just saved: the art-director path
+   * (letterHero.saveLetterHero → sceneHero.makeHero), never a publish step.
+   * Letters only; one run at a time per row. Automatic run: skipped when the row
+   * records an image (a replaced earlier import keeps its image); a new import always
+   * gets a fresh image (an object a deleted draft left at <companyId>/<slug>.png is
+   * overwritten). "Make another image" (another: true) always runs; if it fails, the
+   * earlier image is kept.
    */
-  const makeImage = async (row) => {
-    if (!row?.id || row.source !== LETTER_SOURCE || imageRunsRef.current.has(row.id)) return;
-    if (String(row.hero_storage_path || "").trim()) {
+  const makeImage = async (row, { another = false, direction = "" } = {}) => {
+    if (!canMakeLetterImage(row) || imageRunsRef.current.has(row.id) || imageBusyIds?.has(row.id)) return;
+    const hadImage = Boolean(String(row.hero_storage_path || "").trim());
+    if (hadImage && !another) {
       setImage({ state: "ready", startedAt: 0, reason: "" });
+      return;
+    }
+    if (bulkRunning) {
+      if (another) return;
+      // Never alongside a bulk publish: start when it finishes.
+      waitingRowRef.current = row;
+      setImage({ state: "waiting", startedAt: 0, reason: "" });
       return;
     }
     imageRunsRef.current.add(row.id);
     setImage({ state: "running", startedAt: Date.now(), reason: "" });
-    onImageBusy?.(row.id);
+    onImageBusy?.(row.id, true);
     try {
-      const positioning = await loadCompanyPositioning(companyId);
-      const { patch } = await generateHeroPatch({ companyId, row, positioning });
-      // Saved as publishDrafts saves it (the upload has already recorded hero_storage_path).
-      const { data, error } = await supabase
-        .from("generated_articles")
-        .update({ ...patch, updated_at: new Date().toISOString() })
-        .eq("id", row.id)
-        .eq("company_id", companyId)
-        .eq("source", LETTER_SOURCE)
-        .neq("status", "published")
-        .select()
-        .maybeSingle();
-      if (error) throw new Error(`the image was made but could not be saved on the letter (${error.message || "database error"})`);
-      if (!data) throw new Error("the image was made, but the letter was not found as a draft any more (it may have been deleted or published meanwhile)");
+      const data = await saveLetterHero({ companyId, row, note: direction, shortAnswer: shortAnswerRef.current });
       setSaved(data);
       onRowUpdated?.(data);
+      setNote("");
       setImage({ state: "ready", startedAt: 0, reason: "" });
     } catch (err) {
-      imageRunsRef.current.delete(row.id);
-      setImage({ state: "failed", startedAt: 0, reason: err?.message || "unknown error" });
+      const reason = err?.message || "unknown error";
+      const kept = err?.earlierKept !== false;
+      setImage(
+        hadImage
+          ? { state: "ready", startedAt: 0, reason: `The new image could not be made: ${reason}.${kept ? " The earlier image is kept." : ""}` }
+          : { state: "failed", startedAt: 0, reason }
+      );
     } finally {
-      onImageBusy?.(null);
+      imageRunsRef.current.delete(row.id);
+      onImageBusy?.(row.id, false);
     }
   };
+
+  // Start a waiting automatic image once the bulk publish has finished.
+  useEffect(() => {
+    if (bulkRunning || !waitingRowRef.current) return;
+    const row = (libraryRows || []).find((r) => r.id === waitingRowRef.current.id) || waitingRowRef.current;
+    waitingRowRef.current = null;
+    makeImage(row);
+    // makeImage reads the latest props when it runs.
+  }, [bulkRunning]);
 
   const finish = (row) => {
     setSaved(row);
@@ -323,6 +345,7 @@ export default function LetterImportCard({
     busyRef.current = true;
     setPhase("saving");
     try {
+      shortAnswerRef.current = String(pending.letter?.short_answer || "");
       const row = {
         ...pending.row,
         ...letterPillarFields({ pillarKeyword: pillar, targetKeyword: pending.row.target_keyword, title: pending.row.title }),
@@ -376,6 +399,8 @@ export default function LetterImportCard({
         : "border-border bg-muted/30";
 
   const noPillars = pillars.length === 0 && !pillarsError;
+  // The letter as it is now in the library (it may have been edited or published since import).
+  const current = saved ? (libraryRows || []).find((r) => r.id === saved.id) || saved : null;
 
   return (
     <div className={`rounded-lg border px-4 py-3 space-y-2 ${tone}`} role="status">
@@ -536,6 +561,11 @@ export default function LetterImportCard({
             <p className="text-sm text-foreground">It passes the article checks.</p>
           ) : null}
 
+          {image.state === "waiting" ? (
+            <p className="text-sm text-muted-foreground">
+              The image starts when “Fix &amp; publish drafts” finishes. Keep this tab open.
+            </p>
+          ) : null}
           {image.state === "running" ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -543,11 +573,42 @@ export default function LetterImportCard({
             </p>
           ) : null}
           {image.state === "ready" ? (
-            <p className="text-sm font-medium text-foreground">
-              {problems.blocking.length
-                ? "The image is ready. Open the letter, fix the points above, then click Publish."
-                : "The image is ready. Open the letter and click Publish."}
-            </p>
+            <>
+              {image.reason ? <p className="text-sm text-destructive">{image.reason}</p> : null}
+              <p className="text-sm font-medium text-foreground">
+                {problems.blocking.length
+                  ? "The image is ready. Open the letter, fix the points above, then click Publish."
+                  : "The image is ready. Open the letter and click Publish."}
+              </p>
+              {canMakeLetterImage(current) ? (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="Direction for the new image (optional)"
+                      className="h-8 w-full max-w-sm rounded-md border border-input bg-background px-2 text-sm"
+                      placeholder="Optional: e.g. a term sheet and a calculator, morning light"
+                      maxLength={300}
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={Boolean(imageBusyIds?.has(current.id)) || bulkRunning}
+                      title={bulkRunning ? BULK_RUNNING_REASON : undefined}
+                      onClick={() => makeImage(current, { another: true, direction: note })}
+                    >
+                      Make another image
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {bulkRunning ? BULK_RUNNING_REASON : "Each image costs about the same as an article image."}
+                  </p>
+                </div>
+              ) : null}
+            </>
           ) : null}
           {image.state === "failed" ? (
             <p className="text-sm text-destructive">
@@ -561,7 +622,7 @@ export default function LetterImportCard({
               Open it
             </Button>
             {image.state === "failed" ? (
-              <Button type="button" size="sm" variant="outline" onClick={() => makeImage(saved)}>
+              <Button type="button" size="sm" variant="outline" disabled={bulkRunning} onClick={() => makeImage(current)}>
                 Try again
               </Button>
             ) : null}
