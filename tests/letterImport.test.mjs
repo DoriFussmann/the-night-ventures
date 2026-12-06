@@ -17,6 +17,7 @@ import {
   letterPillarFields,
   pillarWords,
   suggestPillar,
+  withoutImageInProgress,
   PILLAR_FIELD_WEIGHTS,
   letterPublishBlockers,
   badSiteLinks,
@@ -30,6 +31,9 @@ import {
 } from '../src/pages/tools/articles/letterImport.js'
 import { WTS_END, WTS_START, replaceWtsSection } from '../lib/article-updates/wts.js'
 import { shortAnswerErrors } from '../lib/generate-article/shortAnswer.js'
+import { isLetterRow, withoutLetters } from '../lib/letters.js'
+import { loadGeneratedArticles, serializeTree } from '../lib/seo-advisor/pillars.js'
+import { buildClusterModel, buildClusterIssues } from '../lib/audit/checks/clusters.js'
 
 const DOMAIN = 'heyrupert.com'
 const EXPORT = 'https://www.heyrupert.com/api/newsletter/export?t=abc123_XYZ-9'
@@ -476,16 +480,21 @@ test('M2: replacing an existing draft only when it is a plain earlier import of 
   assert.equal(replaceDecision({ ...draft, status: 'published' }).message, LETTER_MESSAGES.publishedTaken)
   assert.equal(replaceDecision({ ...draft, source: 'cluster' }).message, LETTER_MESSAGES.replaceNotLetter)
   assert.equal(replaceDecision({ ...draft, source: undefined }).message, LETTER_MESSAGES.replaceNotLetter)
-  for (const patch of [{ hero_storage_path: 'c1/x.png' }, { hero_source: { source: 'openai' } }, { published_url: 'https://x' }, { published_at: '2026-12-01T00:00:00Z' }, { last_synced_at: '2026-12-01T00:00:00Z' }]) {
+  // An earlier import with its image may be replaced (the image is kept).
+  assert.deepEqual(replaceDecision({ ...draft, hero_storage_path: 'c1/x.png', hero_source: { source: 'openai' } }), { ok: true })
+  for (const patch of [{ published_url: 'https://x' }, { published_at: '2026-12-01T00:00:00Z' }, { last_synced_at: '2026-12-01T00:00:00Z' }]) {
     assert.equal(replaceDecision({ ...draft, ...patch }).message, LETTER_MESSAGES.replaceRefused, JSON.stringify(patch))
   }
   assert.equal(replaceDecision(draft, { scheduled: true }).message, LETTER_MESSAGES.replaceRefused)
   assert.equal(replaceDecision(draft, { briefed: true }).message, LETTER_MESSAGES.replaceRefused)
-  assert.match(LETTER_MESSAGES.replaceRefused, /already scheduled or has an image/)
+  assert.match(LETTER_MESSAGES.replaceRefused, /already scheduled, tied to a brief, or has been on the site/)
   // The update clears the old draft's image and live fields and keeps its company and slug.
   const patch = replacementPatch(rowFor())
   for (const [key, value] of Object.entries(REPLACE_CLEARS)) assert.equal(patch[key], value, key)
-  assert.deepEqual(Object.keys(REPLACE_CLEARS).sort(), ['hero_source', 'hero_storage_path', 'last_synced_at', 'published_at', 'published_url'])
+  assert.deepEqual(Object.keys(REPLACE_CLEARS).sort(), ['last_synced_at', 'published_at', 'published_url'])
+  // The image columns are not in the update at all, so the earlier draft's image stays.
+  assert.equal('hero_storage_path' in patch, false)
+  assert.equal('hero_source' in patch, false)
   assert.equal('company_id' in patch, false)
   assert.equal('slug' in patch, false)
   assert.equal(patch.source, 'letter')
@@ -601,4 +610,94 @@ test('suggestPillar: weighted word overlap (target keyword > keywords > tags > t
   // Nothing in common: no suggestion (the CEO chooses).
   assert.equal(suggestPillar({ title: 'Weather report', tags: ['rain'] }, pillars), null)
   assert.equal(suggestPillar(goodLetter(), []), null)
+})
+
+// ---------------------------------------------------------------------------
+// Second review of the pillar and image work
+
+test('isLetterRow / withoutLetters: source letter, or category Letters for a row synced back without it', () => {
+  assert.equal(isLetterRow({ source: 'letter' }), true)
+  assert.equal(isLetterRow({ source: 'cluster', category: ' Letters ' }), true)
+  assert.equal(isLetterRow({ source: 'cluster', category: 'letter' }), true)
+  assert.equal(isLetterRow({ source: 'cluster', category: 'investor outreach' }), false)
+  assert.equal(isLetterRow({ category: 7 }), false)
+  assert.equal(isLetterRow(null), false)
+  assert.deepEqual(withoutLetters([{ source: 'letter' }, { source: 'cluster', id: 1 }]), [{ source: 'cluster', id: 1 }])
+  assert.deepEqual(withoutLetters(null), [])
+})
+
+test('S1: the SEO Advisor keyword tree never sees letters', async () => {
+  let selected = ''
+  const fake = {
+    from: () => ({
+      select(cols) {
+        selected = cols
+        return this
+      },
+      eq() {
+        return Promise.resolve({
+          data: [
+            { pillar_keyword: 'investor outreach', supporting_keyword: 'investor updates', source: 'letter', category: 'Letters' },
+            { pillar_keyword: 'investor outreach', supporting_keyword: 'cold email', source: 'cluster', category: 'investor outreach' },
+            { pillar_keyword: 'investor outreach', supporting_keyword: 'warm intros', source: 'cluster', category: 'Letters' },
+          ],
+          error: null,
+        })
+      },
+    }),
+  }
+  const rows = await loadGeneratedArticles(fake, 'c1')
+  assert.match(selected, /source/)
+  assert.match(selected, /category/)
+  assert.deepEqual(rows, [{ pillar_keyword: 'investor outreach', supporting_keyword: 'cold email' }])
+  // So a supporting keyword named like the letter's is not shown as drafted or locked.
+  const map = [{ slug: 'investor-outreach', keyword: 'investor outreach', supporting: [{ slug: 'investor-updates', keyword: 'investor updates', plannedArticles: [] }] }]
+  const tree = serializeTree(map, rows)
+  assert.equal(tree[0].supporting[0].locked, false)
+  // A pillar whose only article is a letter is not locked.
+  const lettersOnly = await loadGeneratedArticles({ from: () => ({ select() { return this }, eq: () => Promise.resolve({ data: [{ pillar_keyword: 'pitch deck', supporting_keyword: 'x', source: 'letter' }], error: null }) }) }, 'c1')
+  assert.equal(serializeTree([{ slug: 'pitch-deck', keyword: 'pitch deck', supporting: [] }], lettersOnly)[0].locked, false)
+  // Had the letter been fed in, it would lock that keyword and its pillar.
+  const withLetter = serializeTree(map, [{ pillar_keyword: 'investor outreach', supporting_keyword: 'investor updates' }])
+  assert.equal(withLetter[0].supporting[0].locked, true)
+})
+
+test('S5: a published letter is not a member of any pillar cluster in the Clusters audit', () => {
+  const pillars = [{ slug: 'investor-outreach', keyword: 'investor outreach', supporting: [] }]
+  const base = { pillar_keyword: 'investor outreach', target_keyword: 'x', title: 'X' }
+  const library = [
+    { ...base, supporting_keyword: '', published_url: 'https://www.heyrupert.com/articles/pillar/', title: 'Pillar' },
+    { ...base, supporting_keyword: 'cold email', published_url: 'https://www.heyrupert.com/articles/cold-email/' },
+    { ...base, supporting_keyword: 'investor updates', published_url: 'https://www.heyrupert.com/articles/letter-1/', source: 'letter', category: 'Letters' },
+    { ...base, supporting_keyword: 'weekly', published_url: 'https://www.heyrupert.com/articles/letter-2/', category: 'Letters' },
+  ]
+  const model = buildClusterModel(pillars, library)
+  const urls = model.clusters.flatMap((c) => c.articles.map((a) => a.url))
+  assert.deepEqual(urls, ['https://www.heyrupert.com/articles/cold-email/'])
+  assert.equal(model.unclustered, 0)
+  // And so no missing-link issue can name a letter.
+  const issues = JSON.stringify(buildClusterIssues([], { model }))
+  assert.ok(!/letter-1|letter-2/.test(issues))
+})
+
+test('S2: the bulk publish never takes the letter whose image is being made', () => {
+  const rows = [{ id: 'a' }, { id: 'b' }]
+  assert.deepEqual(withoutImageInProgress(rows, 'a'), [{ id: 'b' }])
+  assert.deepEqual(withoutImageInProgress(rows, null), rows)
+  assert.deepEqual(withoutImageInProgress(null, 'a'), [])
+})
+
+test('N2: a Related Pillar or supporting keyword YAML would misread is blocking', () => {
+  const blockingOf = (row) => letterProblems(row, OPTS).blocking
+  assert.ok(blockingOf({ ...rowFor(), pillar_keyword: "'quoted" }).some((p) => /Related Pillar "'quoted" would not be read as text.*Content Map/.test(p)))
+  assert.ok(blockingOf({ ...rowFor(), pillar_keyword: '2026' }).some((p) => /Related Pillar "2026"/.test(p)))
+  assert.ok(blockingOf({ ...rowFor(), supporting_keyword: '- list (no volume data)' }).some((p) => /supporting keyword would not be read as text/i.test(p)))
+  assert.deepEqual(blockingOf({ ...rowFor(), pillar_keyword: 'investor outreach' }), [])
+})
+
+test('N3: companyPillars ignores names that are not text', () => {
+  assert.deepEqual(
+    companyPillars({ aeoPillars: [{ topic_name: 42, name: 'x' }, { topic_name: 'pitch deck', name: { a: 1 } }], libraryRows: [{ pillar_keyword: ['x'], status: 'published' }] }),
+    [{ keyword: 'pitch deck', label: 'pitch deck', published: 0 }]
+  )
 })

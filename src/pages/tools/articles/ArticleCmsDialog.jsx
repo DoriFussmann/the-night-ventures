@@ -123,6 +123,7 @@ export default function ArticleCmsDialog({
   onDelete,
   onUpdated,
   commitBlockers,
+  busyReason = "",
 }) {
   const fileRef = useRef(null);
   const [editing, setEditing] = useState(false);
@@ -208,6 +209,11 @@ export default function ArticleCmsDialog({
 
   const runCommit = async (mode) => {
     if (busy || !article) return;
+    if (busyReason) {
+      setNote("");
+      setError(busyReason);
+      return;
+    }
     // Letters are checked before anything reaches the site (a draft commit is built by the site too).
     const blockers = commitBlockers?.(editing && form ? applyArticleForm(article, form) : article) || [];
     if (blockers.length) {
@@ -537,6 +543,9 @@ export default function ArticleCmsDialog({
               {note ? (
                 <p className="text-sm text-foreground">{note}</p>
               ) : null}
+              {busyReason ? (
+                <p className="text-xs text-muted-foreground">{busyReason}</p>
+              ) : null}
               {!destinationMapped ? (
                 <p className="text-xs text-muted-foreground">
                   Set Publish Destination in AEO Playbook → Company to save or publish.
@@ -583,7 +592,8 @@ export default function ArticleCmsDialog({
                   <Button
                     type="button"
                     size="sm"
-                    disabled={busy || !destinationMapped}
+                    title={busyReason || undefined}
+                    disabled={busy || !destinationMapped || Boolean(busyReason)}
                     onClick={() => runCommit("publish")}
                   >
                     {busy ? (

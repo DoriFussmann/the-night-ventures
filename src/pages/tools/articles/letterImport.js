@@ -76,7 +76,7 @@ export const LETTER_MESSAGES = {
   server: "The site could not send the letter just now, so nothing was imported. Push the letter again from Rupert.",
   shape: "The letter did not arrive in a shape this tool understands, so nothing was imported.",
   replaceRefused:
-    "A draft with this address is already scheduled or has an image. Change the letter's address in Rupert, or delete that draft here first.",
+    "A draft with this address is already scheduled, tied to a brief, or has been on the site. Change the letter's address in Rupert, or delete that draft here first.",
   replaceNotLetter:
     "A draft with this address already exists and did not come from Rupert. Change the letter's address in Rupert, or delete that draft here first.",
   publishedTaken:
@@ -526,8 +526,9 @@ export function companyPillars({ aeoPillars, coveragePillars, libraryRows } = {}
   const rows = Array.isArray(libraryRows) ? libraryRows : [];
   const published = new Map();
   const inLibrary = [];
+  const text = (v) => (typeof v === "string" ? v : "");
   for (const row of rows) {
-    const key = stripNoVolumeTag(row?.pillar_keyword);
+    const key = stripNoVolumeTag(text(row?.pillar_keyword));
     if (!key) continue;
     if (!inLibrary.includes(key)) inLibrary.push(key);
     if (row?.status === "published") published.set(key, (published.get(key) || 0) + 1);
@@ -535,11 +536,10 @@ export function companyPillars({ aeoPillars, coveragePillars, libraryRows } = {}
   const pick = (list) => {
     const out = [];
     for (const item of list) {
-      const keyword = stripNoVolumeTag(item.keyword);
+      const keyword = stripNoVolumeTag(text(item.keyword));
       if (!keyword || out.some((p) => p.keyword === keyword)) continue;
-      const label = item.name && item.name.trim() && item.name.trim().toLowerCase() !== keyword.toLowerCase()
-        ? `${keyword} (${item.name.trim()})`
-        : keyword;
+      const name = text(item.name).trim();
+      const label = name && name.toLowerCase() !== keyword.toLowerCase() ? `${keyword} (${name})` : keyword;
       out.push({ keyword, label, published: published.get(keyword) || 0 });
     }
     return out;
@@ -591,22 +591,31 @@ export function suggestPillar(letter, pillars) {
   return best && best.score > 0 ? { keyword: best.keyword, score: best.score } : null;
 }
 
+/** The rows a bulk publish may act on: never the letter whose image is still being made. */
+export function withoutImageInProgress(rows, busyId) {
+  const list = Array.isArray(rows) ? rows : [];
+  return busyId ? list.filter((row) => row?.id !== busyId) : list;
+}
+
 // ---------------------------------------------------------------------------
 // Replacing an earlier draft
 
-/** Columns cleared when an earlier import is replaced, so nothing of the old draft's image or live state survives. */
+/**
+ * Columns cleared when an earlier import is replaced (they are empty when replacing is allowed;
+ * cleared again for safety). The image (hero_storage_path, hero_source) is kept: same letter,
+ * same address, same image, and no second paid generation.
+ */
 export const REPLACE_CLEARS = {
-  hero_storage_path: null,
-  hero_source: null,
   published_url: null,
   published_at: null,
   last_synced_at: null,
 };
 
 /**
- * May a draft with the same slug be replaced by the letter? Only a plain earlier
- * import of a letter: source 'letter', never published, no image, nothing live,
- * no open publish-schedule item and no brief pointing at it.
+ * May a draft with the same slug be replaced by the letter? Only an earlier import
+ * of a letter: source 'letter', never published, nothing live (no published URL,
+ * date or sync), no open publish-schedule item and no brief pointing at it.
+ * Its hero image does not stop it: the image is kept.
  * @param {object} existing generated_articles row (at least source, status and the hero / published columns)
  * @param {{ scheduled?: boolean, briefed?: boolean }} links
  * @returns {{ ok: true } | { ok: false, message: string }}
@@ -619,8 +628,6 @@ export function replaceDecision(existing, { scheduled = false, briefed = false }
   if (
     scheduled ||
     briefed ||
-    filled(existing.hero_storage_path) ||
-    filled(existing.hero_source) ||
     filled(existing.published_url) ||
     filled(existing.published_at) ||
     filled(existing.last_synced_at)
@@ -740,6 +747,7 @@ export function letterProblems(row, { domain, publishedSlugs } = {}) {
   if (yamlUnsafeValue(title)) yamlBad.push("the title");
   if (yamlUnsafeValue(description)) yamlBad.push("the description");
   if (row?.target_keyword && yamlUnsafeValue(row.target_keyword)) yamlBad.push("the target keyword");
+  if (row?.supporting_keyword && yamlUnsafeValue(stripNoVolumeTag(row.supporting_keyword))) yamlBad.push("the supporting keyword");
   faqs.forEach((faq, i) => {
     if (yamlUnsafeValue(faq?.question)) yamlBad.push(`FAQ ${i + 1}'s question`);
     if (yamlUnsafeValue(faq?.answer)) yamlBad.push(`FAQ ${i + 1}'s answer`);
@@ -750,6 +758,11 @@ export function letterProblems(row, { domain, publishedSlugs } = {}) {
   if (yamlBad.length) {
     blocking.push(
       `${yamlBad.join(", ")} would not be read as text by the site (it is only a number, a word like true or null, or starts with "- ", ' or ~). Reword it.`.replace(/^./, (c) => c.toUpperCase())
+    );
+  }
+  if (row?.pillar_keyword && yamlUnsafeValue(row.pillar_keyword)) {
+    blocking.push(
+      `The Related Pillar "${row.pillar_keyword}" would not be read as text by the site (a number, or it starts with "- ", ' or ~). Rename the pillar's site topic name in AEO Playbook › Content Map, then import the letter again.`
     );
   }
   const notPlain = [...tags, ...keywords].filter((t) => !isPlainWords(t.trim()));

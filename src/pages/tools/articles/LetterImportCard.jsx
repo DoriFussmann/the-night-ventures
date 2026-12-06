@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_AUTHOR } from "../articleGeneration/publishToSite";
 import { loadCompanyPositioning } from "../articleGeneration/singleArticle";
-import { generateHeroPatch, heroExists } from "./publishDrafts";
+import { generateHeroPatch } from "./publishDrafts";
 import {
   LETTER_MESSAGES,
   LETTER_SOURCE,
@@ -27,32 +27,48 @@ function todayIsoDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
+const PUSH_AGAIN = "Push the letter again from Rupert.";
+
+/** An error after the (single-use) link was fetched: the remedy is pushing again. */
+function afterFetch(text) {
+  const t = String(text || "").trim();
+  return /Rupert/.test(t) ? t : `${t} ${PUSH_AGAIN}`;
+}
+
 function saveErrorMessage(error) {
   if (error?.code === "23514") {
-    return "The library cannot take letters yet (a database update is still to be applied), so nothing was imported.";
+    return afterFetch("The library cannot take letters yet (a database update is still to be applied), so nothing was imported.");
   }
   if (error?.code === "23505") {
-    return "An article with this address was added in the meantime, so nothing was imported. Push the letter again from Rupert.";
+    return afterFetch("An article with this address was added in the meantime, so nothing was imported.");
   }
-  return `The letter could not be saved, so nothing was imported. ${error?.message || ""}`.trim();
+  return afterFetch(`The letter could not be saved, so nothing was imported (${error?.message || "database error"}).`);
 }
+
+export const IMAGE_BUSY_REASON = "An image is being made for a letter. Wait for it to finish.";
 
 function elapsedLabel(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** The company's pillars for the Related Pillar select (see companyPillars). */
+/**
+ * The company's pillars for the Related Pillar select (see companyPillars).
+ * A failed read is an error, never "no pillars": the keyword map is read only when the
+ * AEO Playbook genuinely has none.
+ * @returns {Promise<{ pillars: Array<{ keyword: string, label: string, published: number }>, error: string }>}
+ */
 async function loadPillars(companyId, libraryRows) {
-  const [aeo, coverage] = await Promise.all([
-    supabase.from("aeo_pillars").select("name, topic_name, sort").eq("company_id", companyId).order("sort"),
-    supabase.from("content_coverage").select("pillars").eq("company_id", companyId).maybeSingle(),
-  ]);
-  return companyPillars({
-    aeoPillars: aeo.error ? [] : aeo.data || [],
-    coveragePillars: coverage.error ? [] : coverage.data?.pillars || [],
-    libraryRows,
-  });
+  const aeo = await supabase.from("aeo_pillars").select("name, topic_name, sort").eq("company_id", companyId).order("sort");
+  if (aeo.error) return { pillars: [], error: aeo.error.message || "read failed" };
+  let coveragePillars = [];
+  const fromPlaybook = companyPillars({ aeoPillars: aeo.data || [] });
+  if (!fromPlaybook.length) {
+    const coverage = await supabase.from("content_coverage").select("pillars").eq("company_id", companyId).maybeSingle();
+    if (coverage.error) return { pillars: [], error: coverage.error.message || "read failed" };
+    coveragePillars = coverage.data?.pillars || [];
+  }
+  return { pillars: companyPillars({ aeoPillars: aeo.data || [], coveragePillars, libraryRows }), error: "" };
 }
 
 /**
@@ -71,6 +87,7 @@ async function loadPillars(companyId, libraryRows) {
  *   onClearParam: () => void,
  *   onImported: (row: object) => void,
  *   onRowUpdated?: (row: object) => void,
+ *   onImageBusy?: (rowId: string | null) => void,
  *   onOpen: (row: object) => void,
  *   onClose: () => void,
  * }} props
@@ -83,6 +100,7 @@ export default function LetterImportCard({
   onClearParam,
   onImported,
   onRowUpdated,
+  onImageBusy,
   onOpen,
   onClose,
 }) {
@@ -92,6 +110,8 @@ export default function LetterImportCard({
   const [domain, setDomain] = useState("");
   const [pending, setPending] = useState(null); // { letter, row, existing }
   const [pillars, setPillars] = useState([]);
+  const [pillarsError, setPillarsError] = useState("");
+  const [pillarsLoading, setPillarsLoading] = useState(false);
   const [pillar, setPillar] = useState("");
   const [suggested, setSuggested] = useState("");
   const [saved, setSaved] = useState(null);
@@ -171,7 +191,7 @@ export default function LetterImportCard({
         .limit(1),
     ]);
     const failed = schedule.error || briefs.error;
-    if (failed) throw new Error(`Could not check the library, so nothing was imported. ${failed.message || ""}`.trim());
+    if (failed) throw new Error(afterFetch(`Could not check the library, so nothing was imported (${failed.message || "database error"}).`));
     return { scheduled: (schedule.data || []).length > 0, briefed: (briefs.data || []).length > 0 };
   };
 
@@ -184,11 +204,9 @@ export default function LetterImportCard({
           .eq("company_id", companyId)
           .eq("source", LETTER_SOURCE)
           .neq("status", "published")
-          .is("hero_storage_path", null)
           .is("published_url", null)
           .is("published_at", null)
           .is("last_synced_at", null)
-          .is("hero_source", null)
       : supabase.from("generated_articles").insert(row);
     const { data, error } = await query.select().maybeSingle();
     if (error) throw new Error(saveErrorMessage(error));
@@ -199,37 +217,43 @@ export default function LetterImportCard({
   /**
    * The hero image for the letter this card just saved: the image step of
    * "Fix & publish drafts" (generateHeroPatch), never the publish step.
-   * Letters only; once per row (a failure can be retried by hand); skipped when it has one.
+   * Letters only; once per row (a failure can be retried by hand).
+   * Skipped only when the row itself records an image (a replaced earlier import keeps
+   * its image). A new import always gets a fresh image: an object left at
+   * <companyId>/<slug>.png by a deleted draft is overwritten, never reused.
    */
   const makeImage = async (row) => {
     if (!row?.id || row.source !== LETTER_SOURCE || imageRunsRef.current.has(row.id)) return;
+    if (String(row.hero_storage_path || "").trim()) {
+      setImage({ state: "ready", startedAt: 0, reason: "" });
+      return;
+    }
     imageRunsRef.current.add(row.id);
     setImage({ state: "running", startedAt: Date.now(), reason: "" });
+    onImageBusy?.(row.id);
     try {
-      if (String(row.hero_storage_path || "").trim() || (await heroExists(companyId, row))) {
-        setImage({ state: "ready", startedAt: 0, reason: "" });
-        return;
-      }
       const positioning = await loadCompanyPositioning(companyId);
       const { patch } = await generateHeroPatch({ companyId, row, positioning });
+      // Saved as publishDrafts saves it (the upload has already recorded hero_storage_path).
       const { data, error } = await supabase
         .from("generated_articles")
         .update({ ...patch, updated_at: new Date().toISOString() })
         .eq("id", row.id)
         .eq("company_id", companyId)
         .eq("source", LETTER_SOURCE)
-        .is("hero_storage_path", null)
+        .neq("status", "published")
         .select()
         .maybeSingle();
       if (error) throw new Error(`the image was made but could not be saved on the letter (${error.message || "database error"})`);
-      if (data) {
-        setSaved(data);
-        onRowUpdated?.(data);
-      }
+      if (!data) throw new Error("the image was made, but the letter was not found as a draft any more (it may have been deleted or published meanwhile)");
+      setSaved(data);
+      onRowUpdated?.(data);
       setImage({ state: "ready", startedAt: 0, reason: "" });
     } catch (err) {
       imageRunsRef.current.delete(row.id);
       setImage({ state: "failed", startedAt: 0, reason: err?.message || "unknown error" });
+    } finally {
+      onImageBusy?.(null);
     }
   };
 
@@ -255,7 +279,9 @@ export default function LetterImportCard({
     setPhase("fetching");
     setMessage("");
     try {
-      const [letter, list] = await Promise.all([fetchLetter(importUrl), loadPillars(companyId, libraryRows)]);
+      const letter = await fetchLetter(importUrl);
+      const loaded = await loadPillars(companyId, libraryRows);
+      const list = loaded.pillars;
       const row = letterToArticleRow(letter, { companyId, today: todayIsoDate(), author: DEFAULT_AUTHOR, domain });
       const { data: existing, error } = await supabase
         .from("generated_articles")
@@ -263,7 +289,7 @@ export default function LetterImportCard({
         .eq("company_id", companyId)
         .eq("slug", row.slug)
         .maybeSingle();
-      if (error) throw new Error(`Could not check the library, so nothing was imported. ${error.message || ""}`.trim());
+      if (error) throw new Error(afterFetch(`Could not check the library, so nothing was imported (${error.message || "database error"}).`));
       if (existing) {
         const quick = replaceDecision(existing);
         if (!quick.ok) throw new Error(/** @type {{ message: string }} */ (quick).message);
@@ -276,6 +302,7 @@ export default function LetterImportCard({
         ? [...list, { keyword: earlier, label: earlier, published: 0 }]
         : list;
       setPillars(options);
+      setPillarsError(loaded.error);
       setSuggested(suggestion);
       setPillar(earlier || suggestion);
       setPending({ letter, row, existing: existing || null });
@@ -291,6 +318,7 @@ export default function LetterImportCard({
   /** Step 2: save the letter with its Related Pillar. */
   const runImport = async () => {
     if (phase !== "review" || !pending || busyRef.current) return;
+    if (pillarsError || pillarsLoading) return;
     if (pillars.length > 0 && !pillar) return;
     busyRef.current = true;
     setPhase("saving");
@@ -309,6 +337,30 @@ export default function LetterImportCard({
     }
   };
 
+  /** Reload only the pillar list (the fetched letter stays in memory). */
+  const retryPillars = async () => {
+    if (!pending || pillarsLoading) return;
+    setPillarsLoading(true);
+    try {
+      const loaded = await loadPillars(companyId, libraryRows);
+      if (loaded.error) {
+        setPillarsError(loaded.error);
+        return;
+      }
+      const earlier = String(pending.existing?.pillar_keyword || "").trim();
+      const list = earlier && !loaded.pillars.some((p) => p.keyword === earlier)
+        ? [...loaded.pillars, { keyword: earlier, label: earlier, published: 0 }]
+        : loaded.pillars;
+      const suggestion = suggestPillar(pending.letter, loaded.pillars)?.keyword || "";
+      setPillars(list);
+      setSuggested(suggestion);
+      setPillar(earlier || suggestion);
+      setPillarsError("");
+    } finally {
+      setPillarsLoading(false);
+    }
+  };
+
   const cancel = () => {
     clearParam();
     onClose?.();
@@ -323,7 +375,7 @@ export default function LetterImportCard({
           : "border-emerald-200 bg-emerald-50"
         : "border-border bg-muted/30";
 
-  const noPillars = pillars.length === 0;
+  const noPillars = pillars.length === 0 && !pillarsError;
 
   return (
     <div className={`rounded-lg border px-4 py-3 space-y-2 ${tone}`} role="status">
@@ -343,7 +395,8 @@ export default function LetterImportCard({
         <>
           <p className="text-sm text-foreground">
             Import a letter from {apexOfDomain(domain)}? You choose its Related Pillar next. It is saved here as a
-            draft. Nothing is published.
+            draft. Nothing is published. The link works once: after this, cancelling or closing the tab means
+            pushing again from Rupert.
           </p>
           <div className="flex gap-2">
             <Button type="button" size="sm" onClick={getLetter}>
@@ -366,7 +419,15 @@ export default function LetterImportCard({
       {phase === "review" && pending ? (
         <>
           <p className="text-sm text-foreground">“{pending.row.title}”</p>
-          {noPillars ? (
+          {pillarsError ? (
+            <div className="space-y-1">
+              <p className="text-sm text-destructive">The pillars could not be loaded.</p>
+              <Button type="button" size="sm" variant="outline" disabled={pillarsLoading} onClick={retryPillars}>
+                {pillarsLoading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                Try again
+              </Button>
+            </div>
+          ) : noPillars ? (
             <p className="text-sm text-muted-foreground">
               This company has no pillars yet, so the letter is imported without a Related Pillar.
             </p>
@@ -403,10 +464,16 @@ export default function LetterImportCard({
               An earlier import of this letter is in the library as a draft: “
               {pending.existing.title || pending.row.slug}”. Importing replaces its title, description, text, tags,
               keywords, FAQs, links and Related Pillar with this letter, and any edits made to it here are lost.
+              {pending.existing.hero_storage_path ? " The earlier draft's image is kept." : ""}
             </p>
           ) : null}
           <div className="flex gap-2">
-            <Button type="button" size="sm" disabled={!noPillars && !pillar} onClick={runImport}>
+            <Button
+              type="button"
+              size="sm"
+              disabled={Boolean(pillarsError) || pillarsLoading || (!noPillars && !pillar)}
+              onClick={runImport}
+            >
               {pending.existing ? "Replace the draft" : "Import"}
             </Button>
             <Button

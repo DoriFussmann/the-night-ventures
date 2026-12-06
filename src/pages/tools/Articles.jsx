@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { scanLiveArticles, syncLibraryFromLive } from "./articles/scanLiveApi";
 import FaceliftPanel from "./articles/FaceliftPanel";
 import ArticleCmsDialog from "./articles/ArticleCmsDialog";
-import LetterImportCard from "./articles/LetterImportCard";
-import { letterPublishBlockers } from "./articles/letterImport";
+import LetterImportCard, { IMAGE_BUSY_REASON } from "./articles/LetterImportCard";
+import { letterPublishBlockers, withoutImageInProgress } from "./articles/letterImport";
 import { isLibraryDraft, publishDrafts } from "./articles/publishDrafts";
 import { Input } from "@/components/ui/input";
 import {
@@ -280,6 +280,8 @@ export default function Articles() {
   // Kept in state: the card stays after the parameter leaves the address bar.
   const [letterImportUrl, setLetterImportUrl] = useState(importLetterParam);
   const [companyDomain, setCompanyDomain] = useState("");
+  // Id of the letter whose hero image the import card is making; nothing publishes it meanwhile.
+  const [imageBusyId, setImageBusyId] = useState(null);
 
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -658,6 +660,10 @@ export default function Articles() {
 
   const publishDraftsInView = async () => {
     if (bulkRunning || draftsInView.length === 0 || !destinationMapped) return;
+    if (imageBusyId) {
+      setBulkError(IMAGE_BUSY_REASON);
+      return;
+    }
     const ok = window.confirm(
       `Publish ${draftsInView.length} drafted article(s) to ${publishDestination.owner}/${publishDestination.repo}?\n\n` +
         "For each one: check title, description, slug and body (skipped if any are missing), " +
@@ -667,7 +673,7 @@ export default function Articles() {
 
     // Library data, not the live-scan overlay.
     const byId = new Map(articles.map((a) => [a.id, a]));
-    const rows = draftsInView.map((a) => byId.get(a.id)).filter(Boolean);
+    const rows = withoutImageInProgress(draftsInView.map((a) => byId.get(a.id)).filter(Boolean), imageBusyId);
     const blocked = letterGate(rows);
     if (blocked) {
       setBulkResults(null);
@@ -704,6 +710,10 @@ export default function Articles() {
 
   const publishFilteredToSite = async () => {
     if (publishing || filtered.length === 0 || !destinationMapped) return;
+    if (imageBusyId) {
+      setPublishError(IMAGE_BUSY_REASON);
+      return;
+    }
     const ok = window.confirm(
       `Publish ${filtered.length} article(s) from the library to ${publishDestination.owner}/${publishDestination.repo} (${DEFAULT_PUBLISH_BRANCH})? Heroes are read from storage by slug. This merges via the GitHub API.`
     );
@@ -820,6 +830,7 @@ export default function Articles() {
           publishedSlugs={publishedSlugs}
           libraryRows={articles}
           onRowUpdated={upsertArticleRow}
+          onImageBusy={setImageBusyId}
           onClearParam={() => clearImportLetterParam()}
           onImported={(row) => {
             setArticles((prev) => [row, ...prev.filter((item) => item.id !== row.id)]);
@@ -971,8 +982,10 @@ export default function Articles() {
             filtered.length === 0 ||
             loading ||
             publishing ||
-            !destinationMapped
+            !destinationMapped ||
+            Boolean(imageBusyId)
           }
+          title={imageBusyId ? IMAGE_BUSY_REASON : undefined}
           onClick={publishFilteredToSite}
         >
           {publishing ? (
@@ -1000,7 +1013,8 @@ export default function Articles() {
                 publishing ||
                 loading ||
                 draftsInView.length === 0 ||
-                !destinationMapped
+                !destinationMapped ||
+                Boolean(imageBusyId)
               }
               onClick={publishDraftsInView}
             >
@@ -1028,7 +1042,9 @@ export default function Articles() {
               </Button>
             ) : null}
             <span className="text-xs text-muted-foreground">
-              Drafts in the current view. Adds a hero image where missing, then publishes.
+              {imageBusyId
+                ? IMAGE_BUSY_REASON
+                : "Drafts in the current view. Adds a hero image where missing, then publishes."}
             </span>
           </div>
           {bulkProgress ? (
@@ -1343,6 +1359,7 @@ export default function Articles() {
         }}
         onDelete={() => selected && setDeleteId(selected.id)}
         onUpdated={upsertArticleRow}
+        busyReason={selected && selected.id === imageBusyId ? IMAGE_BUSY_REASON : ""}
         commitBlockers={(row) =>
           letterPublishBlockers(row, { domain: companyDomain, publishedSlugs: publishedSlugs || [] })
         }
