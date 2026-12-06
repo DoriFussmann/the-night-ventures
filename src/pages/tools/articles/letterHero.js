@@ -1,4 +1,8 @@
 /**
+ * Art-director hero images outside AEO Generation: letters (import card, article window,
+ * "Fix & publish drafts") and, since 2026-12-06, ordinary drafts in "Fix & publish drafts"
+ * (makeArticleHero).
+ *
  * The hero image for a letter: the art-director path AEO Generation uses
  * (sceneHero.makeHero), with the letter's own title, description, Short Answer and
  * section headings, the company's image style, and the company's recent scenes to avoid.
@@ -17,6 +21,7 @@ import { supabase } from "@/lib/supabase";
 import { HERO_BUCKET, heroStoragePath } from "../articleGeneration/heroImageStorage";
 import { HERO_TIMEOUT_MS, makeHero, withTimeout } from "../articleGeneration/sceneHero";
 import { LETTER_SOURCE, letterSceneRequest, recentScenes, sceneHeroSource, tempHeroName } from "./letterImport";
+import { articleSceneRequest, mergeAvoid } from "./articleScene";
 
 /** Rows read to find recent scenes (newest first); the avoid list keeps at most 6. */
 const RECENT_ROWS = 30;
@@ -38,26 +43,71 @@ export class LetterHeroError extends Error {
 }
 
 /**
+ * The company's image style and its recent stored scenes (newest first, not this row's).
+ * The scenes are a nicety: a failed read only means no list.
+ */
+async function sceneContext(companyId, rowId) {
+  const [profile, recent] = await Promise.all([
+    supabase.from("company_profiles").select("image_style").eq("company_id", companyId).maybeSingle(),
+    supabase
+      .from("generated_articles")
+      .select("id, hero_source")
+      .eq("company_id", companyId)
+      .not("hero_source", "is", null)
+      .order("updated_at", { ascending: false })
+      .limit(RECENT_ROWS),
+  ]);
+  if (profile.error) throw new Error(`the company profile could not be read (${profile.error.message || "database error"})`);
+  return {
+    imageStyle: String(profile.data?.image_style || "").trim(),
+    stored: recent.error ? [] : recentScenes(recent.data, { excludeId: rowId }),
+  };
+}
+
+/**
+ * The art-director image for an ordinary draft in "Fix & publish drafts" (called only
+ * when the draft has no image: heroExists is false). Made under a temporary name, then
+ * copied to the draft's own path, `<companyId>/<slug>.png`. `runScenes` are the scenes
+ * made earlier in the same run; they go first in the avoid list.
+ * @param {{ companyId: string, row: object, runScenes?: string[] }} args
+ * @returns {Promise<{ patch: { hero_storage_path: string, hero_source: object }, scene: string }>}
+ */
+export async function makeArticleHero({ companyId, row, runScenes = [] }) {
+  try {
+    const { imageStyle, stored } = await sceneContext(companyId, row.id);
+    const hero = await withTimeout(
+      makeHero({
+        companyId,
+        slug: tempHeroName(row.slug, Date.now()),
+        ...articleSceneRequest(row),
+        imageStyle,
+        note: "",
+        avoid: mergeAvoid(runScenes, stored),
+      }),
+      HERO_TIMEOUT_MS,
+      "The image"
+    );
+    // Made under a temporary name, then put at the draft's own path: a run that timed
+    // out and finishes late can only land on the temporary file.
+    const path = await promoteLetterHero({ companyId, row, tempPath: hero.storagePath });
+    return {
+      patch: { hero_storage_path: path, hero_source: sceneHeroSource(hero.scene, "") },
+      scene: hero.scene,
+    };
+  } catch (err) {
+    if (err instanceof LetterHeroError) throw err;
+    throw new LetterHeroError(`the image could not be made (${err?.message || "unknown error"})`, "before");
+  }
+}
+
+/**
  * Make the image under a temporary storage name. Touches no row and no current image.
  * @param {{ companyId: string, row: object, note?: string, shortAnswer?: string, now?: number }} args
  * @returns {Promise<{ tempPath: string, scene: string, note: string }>}
  */
 export async function makeLetterHero({ companyId, row, note = "", shortAnswer = "", now = Date.now() }) {
   try {
-    const [profile, recent] = await Promise.all([
-      supabase.from("company_profiles").select("image_style").eq("company_id", companyId).maybeSingle(),
-      supabase
-        .from("generated_articles")
-        .select("id, hero_source")
-        .eq("company_id", companyId)
-        .not("hero_source", "is", null)
-        .order("updated_at", { ascending: false })
-        .limit(RECENT_ROWS),
-    ]);
-    if (profile.error) throw new Error(`the company profile could not be read (${profile.error.message || "database error"})`);
-    const imageStyle = String(profile.data?.image_style || "").trim();
-    // The avoid list is a nicety: a failed read only means no list.
-    const avoid = recent.error ? [] : recentScenes(recent.data, { excludeId: row.id });
+    const { imageStyle, stored: avoid } = await sceneContext(companyId, row.id);
     const direction = String(note || "").trim();
     const hero = await withTimeout(
       makeHero({

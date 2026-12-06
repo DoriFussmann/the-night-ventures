@@ -1,11 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { HERO_BUCKET, resolveHeroPath } from "../articleGeneration/heroImageStorage";
-import {
-  generateHeroForArticle,
-  loadCompanyPositioning,
-} from "../articleGeneration/singleArticle";
 import { commitLibraryArticle } from "./commitLibraryArticle";
-import { makeLetterHero, promoteLetterHero } from "./letterHero";
+import { makeArticleHero, makeLetterHero, promoteLetterHero } from "./letterHero";
 import { sceneHeroSource } from "./letterImport";
 import { isLetterRow } from "../../../../lib/letters.js";
 
@@ -50,44 +46,6 @@ export async function heroExists(companyId, row) {
 }
 
 /**
- * Generate and store a hero image for a library row, the way "Fix & publish
- * drafts" does for a row with no hero. Returns the columns to save on the row
- * and the generator's result. Does not save the row and does not publish.
- *
- * @param {object} args
- * @param {string} args.companyId
- * @param {object} args.row generated_articles row (title, type, target_keyword, description, slug)
- * @param {object} args.positioning from loadCompanyPositioning
- * @param {string[]} [args.excludeIds] stock ids already used in this run
- */
-export async function generateHeroPatch({ companyId, row, positioning, excludeIds = [] }) {
-  const hero = await generateHeroForArticle({
-    companyId,
-    article: {
-      title: row.title,
-      type: row.type,
-      targetKeyword: row.target_keyword,
-    },
-    frontmatter: {
-      title: row.title,
-      description: row.description,
-      slug: row.slug,
-    },
-    styleContext: positioning?.imageryContext || "",
-    excludeIds,
-  });
-  const patch = { hero_storage_path: hero.storagePath };
-  if (hero.meta?.source) {
-    patch.hero_source = {
-      source: hero.meta.source,
-      sourceId: hero.meta.sourceId ?? null,
-      attribution: hero.meta.attribution ?? null,
-    };
-  }
-  return { patch, hero };
-}
-
-/**
  * Go through drafted library rows one by one:
  *   1. check content is complete (skip if not — never publish a broken article)
  *   2. generate + save a hero if none exists in Storage
@@ -112,8 +70,8 @@ export async function publishDrafts({
 }) {
   const list = Array.isArray(rows) ? rows : [];
   const results = [];
-  let positioning = null;
-  const usedStockIds = new Set();
+  // Scenes made earlier in this run: the next images are told not to repeat them.
+  const runScenes = [];
 
   const report = (index, patch) => {
     onItem?.({ index, total: list.length, ...patch });
@@ -150,17 +108,12 @@ export async function publishDrafts({
           const made = await makeLetterHero({ companyId, row });
           const path = await promoteLetterHero({ companyId, row, tempPath: made.tempPath });
           Object.assign(patch, { hero_storage_path: path, hero_source: sceneHeroSource(made.scene, made.note) });
+          runScenes.push(made.scene);
         } else {
-          if (!positioning) positioning = await loadCompanyPositioning(companyId);
-          const { patch: heroPatch, hero } = await generateHeroPatch({
-            companyId,
-            row,
-            positioning,
-            excludeIds: [...usedStockIds],
-          });
-          if (hero.meta?.source && hero.meta.source !== "openai" && hero.meta.sourceId) {
-            usedStockIds.add(String(hero.meta.sourceId));
-          }
+          // Ordinary drafts get the art-director image too (CEO, 2026-12-06), at the draft's
+          // own path: this branch runs only when heroExists found no image to replace.
+          const { patch: heroPatch, scene } = await makeArticleHero({ companyId, row, runScenes });
+          runScenes.push(scene);
           Object.assign(patch, heroPatch);
         }
         imageGenerated = true;
