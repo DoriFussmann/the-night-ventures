@@ -18,6 +18,16 @@ import {
   pillarWords,
   suggestPillar,
   withoutImageInProgress,
+  shortAnswerOfBody,
+  letterSectionHeadings,
+  letterSceneRequest,
+  recentScenes,
+  sceneHeroSource,
+  canMakeLetterImage,
+  tempHeroName,
+  SLUG_RE,
+  addBusy,
+  removeBusy,
   PILLAR_FIELD_WEIGHTS,
   letterPublishBlockers,
   badSiteLinks,
@@ -32,6 +42,7 @@ import {
 import { WTS_END, WTS_START, replaceWtsSection } from '../lib/article-updates/wts.js'
 import { shortAnswerErrors } from '../lib/generate-article/shortAnswer.js'
 import { isLetterRow, withoutLetters } from '../lib/letters.js'
+import { heroSceneBody } from '../src/pages/tools/articleGeneration/sceneHeroBody.js'
 import { loadGeneratedArticles, serializeTree } from '../lib/seo-advisor/pillars.js'
 import { buildClusterModel, buildClusterIssues } from '../lib/audit/checks/clusters.js'
 
@@ -700,4 +711,124 @@ test('N3: companyPillars ignores names that are not text', () => {
     companyPillars({ aeoPillars: [{ topic_name: 42, name: 'x' }, { topic_name: 'pitch deck', name: { a: 1 } }], libraryRows: [{ pillar_keyword: ['x'], status: 'published' }] }),
     [{ keyword: 'pitch deck', label: 'pitch deck', published: 0 }]
   )
+})
+
+// ---------------------------------------------------------------------------
+// The art-director image for letters
+
+test('shortAnswerOfBody: the first paragraph of The Short Answer section of a saved body', () => {
+  const row = rowFor()
+  assert.equal(shortAnswerOfBody(row.body), goodLetter().short_answer)
+  assert.equal(shortAnswerOfBody('## The Short Answer\n\nLine one\nline two.\n\nSecond paragraph.\n\n## Next'), 'Line one line two.')
+  assert.equal(shortAnswerOfBody('## The Short Answer\n## Next\n\nText'), '')
+  assert.equal(shortAnswerOfBody('No section here.'), '')
+  assert.equal(shortAnswerOfBody(''), '')
+})
+
+test('letterSectionHeadings: the body\'s own ## headings, without the three standard sections or code', () => {
+  const row = rowFor(goodLetter({ body_md: '## Why updates matter\n\nText.\n\n### A sub point\n\n## What to send ##\n\n```\n## not a heading\n```\n\nMore.' }))
+  assert.deepEqual(letterSectionHeadings(row.body), ['Why updates matter', 'What to send'])
+  assert.deepEqual(letterSectionHeadings(''), [])
+})
+
+test('letterSceneRequest: title, description, the Short Answer as the angle, the section headings as the outline', () => {
+  const row = rowFor()
+  const fromBody = letterSceneRequest(row)
+  assert.deepEqual(fromBody, {
+    title: row.title,
+    description: row.description,
+    angle: goodLetter().short_answer,
+    outline: [{ heading: 'Why updates matter' }],
+  })
+  // While the payload is in memory its short_answer is used.
+  assert.equal(letterSceneRequest(row, { shortAnswer: '  The payload\'s answer. ' }).angle, "The payload's answer.")
+  // makeHero sends outline headings as `headings`.
+  assert.deepEqual(fromBody.outline.map((s) => s.heading), ['Why updates matter'])
+  assert.deepEqual(letterSceneRequest({}), { title: '', description: '', angle: '', outline: [] })
+})
+
+test('recentScenes: distinct scenes of recent images, newest first, at most 6, not this row\'s', () => {
+  const rows = [
+    { id: 'self', hero_source: { scene: 'Own scene' } },
+    { id: 'a', hero_source: { scene: 'A desk with a term sheet' } },
+    { id: 'b', hero_source: { scene: '  A desk   with a term sheet ' } },
+    { id: 'c', hero_source: { source: 'unsplash', sourceId: '1' } },
+    { id: 'd', hero_source: null },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: `s${i}`, hero_source: { scene: `Scene ${i}` } })),
+  ]
+  assert.deepEqual(recentScenes(rows, { excludeId: 'self' }), ['A desk with a term sheet', 'Scene 0', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4'])
+  assert.deepEqual(recentScenes(rows, { excludeId: 'self', max: 2 }), ['A desk with a term sheet', 'Scene 0'])
+  assert.deepEqual(recentScenes(null), [])
+})
+
+test('sceneHeroSource: the hero_source AEO Generation writes for a scene image', () => {
+  assert.deepEqual(sceneHeroSource('A notebook open to a funnel', ''), { source: 'openai', sourceId: null, attribution: null, scene: 'A notebook open to a funnel', note: null })
+  assert.deepEqual(sceneHeroSource('S', ' morning light '), { source: 'openai', sourceId: null, attribution: null, scene: 'S', note: 'morning light' })
+})
+
+test('canMakeLetterImage: draft letters only', () => {
+  assert.equal(canMakeLetterImage({ id: '1', source: 'letter', status: 'drafted' }), true)
+  assert.equal(canMakeLetterImage({ id: '1', source: 'letter', status: 'published' }), false)
+  assert.equal(canMakeLetterImage({ id: '1', source: 'cluster', status: 'drafted' }), false)
+  assert.equal(canMakeLetterImage({ source: 'letter' }), false)
+  assert.equal(canMakeLetterImage(null), false)
+})
+
+// ---------------------------------------------------------------------------
+// Review of the art-director image
+
+test('heroSceneBody: the body makeHero sends; no avoid key when the list is empty', () => {
+  const base = { title: 'T', description: 'D', angle: 'A', outline: [{ heading: 'One' }, { heading: '' }, { heading: 'Two' }], imageStyle: 'S', note: 'N' }
+  const body = heroSceneBody(base)
+  assert.deepEqual(body, { title: 'T', description: 'D', angle: 'A', headings: ['One', 'Two'], imageStyle: 'S', note: 'N' })
+  assert.equal('avoid' in body, false)
+  // The keys and their order are exactly AEO Generation's request before the move.
+  assert.deepEqual(Object.keys(body), ['title', 'description', 'angle', 'headings', 'imageStyle', 'note'])
+  assert.equal('avoid' in heroSceneBody({ ...base, avoid: [] }), false)
+  assert.equal('avoid' in heroSceneBody({ ...base, avoid: ['', null] }), false)
+  assert.deepEqual(heroSceneBody({ ...base, avoid: ['x', '', 'y'] }).avoid, ['x', 'y'])
+  assert.deepEqual(heroSceneBody({ title: 'T' }), { title: 'T', description: undefined, angle: undefined, headings: [], imageStyle: undefined, note: '' })
+})
+
+test('letterSectionHeadings and shortAnswerOfBody read CRLF bodies', () => {
+  const body = '## The Short Answer\r\n\r\nThe answer.\r\n\r\n## Why it matters\r\n\r\nText.\r\n\r\n```\r\n## code\r\n```\r\n\r\n## Key Takeaways\r\n\r\n- a'
+  assert.deepEqual(letterSectionHeadings(body), ['Why it matters'])
+  assert.equal(shortAnswerOfBody(body), 'The answer.')
+})
+
+test('recentScenes ignores a hero_source that is a string or a scene that is not text', () => {
+  const rows = [
+    { id: 'a', hero_source: 'openai' },
+    { id: 'b', hero_source: { scene: 42 } },
+    { id: 'c', hero_source: { scene: { text: 'x' } } },
+    { id: 'd', hero_source: { scene: 'A real scene' } },
+  ]
+  assert.deepEqual(recentScenes(rows), ['A real scene'])
+})
+
+test('tempHeroName: deterministic for a clock value, never a real slug, safe as a storage name', () => {
+  assert.equal(tempHeroName('investor-updates', 1700000000000), `investor-updates--new-${(1700000000000).toString(36)}`)
+  assert.equal(tempHeroName('a', 0), 'a--new-0')
+  const name = tempHeroName('investor-updates', Date.UTC(2026, 11, 6))
+  // Contains "--", which the slug rule forbids: no row has this slug, so the upload's row update matches nothing.
+  assert.ok(name.includes('--'))
+  assert.equal(SLUG_RE.test(name), false)
+  // heroStoragePath keeps it as is (lower-case letters, digits, hyphens).
+  assert.match(name, /^[a-z0-9-]+$/)
+  assert.notEqual(tempHeroName('s', 1), tempHeroName('s', 2))
+})
+
+test('busy image runs are a set: one run ending never clears another', () => {
+  let busy = new Set()
+  busy = addBusy(busy, 'card-letter')
+  busy = addBusy(busy, 'dialog-letter')
+  busy = removeBusy(busy, 'card-letter')
+  assert.deepEqual([...busy], ['dialog-letter'])
+  // Immutable: each call returns a new set.
+  const before = busy
+  assert.notEqual(addBusy(before, 'x'), before)
+  assert.deepEqual([...removeBusy(addBusy(null, ''), 'y')], [])
+  // The bulk path skips every busy id.
+  assert.deepEqual(withoutImageInProgress([{ id: 'dialog-letter' }, { id: 'other' }], busy), [{ id: 'other' }])
+  assert.deepEqual(withoutImageInProgress([{ id: 'a' }, { id: 'b' }], ['a', 'b']), [])
 })

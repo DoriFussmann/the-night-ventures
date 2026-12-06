@@ -5,6 +5,9 @@ import {
   loadCompanyPositioning,
 } from "../articleGeneration/singleArticle";
 import { commitLibraryArticle } from "./commitLibraryArticle";
+import { makeLetterHero, promoteLetterHero } from "./letterHero";
+import { sceneHeroSource } from "./letterImport";
+import { isLetterRow } from "../../../../lib/letters.js";
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -141,17 +144,25 @@ export async function publishDrafts({
 
       if (!(await heroExists(companyId, row))) {
         report(i, { ...base, phase: "image" });
-        if (!positioning) positioning = await loadCompanyPositioning(companyId);
-        const { patch: heroPatch, hero } = await generateHeroPatch({
-          companyId,
-          row,
-          positioning,
-          excludeIds: [...usedStockIds],
-        });
-        if (hero.meta?.source && hero.meta.source !== "openai" && hero.meta.sourceId) {
-          usedStockIds.add(String(hero.meta.sourceId));
+        if (isLetterRow(row)) {
+          // A letter gets the art-director image, as on import (letterHero): made under a
+          // temporary name, then put at the letter's own path, which publishing reads.
+          const made = await makeLetterHero({ companyId, row });
+          const path = await promoteLetterHero({ companyId, row, tempPath: made.tempPath });
+          Object.assign(patch, { hero_storage_path: path, hero_source: sceneHeroSource(made.scene, made.note) });
+        } else {
+          if (!positioning) positioning = await loadCompanyPositioning(companyId);
+          const { patch: heroPatch, hero } = await generateHeroPatch({
+            companyId,
+            row,
+            positioning,
+            excludeIds: [...usedStockIds],
+          });
+          if (hero.meta?.source && hero.meta.source !== "openai" && hero.meta.sourceId) {
+            usedStockIds.add(String(hero.meta.sourceId));
+          }
+          Object.assign(patch, heroPatch);
         }
-        Object.assign(patch, heroPatch);
         imageGenerated = true;
       }
 

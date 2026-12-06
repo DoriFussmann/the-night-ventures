@@ -1,10 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { generateOneArticle, loadCompanyPositioning } from "../articleGeneration/singleArticle";
-import { generateOneImage, imageSrcFromResult } from "../aiImage/generateImageClient";
-import { cropImageTo16x9 } from "../aiImage/cropImage";
-import { finishHeroImage } from "../articleGeneration/heroImageStorage";
-import { jsonAuthHeaders } from "@/lib/authHeaders";
 import { saveGeneratedArticles } from "../articleGeneration/saveGeneratedArticles";
+import { HERO_TIMEOUT_MS, makeHero, withTimeout } from "../articleGeneration/sceneHero";
 import { groupStats } from "../../../../lib/aeo/nextUp.js";
 import { slugCandidates, slugify } from "../../../../lib/aeo/slug.js";
 import { aeoScheduleSlug, ctaAngleFor, planPublishDays, planPushToTop, searchIntentFor } from "../../../../lib/aeo/schedule.js";
@@ -15,15 +12,6 @@ const PILLAR_WORDS = 2500;
 // The writer's server function stops at ~13 minutes, the image at 2.5; past
 // these limits the request is treated as stuck so a batch never hangs.
 const WRITE_TIMEOUT_MS = 14 * 60 * 1000;
-const HERO_TIMEOUT_MS = 4 * 60 * 1000;
-
-function withTimeout(promise, ms, what) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} took longer than ${Math.round(ms / 60000)} minutes and was stopped. Try again.`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
 const SUPPORTING_WORDS = 1500;
 
 function fail(error, what) {
@@ -46,33 +34,7 @@ async function patchGroup(id, values) {
   fail(error, "Prompt group");
 }
 
-/**
- * Hero image: Claude writes a concrete scene for this article in the
- * company's image style, then the image model renders it (high quality).
- */
-export async function makeHero({ companyId, slug, title, description, angle, outline, imageStyle, note = "" }) {
-  const res = await fetch("/api/aeo-hero-scene", {
-    method: "POST",
-    headers: await jsonAuthHeaders(),
-    body: JSON.stringify({
-      title,
-      description,
-      angle,
-      headings: (outline || []).map((s) => s.heading).filter(Boolean),
-      imageStyle,
-      note,
-    }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || !body.scene) throw new Error(body.error || `Image scene failed (${res.status})`);
-  const raw = await generateOneImage({ prompt: body.scene, size: "1536x1024", quality: "high" });
-  const src = imageSrcFromResult(raw);
-  if (!src) throw new Error("No image returned");
-  const cropped = await cropImageTo16x9(src);
-  const finished = await finishHeroImage({ companyId, slug, cropped });
-  if (!finished.storagePath) throw new Error(finished.storageError || "The image was not saved");
-  return { storagePath: finished.storagePath, scene: body.scene };
-}
+export { makeHero };
 
 /** Replace a draft's hero image, optionally with a direction note. */
 export async function newHeroForDraft({ companyId, brief, draft, note }) {
