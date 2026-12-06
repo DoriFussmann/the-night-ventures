@@ -818,6 +818,8 @@ export default function Articles() {
           companyId={companyId}
           importUrl={letterImportUrl}
           publishedSlugs={publishedSlugs}
+          libraryRows={articles}
+          onRowUpdated={upsertArticleRow}
           onClearParam={() => clearImportLetterParam()}
           onImported={(row) => {
             setArticles((prev) => [row, ...prev.filter((item) => item.id !== row.id)]);

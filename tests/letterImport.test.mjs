@@ -13,6 +13,11 @@ import {
   convertInternalLinks,
   fetchLetter,
   letterProblems,
+  companyPillars,
+  letterPillarFields,
+  pillarWords,
+  suggestPillar,
+  PILLAR_FIELD_WEIGHTS,
   letterPublishBlockers,
   badSiteLinks,
   readCappedText,
@@ -168,8 +173,9 @@ test('letterToArticleRow: the row shape of a drafted flex article in Letters, wi
   assert.equal(row.date, '2026-12-04')
   assert.equal(row.updated_date, '2026-12-04')
   assert.equal(row.author, 'dori-fussmann')
+  // No pillar chosen: no pillar, but still a supporting article (never read as a pillar article).
   assert.equal(row.pillar_keyword, '')
-  assert.equal(row.supporting_keyword, null)
+  assert.equal(row.supporting_keyword, 'investor updates')
   assert.equal(row.target_keyword, 'investor updates')
   assert.deepEqual(row.keywords, ['investor updates', 'monthly update'])
   assert.deepEqual(row.tags, ['Fundraising', 'Investors', 'Updates', 'Founders'])
@@ -509,4 +515,90 @@ test('nit: the body is read with a byte cap; Content-Length over the cap stops b
   assert.equal(await readCappedText({ headers: { get: () => '13' }, body: small }, 1000), '{"a":"é€"}')
   // No stream: the text is checked in bytes.
   await assert.rejects(readCappedText({ headers: { get: () => null }, text: () => Promise.resolve('é'.repeat(600)) }, 1000), /too large/)
+})
+
+// ---------------------------------------------------------------------------
+// Related Pillar
+
+test('pillar fields: stored like a generated cluster article, always supporting', () => {
+  assert.deepEqual(letterPillarFields({ pillarKeyword: 'investor outreach', targetKeyword: 'investor updates', title: 'T' }), {
+    pillar_keyword: 'investor outreach',
+    supporting_keyword: 'investor updates',
+  })
+  // The "(no volume data)" marker is stripped from both, as saveGeneratedArticles does.
+  assert.deepEqual(letterPillarFields({ pillarKeyword: 'pitch deck (no volume data)', targetKeyword: 'deck tips (No Volume Data)' }), {
+    pillar_keyword: 'pitch deck',
+    supporting_keyword: 'deck tips',
+  })
+  // No target keyword: the title; never empty, because an empty supporting_keyword means "the pillar article".
+  assert.equal(letterPillarFields({ pillarKeyword: 'p', targetKeyword: '', title: 'A  letter' }).supporting_keyword, 'A letter')
+  assert.equal(letterPillarFields({}).supporting_keyword, 'letter')
+  assert.equal(letterPillarFields({}).pillar_keyword, '')
+
+  const parsed = parseLetterPayload(payload())
+  const row = letterToArticleRow(parsed.letter, { companyId: 'c1', domain: DOMAIN, pillarKeyword: 'investor outreach' })
+  assert.equal(row.pillar_keyword, 'investor outreach')
+  assert.equal(row.supporting_keyword, 'investor updates')
+  // Articles.jsx isPillarArticle: !supporting_keyword. The letter is supporting.
+  assert.ok(String(row.supporting_keyword).trim())
+})
+
+test('pillarWords: lower case, stop words out, plurals folded', () => {
+  assert.deepEqual([...pillarWords('How to Find the Investors')], ['find', 'investor'])
+  assert.deepEqual([...pillarWords('Companies, classes & boxes; pitches')], ['company', 'class', 'box', 'pitch'])
+  assert.deepEqual([...pillarWords('business status analysis')], ['business', 'status', 'analysis'])
+  assert.deepEqual([...pillarWords('')], [])
+})
+
+test('companyPillars: AEO Playbook topic names first, then the keyword map, then the library; published counts', () => {
+  const libraryRows = [
+    { pillar_keyword: 'investor outreach', status: 'published' },
+    { pillar_keyword: 'investor outreach', status: 'published' },
+    { pillar_keyword: 'investor outreach', status: 'drafted' },
+    { pillar_keyword: 'pitch deck (no volume data)', status: 'published' },
+    { pillar_keyword: '', status: 'published' },
+  ]
+  const aeo = [
+    { name: 'Finding investors', topic_name: 'how to find investors' },
+    { name: 'Investor outreach', topic_name: 'investor outreach' },
+    { name: 'No topic yet', topic_name: '' },
+    { name: 'Dup', topic_name: 'investor outreach' },
+  ]
+  assert.deepEqual(companyPillars({ aeoPillars: aeo, coveragePillars: [{ keyword: 'other' }], libraryRows }), [
+    { keyword: 'how to find investors', label: 'how to find investors (Finding investors)', published: 0 },
+    { keyword: 'investor outreach', label: 'investor outreach', published: 2 },
+  ])
+  assert.deepEqual(companyPillars({ aeoPillars: [], coveragePillars: [{ keyword: 'pitch deck (no volume data)' }, { keyword: 'x' }], libraryRows }).map((p) => [p.keyword, p.published]), [
+    ['pitch deck', 1],
+    ['x', 0],
+  ])
+  assert.deepEqual(companyPillars({ libraryRows }).map((p) => p.keyword), ['investor outreach', 'pitch deck'])
+  assert.deepEqual(companyPillars({}), [])
+})
+
+test('suggestPillar: weighted word overlap (target keyword > keywords > tags > title), ties by published then name', () => {
+  const pillars = [
+    { keyword: 'how to find investors', published: 5 },
+    { keyword: 'investor outreach', published: 3 },
+    { keyword: 'startup funding stages', published: 1 },
+    { keyword: 'pitch deck', published: 0 },
+  ]
+  // The fixture letter (target "investor updates") shares only "investor" with two pillars, equally:
+  // the one with more published articles wins.
+  assert.deepEqual(suggestPillar(goodLetter(), pillars), { keyword: 'how to find investors', score: 7.5 })
+  assert.equal(suggestPillar({ ...goodLetter(), target_keyword: 'investor outreach emails' }, pillars).keyword, 'investor outreach')
+  // The target keyword outweighs the title.
+  assert.equal(suggestPillar({ target_keyword: 'pitch deck mistakes', title: 'Finding investors for your startup funding' }, pillars).keyword, 'pitch deck')
+  assert.ok(PILLAR_FIELD_WEIGHTS.target_keyword > PILLAR_FIELD_WEIGHTS.keywords)
+  assert.ok(PILLAR_FIELD_WEIGHTS.keywords > PILLAR_FIELD_WEIGHTS.tags && PILLAR_FIELD_WEIGHTS.tags > PILLAR_FIELD_WEIGHTS.title)
+  // Keywords beat tags.
+  assert.equal(suggestPillar({ keywords: ['funding stages'], tags: ['Pitch deck'] }, pillars).keyword, 'startup funding stages')
+  // A tie on score goes to the pillar with more published articles, then alphabetically.
+  const tied = [{ keyword: 'investor outreach', published: 1 }, { keyword: 'investor relations', published: 4 }]
+  assert.equal(suggestPillar({ title: 'Investors' }, tied).keyword, 'investor relations')
+  const tiedAlpha = [{ keyword: 'investor relations' }, { keyword: 'investor outreach' }]
+  assert.equal(suggestPillar({ title: 'Investors' }, tiedAlpha).keyword, 'investor outreach')
+  // Nothing in common: no suggestion (the CEO chooses).
+  assert.equal(suggestPillar({ title: 'Weather report', tags: ['rain'] }, pillars), null)
+  assert.equal(suggestPillar(goodLetter(), []), null)
 })

@@ -47,6 +47,44 @@ export async function heroExists(companyId, row) {
 }
 
 /**
+ * Generate and store a hero image for a library row, the way "Fix & publish
+ * drafts" does for a row with no hero. Returns the columns to save on the row
+ * and the generator's result. Does not save the row and does not publish.
+ *
+ * @param {object} args
+ * @param {string} args.companyId
+ * @param {object} args.row generated_articles row (title, type, target_keyword, description, slug)
+ * @param {object} args.positioning from loadCompanyPositioning
+ * @param {string[]} [args.excludeIds] stock ids already used in this run
+ */
+export async function generateHeroPatch({ companyId, row, positioning, excludeIds = [] }) {
+  const hero = await generateHeroForArticle({
+    companyId,
+    article: {
+      title: row.title,
+      type: row.type,
+      targetKeyword: row.target_keyword,
+    },
+    frontmatter: {
+      title: row.title,
+      description: row.description,
+      slug: row.slug,
+    },
+    styleContext: positioning?.imageryContext || "",
+    excludeIds,
+  });
+  const patch = { hero_storage_path: hero.storagePath };
+  if (hero.meta?.source) {
+    patch.hero_source = {
+      source: hero.meta.source,
+      sourceId: hero.meta.sourceId ?? null,
+      attribution: hero.meta.attribution ?? null,
+    };
+  }
+  return { patch, hero };
+}
+
+/**
  * Go through drafted library rows one by one:
  *   1. check content is complete (skip if not — never publish a broken article)
  *   2. generate + save a hero if none exists in Storage
@@ -104,32 +142,16 @@ export async function publishDrafts({
       if (!(await heroExists(companyId, row))) {
         report(i, { ...base, phase: "image" });
         if (!positioning) positioning = await loadCompanyPositioning(companyId);
-        const hero = await generateHeroForArticle({
+        const { patch: heroPatch, hero } = await generateHeroPatch({
           companyId,
-          article: {
-            title: row.title,
-            type: row.type,
-            targetKeyword: row.target_keyword,
-          },
-          frontmatter: {
-            title: row.title,
-            description: row.description,
-            slug: row.slug,
-          },
-          styleContext: positioning.imageryContext || "",
+          row,
+          positioning,
           excludeIds: [...usedStockIds],
         });
         if (hero.meta?.source && hero.meta.source !== "openai" && hero.meta.sourceId) {
           usedStockIds.add(String(hero.meta.sourceId));
         }
-        patch.hero_storage_path = hero.storagePath;
-        if (hero.meta?.source) {
-          patch.hero_source = {
-            source: hero.meta.source,
-            sourceId: hero.meta.sourceId ?? null,
-            attribution: hero.meta.attribution ?? null,
-          };
-        }
+        Object.assign(patch, heroPatch);
         imageGenerated = true;
       }
 

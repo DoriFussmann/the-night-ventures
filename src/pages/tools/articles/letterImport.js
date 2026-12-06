@@ -20,6 +20,7 @@
  */
 import { WTS_END, WTS_START, replaceWtsSection } from "../../../../lib/article-updates/wts.js";
 import { shortAnswerErrors } from "../../../../lib/generate-article/shortAnswer.js";
+import { stripNoVolumeTag } from "../../../../lib/stripNoVolumeTag.js";
 
 export const LETTER_PAYLOAD_VERSION = 1;
 export const LETTER_EXPORT_PATH = "/api/newsletter/export";
@@ -430,23 +431,24 @@ export function letterImageAlt(title) {
  * A generated_articles row for a parsed letter, in the shape buildGeneratedArticleRow produces.
  * Only call with a letter from parseLetterPayload (the slug is checked there; checked again here).
  * @param {object} letter from parseLetterPayload
- * @param {{ companyId?: string, today?: string, author?: string, domain?: string, now?: string }} [options]
+ * @param {{ companyId?: string, today?: string, author?: string, domain?: string, now?: string, pillarKeyword?: string }} [options]
  *   today: YYYY-MM-DD, used when the letter has no date; author: the publish path's default
- *   author id; domain: the company's site domain, to turn internal links into slugs.
+ *   author id; domain: the company's site domain, to turn internal links into slugs;
+ *   pillarKeyword: the Related Pillar chosen on the card (saved as generated cluster articles save it).
  */
-export function letterToArticleRow(letter, { companyId, today, author, domain, now } = {}) {
+export function letterToArticleRow(letter, { companyId, today, author, domain, now, pillarKeyword } = {}) {
   const slug = String(letter?.slug || "").trim();
   if (!SLUG_RE.test(slug) || slug.length > LETTER_LIMITS.slug) throw new Error("The letter's address (slug) is not valid.");
   const day = ISO_DATE_RE.test(String(today || "")) ? today : isoToday();
   const date = ISO_DATE_RE.test(String(letter?.date || "")) ? letter.date : day;
   const title = oneLine(letter?.title);
   const strings = (list) => (Array.isArray(list) ? list.map(oneLine).filter(Boolean) : []);
+  const targetKeyword = oneLine(letter?.target_keyword);
   return {
     company_id: companyId,
-    pillar_keyword: "",
-    supporting_keyword: null,
+    ...letterPillarFields({ pillarKeyword, targetKeyword, title }),
     type: LETTER_TYPE,
-    target_keyword: oneLine(letter?.target_keyword),
+    target_keyword: targetKeyword,
     status: "drafted",
     title,
     h1: title || null,
@@ -470,6 +472,123 @@ export function letterToArticleRow(letter, { companyId, today, author, domain, n
     source: LETTER_SOURCE,
     updated_at: now || new Date().toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Related Pillar
+
+/**
+ * pillar_keyword and supporting_keyword for a letter. pillar_keyword is the pillar's
+ * name as saveGeneratedArticles stores it (stripNoVolumeTag). supporting_keyword is
+ * never empty: everything that tells a pillar article from a supporting one
+ * (Articles' isPillarArticle, the coverage map on publish, the Clusters audit, the
+ * articles summary) reads an empty supporting_keyword as "the pillar article itself".
+ * The letter's target keyword is used, else its title.
+ * @param {{ pillarKeyword?: string, targetKeyword?: string, title?: string }} [fields]
+ */
+export function letterPillarFields({ pillarKeyword, targetKeyword, title } = {}) {
+  const pillar = stripNoVolumeTag(pillarKeyword);
+  const supporting = stripNoVolumeTag(targetKeyword) || oneLine(title) || "letter";
+  return { pillar_keyword: pillar, supporting_keyword: supporting };
+}
+
+const STOP_WORDS = new Set(
+  "a an and are as at be by can do does for from has have how i if in into is it its of on or our that the their them they this to vs was what when where which who why will with without you your".split(" ")
+);
+
+/** Lower-case word stems: stop words dropped, plurals folded (investors → investor, companies → company). */
+export function pillarWords(text) {
+  const out = new Set();
+  for (const raw of String(text || "").toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (!raw || STOP_WORDS.has(raw)) continue;
+    let w = raw;
+    if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
+    else if (w.length > 4 && /(?:ses|xes|zes|ches|shes)$/.test(w)) w = w.slice(0, -2);
+    else if (w.length > 3 && w.endsWith("s") && !/(?:ss|us|is)$/.test(w)) w = w.slice(0, -1);
+    out.add(w);
+  }
+  return out;
+}
+
+/** Weights of the letter's fields in the pillar suggestion, highest first. */
+export const PILLAR_FIELD_WEIGHTS = { target_keyword: 8, keywords: 4, tags: 2, title: 1 };
+
+/**
+ * The company's pillars for the Related Pillar select, best source first:
+ * the AEO Playbook's pillars (their site topic name, which AEO Generation saves as
+ * pillar_keyword and the site's topic hubs match exactly), else the keyword map
+ * (content_coverage.pillars), else the pillar names already in the library.
+ * Each with its count of published library articles.
+ * @param {{ aeoPillars?: Array<{ topic_name?: string, name?: string }>, coveragePillars?: Array<{ keyword?: string }>, libraryRows?: Array<{ pillar_keyword?: string, status?: string }> }} sources
+ * @returns {Array<{ keyword: string, label: string, published: number }>}
+ */
+export function companyPillars({ aeoPillars, coveragePillars, libraryRows } = {}) {
+  const rows = Array.isArray(libraryRows) ? libraryRows : [];
+  const published = new Map();
+  const inLibrary = [];
+  for (const row of rows) {
+    const key = stripNoVolumeTag(row?.pillar_keyword);
+    if (!key) continue;
+    if (!inLibrary.includes(key)) inLibrary.push(key);
+    if (row?.status === "published") published.set(key, (published.get(key) || 0) + 1);
+  }
+  const pick = (list) => {
+    const out = [];
+    for (const item of list) {
+      const keyword = stripNoVolumeTag(item.keyword);
+      if (!keyword || out.some((p) => p.keyword === keyword)) continue;
+      const label = item.name && item.name.trim() && item.name.trim().toLowerCase() !== keyword.toLowerCase()
+        ? `${keyword} (${item.name.trim()})`
+        : keyword;
+      out.push({ keyword, label, published: published.get(keyword) || 0 });
+    }
+    return out;
+  };
+  const fromAeo = pick((Array.isArray(aeoPillars) ? aeoPillars : []).map((p) => ({ keyword: p?.topic_name, name: p?.name })));
+  if (fromAeo.length) return fromAeo;
+  const fromMap = pick((Array.isArray(coveragePillars) ? coveragePillars : []).map((p) => ({ keyword: p?.keyword })));
+  if (fromMap.length) return fromMap;
+  return pick(inLibrary.sort((a, b) => a.localeCompare(b)).map((keyword) => ({ keyword })));
+}
+
+/**
+ * The pillar that best fits a letter: for each pillar, the share of its words found in
+ * the letter's target keyword, keywords, tags and title, weighted in that order.
+ * Ties go to the pillar with more published articles, then alphabetically.
+ * Null when no pillar shares a word with the letter (the CEO picks).
+ * @param {{ target_keyword?: string, keywords?: string[], tags?: string[], title?: string }} letter
+ * @param {Array<{ keyword: string, published?: number }>} pillars
+ * @returns {{ keyword: string, score: number } | null}
+ */
+export function suggestPillar(letter, pillars) {
+  const fields = {
+    target_keyword: pillarWords(letter?.target_keyword),
+    keywords: pillarWords((Array.isArray(letter?.keywords) ? letter.keywords : []).join(" ")),
+    tags: pillarWords((Array.isArray(letter?.tags) ? letter.tags : []).join(" ")),
+    title: pillarWords(letter?.title),
+  };
+  let best = null;
+  for (const pillar of Array.isArray(pillars) ? pillars : []) {
+    const words = pillarWords(pillar?.keyword);
+    if (!words.size) continue;
+    let score = 0;
+    for (const [field, weight] of Object.entries(PILLAR_FIELD_WEIGHTS)) {
+      let hits = 0;
+      for (const w of words) if (fields[field].has(w)) hits += 1;
+      score += weight * (hits / words.size);
+    }
+    const candidate = { keyword: pillar.keyword, score, published: Number(pillar.published) || 0 };
+    if (
+      !best ||
+      candidate.score > best.score + 1e-9 ||
+      (Math.abs(candidate.score - best.score) <= 1e-9 &&
+        (candidate.published > best.published ||
+          (candidate.published === best.published && candidate.keyword.localeCompare(best.keyword) < 0)))
+    ) {
+      best = candidate;
+    }
+  }
+  return best && best.score > 0 ? { keyword: best.keyword, score: best.score } : null;
 }
 
 // ---------------------------------------------------------------------------
