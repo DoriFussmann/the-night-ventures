@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { scanLiveArticles, syncLibraryFromLive } from "./articles/scanLiveApi";
 import FaceliftPanel from "./articles/FaceliftPanel";
 import ArticleCmsDialog from "./articles/ArticleCmsDialog";
+import LetterImportCard from "./articles/LetterImportCard";
 import { isLibraryDraft, publishDrafts } from "./articles/publishDrafts";
 import { Input } from "@/components/ui/input";
 import {
@@ -274,6 +275,9 @@ export default function Articles() {
   const { companyId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const slugFilter = (searchParams.get("slug") || "").trim();
+  const importLetterParam = searchParams.get("import_letter") || "";
+  // Kept in state: the card stays after the parameter leaves the address bar.
+  const [letterImportUrl, setLetterImportUrl] = useState(importLetterParam);
 
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -316,6 +320,10 @@ export default function Articles() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => {
+    if (importLetterParam) setLetterImportUrl(importLetterParam);
+  }, [importLetterParam]);
 
   useEffect(() => {
     setScanResult(null);
@@ -465,6 +473,29 @@ export default function Articles() {
     next.delete("slug");
     setSearchParams(next, { replace: true });
   };
+
+  const clearImportLetterParam = (slug) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("import_letter");
+        if (slug) next.set("slug", slug);
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const publishedSlugs = useMemo(
+    () =>
+      loading
+        ? null
+        : displayArticles
+            .filter((article) => articleStatusKey(article) === "published")
+            .map((article) => String(article.slug || "").trim())
+            .filter(Boolean),
+    [displayArticles, loading]
+  );
 
   const confirmDelete = async () => {
     if (!deleteTarget?.id || !companyId || deleting) return;
@@ -737,6 +768,21 @@ export default function Articles() {
             ? ` ${syncResult.errors.length} error(s): ${syncResult.errors.map((e) => e.slug).join(", ")}.`
             : ""}
         </p>
+      ) : null}
+
+      {letterImportUrl && companyId ? (
+        <LetterImportCard
+          companyId={companyId}
+          importUrl={letterImportUrl}
+          publishedSlugs={publishedSlugs}
+          onClearParam={() => clearImportLetterParam()}
+          onImported={(row) => {
+            setArticles((prev) => [row, ...prev.filter((item) => item.id !== row.id)]);
+            clearImportLetterParam(row.slug);
+          }}
+          onOpen={(row) => setSelectedId(row.id)}
+          onClose={() => setLetterImportUrl("")}
+        />
       ) : null}
 
       {error && (
