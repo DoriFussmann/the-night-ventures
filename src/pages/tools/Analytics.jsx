@@ -15,6 +15,7 @@ import AnswersSection from "./analytics/AnswersSection";
 import OpportunitiesSection from "./analytics/OpportunitiesSection";
 import SetupSection from "./analytics/SetupSection";
 import EventsSection from "./analytics/EventsSection";
+import OutreachSection from "./analytics/OutreachSection";
 
 const RANGES = [
   { value: 7, label: "7 days" },
@@ -27,6 +28,7 @@ const VIEWS = [
   { value: "ai", label: "AI" },
   { value: "traffic", label: "Traffic" },
   { value: "events", label: "Events" },
+  { value: "outreach", label: "Outreach" },
 ];
 
 const VIEW_NOTE = {
@@ -34,6 +36,7 @@ const VIEW_NOTE = {
   ai: "How AI answers name and cite you, and the visits and page reads that follow.",
   traffic: "Every visit to the site, by where it came from.",
   events: "What changed on a chart, and which events explain it.",
+  outreach: "Email campaigns as Instantly counts them, and the site visits they bring.",
 };
 
 const SEARCH_OPPORTUNITIES = ["striking", "low_ctr", "decaying", "gap"];
@@ -111,12 +114,13 @@ export default function Analytics() {
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">Analytics</h1>
           <p className="text-sm text-muted-foreground">
-            Search, AI, traffic and events — refreshed daily
+            Search, AI, traffic, events and outreach — refreshed daily
             {summary?.setup?.syncedAt ? ` · last refresh ${fmtDate(summary.setup.syncedAt)}` : ""}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {view === "events" ? null : <Segmented label="Date range" value={days} onChange={setDays} options={RANGES} />}
+          {view === "events" || view === "outreach" ? null : <Segmented label="Date range" value={days} onChange={setDays} options={RANGES} />}
+          {view === "outreach" ? null : (
           <Button type="button" size="sm" variant="outline" onClick={onRefresh} disabled={Boolean(busy) || !summary}>
             {busy === "refresh" ? (
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -125,6 +129,7 @@ export default function Analytics() {
             )}
             {busy === "refresh" ? "Refreshing…" : "Refresh"}
           </Button>
+          )}
         </div>
       </header>
 
@@ -151,7 +156,13 @@ export default function Analytics() {
                 <p className="text-xs text-muted-foreground">{VIEW_NOTE[view]}</p>
               </div>
 
-              {view === "events" ? <EventsSection key={companyId} companyId={companyId} /> : <Scorecard summary={summary} view={view} />}
+              {view === "events" ? (
+                <EventsSection key={companyId} companyId={companyId} />
+              ) : view === "outreach" ? (
+                <OutreachSection key={companyId} companyId={companyId} />
+              ) : (
+                <Scorecard summary={summary} view={view} />
+              )}
 
               {view === "search" ? (
                 <>
@@ -214,7 +225,7 @@ export default function Analytics() {
                 </>
               ) : null}
 
-              {view === "events" ? null : (
+              {view === "events" || view === "outreach" ? null : (
               <Section
                 title="Setup"
                 description="Connections, property overrides and AI crawler tracking."

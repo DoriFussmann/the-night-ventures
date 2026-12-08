@@ -83,3 +83,25 @@ export function deleteAnalyticsEvent(companyId, id) {
 export function saveAnnotation(companyId, annotation) {
   return post("analytics.events.annotate", { companyId, annotation });
 }
+
+// --- Outreach (Instantly) ---------------------------------------------------
+
+/** The Outreach view for a range: 'today' | '7' | '30' | 'all'. */
+export function getOutreach(companyId, range) {
+  const qs = new URLSearchParams({ action: "analytics.outreach", companyId, range });
+  return request(`${ENDPOINT}?${qs}`, { method: "GET" });
+}
+
+/** Campaigns in the Instantly workspace, with a new key (not saved) or the saved one. */
+export function listOutreachCampaigns(companyId, apiKey = "") {
+  return post("analytics.outreach.campaigns", { companyId, apiKey });
+}
+
+/** @param {{ apiKey?: string, campaignIds: string[], utmSource: string }} source */
+export function saveOutreachSource(companyId, source) {
+  return post("analytics.outreach.save", { companyId, ...source });
+}
+
+export function removeOutreachSource(companyId) {
+  return post("analytics.outreach.remove", { companyId });
+}
