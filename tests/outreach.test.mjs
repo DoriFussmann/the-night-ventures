@@ -125,3 +125,8 @@ test('shapeSiteVisits: totals and tables by campaign and page', () => {
   assert.equal(v.campaigns[0].sessions, 7)
   assert.equal(v.pages[0].name, '/')
 })
+
+test('buildCards: no change shown for a running day', () => {
+  const t = shapeTotals({ emails_sent_count: 10 })
+  assert.equal(buildCards(t, shapeTotals({ emails_sent_count: 90 }), { partial: true }).change, null)
+})

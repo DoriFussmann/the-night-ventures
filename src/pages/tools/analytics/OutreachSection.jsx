@@ -68,6 +68,7 @@ function Cards({ data }) {
   const visits = data.visits;
   return (
     <div className="space-y-3">
+      {data.previousError ? <p className="text-[11px] text-muted-foreground">Changes not shown: the period before could not be loaded ({data.previousError}).</p> : null}
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Card label="Sent" value={fmtNum(t.sent)} delta={c.change?.sent} rate="first emails and follow-ups" />
         <Card label="Delivered" value={fmtNum(t.delivered)} delta={c.change?.delivered} rate={`${fmtPct(c.rates.delivered)} of sent`} />
@@ -251,10 +252,13 @@ function Setup({ companyId, setup, onSaved }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
+  // Reset the form only when the saved settings change, not on every reload of the view.
+  const savedKey = `${setup.updatedAt || ""}|${(setup.campaignIds || []).join(",")}|${setup.utmSource || ""}`;
   useEffect(() => {
     setChosen(setup.campaignIds || []);
     setUtmSource(setup.utmSource || "instantly");
-  }, [setup]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey]);
 
   async function run(kind, fn) {
     setBusy(kind);
@@ -385,7 +389,18 @@ export default function OutreachSection({ companyId }) {
     load();
   }, [load]);
 
-  if (!result) return loading ? <Loading /> : <ErrorLine>{error}</ErrorLine>;
+  if (!result) {
+    if (loading) return <Loading />;
+    return (
+      <div className="space-y-3">
+        <ErrorLine>{error}</ErrorLine>
+        <Button type="button" size="sm" variant="outline" onClick={load}>
+          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   const { setup, data } = result;
   const names = (data?.campaigns || []).map((c) => c.name).filter(Boolean);
