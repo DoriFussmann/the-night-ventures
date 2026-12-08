@@ -1,14 +1,14 @@
 # STATUS — The Night Ventures (TNV)
 
 Maintained by Claude at the end of every working session. Framework: "Operating Framework" doc in the Night Ventures Claude project.
-Last updated: 2026-12-05 (letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
+Last updated: 2026-12-08 (Analytics → Outreach view, #146; before that 2026-12-05: letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
 
 ## What this is
 TNV is the CMS and control plane for all destination sites (hey-rupert and others). Each company lives at `/company/:companyId/...`. Feature areas:
 - **AEO playbook, generation and fan-out:** strategy, briefs, month plans, hot takes.
 - **Articles:** generate (`api/generate-article.js`), publish (`api/publish-to-site.js`), sync from live (`api/sync-from-live.js`).
 - **Audit and external audit snapshot:** SEO audits, with a daily snapshot cron.
-- **Analytics:** GSC, GA4, Bing.
+- **Analytics:** GSC, GA4, Bing; Outreach (Instantly email campaigns, since #146).
 - **Image generator:** `api/generate-image.js`.
 - **Site build flow, core version, integrations.**
 - Global admin at `/admin`, including the GitHub access card.
@@ -40,14 +40,14 @@ There is no CI and no `.github/` folder.
 - With `MERGE_VIA_API = true`, **new articles merge straight to the live branch**. Edits and removals open a PR instead.
 
 ## Data
-- Migrations are in `supabase/migrations/`, numbered 001–100. **002 is missing and 074 is duplicated** (`074_audit_ai_prompts.sql`, `074_cron_runs.sql`). The next migration is **101**. There is no `supabase/config.toml`.
+- Migrations are in `supabase/migrations/`, numbered 001–100. **002 is missing and 074 is duplicated** (`074_audit_ai_prompts.sql`, `074_cron_runs.sql`). The next migration is **103**. There is no `supabase/config.toml`.
 - **Env var names** (values only in Vercel):
   - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
   - Supabase and AI: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
   - Images: `UNSPLASH_ACCESS_KEY`, `SHUTTERSTOCK_API_TOKEN`, `SHUTTERSTOCK_SUBSCRIPTION_ID`, `IMAGE_STOCK_ORDER`, `IMAGE_STOCK_MIN_SCORE`.
   - Email: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `INQUIRY_TO_EMAIL`.
   - SEO and analytics: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `SEMRUSH_API_KEY`, `MOZ_API_TOKEN`, `GOOGLE_PAGESPEED_API_KEY`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `BING_WEBMASTER_API_KEY`.
-  - Other: `CRON_SECRET`, `GITHUB_TOKEN`.
+  - Other: `CRON_SECRET`, `GITHUB_TOKEN`, `LOGINS_ENCRYPTION_KEY` (company logins and Instantly keys; changing it makes saved secrets unreadable).
 
 ## Sensitive areas (need CEO yes per framework)
 - The publishing pipeline (it writes to every company's live repo), auth pages and `AuthContext`, the shared `GITHUB_TOKEN`, and the cron handlers.
@@ -123,6 +123,13 @@ There is no CI and no `.github/` folder.
 - **"Fix & publish drafts"** makes every missing image with the art-director path (`makeHero` in `articleGeneration/sceneHero.js` → `/api/aeo-hero-scene`): letters via `makeLetterHero` (temporary name, then promoted), ordinary drafts via `makeArticleHero` (straight to `<companyId>/<slug>.png`; it runs only when `heroExists` found no image). An ordinary draft's request: title, description, angle = its Short Answer (else a TL;DR section, else empty), headings = its `##` headings minus The Short Answer, TL;DR, Where Things Stand, Key Takeaways, FAQ(s) / Frequently Asked Questions, Sources, References, Further reading, Conclusion, Final thoughts, (Table of) Contents (`articleScene.js`), `imageStyle` = `company_profiles.image_style`, `avoid` = this run's scenes newest first, then the company's stored scenes, at most 6 (`mergeAvoid`). Saved `hero_source` `{ source: 'openai', sourceId: null, attribution: null, scene, note: null }`. Stock images are no longer used there. A failed image fails that draft only; the batch goes on.
 - **No invented figures:** `buildScenePrompt` (`lib/aeo/heroScene.js`) tells the art director that sketches, charts and documents show shapes only (no numbers, percentages, amounts, formulas, dates, names or readable words; blank or illegible spines and titles); the default style says "No readable writing". This applies to AEO Generation's images too.
 - **Still on the old prompt or style (not changed; CEO to decide):** the Image Generation tool (`AiImageGenerator.jsx`, "Generate": the user's prompt plus the design guide's imagery text, optionally stock first). `generateHeroForArticle` / `generateAndCropArticleImage` / `buildArticleImagePrompt` in `articleGeneration/singleArticle.js` now have no caller. "Add image" / "Replace image" in the article window is an upload, not a generator. AEO Generation and letters use the art-director path.
+
+## Analytics → Outreach (since #146, 2026-12-08)
+- **What:** a fifth Analytics view, any company: Setup takes an Instantly API key (stored AES-256-GCM in `outreach_sources.api_key_enc`, migration 102 applied; RLS on, service role only), the campaigns to show (picked from the workspace) and the utm_source the campaign links carry (default `instantly`). Read-only towards Instantly. First company: Rupert's own marketing campaign (same Instantly workspace as Rupert's client campaigns; only the chosen campaigns are shown).
+- **Shows:** cards in Rupert's Campaign Analytics style (Sent, Delivered % of sent, Opened and Replied % of delivered via `*_unique_by_step`, Meetings booked / interested from Instantly statuses), small tiles (new people reached, bounced with Rupert's 3%/5% lines from 30 sent, unsubscribed, clicks, GA4 site visits and key events from email), sent per day with replies, by email in the sequence and A/B variants, campaigns, sending inboxes' warm-up health, GA4 visits by utm_campaign and landing page. Today / 7 / 30 / All time, UTC days; change vs the window before (not for Today). No per-person lists (Instantly's analytics endpoints give counts only).
+- **Code:** `lib/analytics/outreach.js` (pure, `tests/outreach.test.mjs`), `lib/analytics/outreachServer.js` (Instantly + GA4 calls, source storage), actions `analytics.outreach`, `.campaigns`, `.save`, `.remove` in `lib/analytics/handler.js` (on `/api/audit-snapshot`); UI `src/pages/tools/analytics/OutreachSection.jsx`. Each section loads on its own; a failed one shows its error.
+- **Not yet verified live (2026-12-08):** no browser was available to Claude after merge and no key was saved yet. Unconfirmed against the live API: `end_date` inclusive (Today = start = end), steps 1-based (`shapeSteps` shifts if a 0 appears in the window), `email_list` on `GET /campaigns/{id}`, `ids` repeated on `/campaigns/analytics/overview`.
+- **Auth:** like the rest of Analytics, any signed-in TNV user can read or change any company's source.
 
 ## Open work
 - Fan-Out: apply migration 098, write one Scenario in the new format on Rupert and run it, to see the whole flow on live data; then move F001 and F002 to the new flow. Known risk: the earlier finding that the gap sat in short prompts; one-line prompts are no longer written (CEO).
