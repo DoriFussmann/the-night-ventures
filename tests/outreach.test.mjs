@@ -136,6 +136,7 @@ import {
   bookingStatus,
   companyDomain,
   eventTypesOf,
+  mergeEventTypes,
   filterEventTypes,
   normalizeEventTypes,
   shapeBookings,
@@ -200,4 +201,17 @@ test('shapeBookings: matches by lead address, company domain, link; counts skip 
   assert.equal(out.all.total, 4)
   assert.equal(out.fromEmail.total, 3)
   assert.equal(out.cancelled, 1)
+})
+
+test('mergeEventTypes: real titles, unbooked types listed, slug-only ones kept', () => {
+  const merged = mergeEventTypes(
+    [{ slug: 'Free-Consult', title: ' Free Consultation Call ' }, { slug: 'intro', title: '' }, { slug: '' }],
+    [{ slug: 'free-consult', title: 'free consult', count: 4 }, { slug: 'old', title: 'old', count: 1 }]
+  )
+  assert.deepEqual(merged, [
+    { slug: 'free-consult', title: 'Free Consultation Call', count: 4 },
+    { slug: 'old', title: 'old', count: 1 },
+    { slug: 'intro', title: 'intro', count: 0 },
+  ])
+  assert.deepEqual(mergeEventTypes(null, []), [])
 })
