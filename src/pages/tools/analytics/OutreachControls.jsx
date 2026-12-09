@@ -110,6 +110,10 @@ function Inboxes({ companyId, data, onSaved }) {
 
   const set = (email, patch) => setDraft((d) => ({ ...d, [email]: { ...d[email], ...patch } }));
   const chosen = data.inboxes.filter((r) => draft[r.email]?.selected).length;
+  // What the ticked inboxes can send in a day together, as the form stands now (saved or not).
+  const tickedDrafts = Object.values(draft).filter((d) => d.selected);
+  const totalPerDay = tickedDrafts.reduce((sum, d) => sum + (Number.parseInt(String(d.dailyLimit ?? "").trim(), 10) || 0), 0);
+  const noLimit = tickedDrafts.filter((d) => String(d.dailyLimit ?? "").trim() === "").length;
   const changes = changesOf(data.inboxes, draft);
 
   async function save() {
@@ -201,6 +205,17 @@ function Inboxes({ companyId, data, onSaved }) {
       ) : (
         <p className="text-xs text-muted-foreground">No inboxes in this Instantly workspace.</p>
       )}
+      <p className="text-sm">
+        <span className="font-medium tabular-nums">Total: {fmtNum(totalPerDay)} emails per day</span>
+        <span className="text-xs text-muted-foreground">
+          {" "}
+          across {chosen} ticked inbox{chosen === 1 ? "" : "es"}
+          {noLimit ? ` · ${noLimit} with no limit set, not counted` : ""}
+          {data.campaign.dailyLimit != null && totalPerDay > data.campaign.dailyLimit
+            ? ` · the campaign's own limit of ${fmtNum(data.campaign.dailyLimit)} a day applies first`
+            : ""}
+        </span>
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" onClick={save} disabled={busy || Boolean(blocked) || !chosen || !changes.length}>
           {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
