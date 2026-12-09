@@ -333,3 +333,11 @@ test('chunk', () => {
   assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]])
   assert.deepEqual(chunk([], 2), [])
 })
+
+test('isExcluded: regional free mail and placeholder names never match by name', () => {
+  const saved = [{ email: 'john.smith@hotmail.co.uk', first_name: 'John', last_name: 'Smith', company_domain: '' }]
+  assert.equal(isExcluded({ email: 'jsmith77@hotmail.co.uk', first_name: 'John', last_name: 'Smith' }, saved), false)
+  assert.equal(isExcluded({ email: 'john.smith@hotmail.co.uk', first_name: 'J', last_name: 'S' }, saved), true)
+  const dots = [{ email: 'a@acme.com', first_name: 'John', last_name: '.', company_domain: 'acme.com' }]
+  assert.equal(isExcluded({ email: 'b@acme.com', first_name: 'John', last_name: '.' }, dots), false)
+})

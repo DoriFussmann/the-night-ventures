@@ -382,7 +382,9 @@ function Exclusions({ companyId, data, onSaved }) {
   const rows = found?.results || [];
   const exclude = rows.filter((r) => ticked[keyOf(r)] && !r.excluded);
   const restore = rows.filter((r) => !ticked[keyOf(r)] && r.excluded);
-  const recheck = [...new Set(rows.filter((r) => ticked[keyOf(r)] && stillIn(r)).map((r) => r.excludedBy || r.email))];
+  // The server takes 20 people at a time; rechecks beyond that wait for the next Apply.
+  const recheckAll = [...new Set(rows.filter((r) => ticked[keyOf(r)] && stillIn(r)).map((r) => r.excludedBy || r.email))];
+  const recheck = recheckAll.slice(0, Math.max(0, 20 - exclude.length));
 
   async function apply() {
     setBusy("apply");
@@ -408,6 +410,7 @@ function Exclusions({ companyId, data, onSaved }) {
     exclude.length ? `${exclude.length} to exclude` : "",
     restore.length ? `${restore.length} to let back in` : "",
     recheck.length ? `${recheck.length} excluded but still in Instantly: Apply removes them` : "",
+    recheckAll.length > recheck.length ? `${recheckAll.length - recheck.length} more will be removed on the next Apply` : "",
   ].filter(Boolean);
 
   return (
