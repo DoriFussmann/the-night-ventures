@@ -1,7 +1,7 @@
 # STATUS — The Night Ventures (TNV)
 
 Maintained by Claude at the end of every working session. Framework: "Operating Framework" doc in the Night Ventures Claude project.
-Last updated: 2026-12-08 (Analytics → Outreach view, #146; before that 2026-12-05: letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
+Last updated: 2026-12-08 (Outreach: calls booked from Cal.com, #148; Analytics → Outreach view, #146; before that 2026-12-05: letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
 
 ## What this is
 TNV is the CMS and control plane for all destination sites (hey-rupert and others). Each company lives at `/company/:companyId/...`. Feature areas:
@@ -40,7 +40,7 @@ There is no CI and no `.github/` folder.
 - With `MERGE_VIA_API = true`, **new articles merge straight to the live branch**. Edits and removals open a PR instead.
 
 ## Data
-- Migrations are in `supabase/migrations/`, numbered 001–100. **002 is missing and 074 is duplicated** (`074_audit_ai_prompts.sql`, `074_cron_runs.sql`). The next migration is **103**. There is no `supabase/config.toml`.
+- Migrations are in `supabase/migrations/`, numbered 001–100. **002 is missing and 074 is duplicated** (`074_audit_ai_prompts.sql`, `074_cron_runs.sql`). The next migration is **104**. There is no `supabase/config.toml`.
 - **Env var names** (values only in Vercel):
   - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
   - Supabase and AI: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
@@ -130,6 +130,8 @@ There is no CI and no `.github/` folder.
 - **Code:** `lib/analytics/outreach.js` (pure, `tests/outreach.test.mjs`), `lib/analytics/outreachServer.js` (Instantly + GA4 calls, source storage), actions `analytics.outreach`, `.campaigns`, `.save`, `.remove` in `lib/analytics/handler.js` (on `/api/audit-snapshot`); UI `src/pages/tools/analytics/OutreachSection.jsx`. Each section loads on its own; a failed one shows its error.
 - **Not yet verified live (2026-12-08):** no browser was available to Claude after merge and no key was saved yet. Unconfirmed against the live API: `end_date` inclusive (Today = start = end), steps 1-based (`shapeSteps` shifts if a 0 appears in the window), `email_list` on `GET /campaigns/{id}`, `ids` repeated on `/campaigns/analytics/overview`.
 - **Auth:** like the rest of Analytics, any signed-in TNV user can read or change any company's source.
+- **Calls booked (since #148):** optional Cal.com API key per company (`cal_key_enc`, `cal_key_hint`, `cal_event_types`; migration 103 applied). Reads `GET /v2/bookings` (cal-api-version 2026-05-01) for bookings *created* in the window (UTC days; latest 1,000), filtered to the chosen event type slugs. From email = booker's address is a lead in the campaigns (`POST /leads/list` with `search`, exact match), else another address at their company domain (free mail excluded), else the booking's metadata `src`/`utm_source` (or a hidden `utm_source` field) equals the company's utm_source. Cancelled and rescheduled-away bookings are listed, not counted. With Cal.com connected the Calls booked card replaces Instantly's Meetings booked. Up to 100 bookers looked up per load, 5 at a time; a failed lookup leaves that booker unmatched and is noted. Rupert's own Cal.com webhook (prospects, briefs) is untouched; its outcomes (converted, no-show by Rupert) stay Rupert-only.
+- **Not yet verified live:** Cal.com version header and cursor paging, `afterCreatedAt`/`beforeCreatedAt` bounds, whether unfiltered `/bookings` includes cancelled ones, and whether Instantly's `search` matches `@domain` substrings (if not, "Same company" silently never matches). Rupert's Cal.com key not saved yet (2026-12-08).
 
 ## Open work
 - Fan-Out: apply migration 098, write one Scenario in the new format on Rupert and run it, to see the whole flow on live data; then move F001 and F002 to the new flow. Known risk: the earlier finding that the gap sat in short prompts; one-line prompts are no longer written (CEO).
