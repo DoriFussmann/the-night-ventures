@@ -215,3 +215,10 @@ test('mergeEventTypes: real titles, unbooked types listed, slug-only ones kept',
   ])
   assert.deepEqual(mergeEventTypes(null, []), [])
 })
+
+test('companyDomain: regional and ISP mail says nothing either', () => {
+  for (const d of ['yahoo.co.uk', 'hotmail.fr', 'gmx.de', 'mail.ru', 'web.de', 'comcast.net', 'btinternet.com', 'qq.com']) {
+    assert.equal(companyDomain(`x@${d}`), '', d)
+  }
+  assert.equal(companyDomain('x@acme.co.uk'), 'acme.co.uk')
+})

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +8,12 @@ import { ErrorLine, Loading, Section } from "@/components/SectionBlocks";
 import { getOutreach, listCalEventTypes, listOutreachCampaigns, removeOutreachSource, saveOutreachSource } from "./api";
 import { fmtDate, fmtDay, fmtNum, fmtPct } from "./format";
 import { DataTable, Delta, Pill, Segmented } from "./parts";
+import OutreachControls from "./OutreachControls";
 
 // Analytics → Outreach: an email campaign as Instantly counts it, in the look of
 // Rupert's Campaign Analytics (a count per card, the rate it is judged by under it,
-// footnotes on how each is worked out). Read-only: nothing here changes a campaign.
+// footnotes on how each is worked out). Read-only: nothing here changes a campaign,
+// except the Controls dialog (OutreachControls.jsx), which says so.
 
 const RANGES = [
   { value: "today", label: "Today" },
@@ -411,7 +413,9 @@ function Setup({ companyId, setup, onSaved }) {
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={setup.hasKey ? `Saved (${setup.keyHint || "hidden"}) — paste a new one to replace it` : "Instantly → Settings → Integrations → API keys"}
           />
-          <span className="block text-[11px] text-muted-foreground">Stored encrypted. Read access to campaigns and accounts is enough.</span>
+          <span className="block text-[11px] text-muted-foreground">
+            Stored encrypted. Read access to campaigns and accounts is enough for this view; Controls also need write access to campaigns, accounts and leads.
+          </span>
         </label>
         <label className="space-y-1">
           <span className="text-xs font-medium">utm_source on the campaign&apos;s links</span>
@@ -521,6 +525,8 @@ export default function OutreachSection({ companyId }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const controlsChanged = useRef(false);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -567,6 +573,10 @@ export default function OutreachSection({ companyId }) {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Segmented label="Outreach range" value={range} onChange={setRange} options={RANGES} />
+            <Button type="button" size="sm" variant="outline" onClick={() => setControlsOpen(true)}>
+              <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+              Controls
+            </Button>
             <Button type="button" size="sm" variant="outline" onClick={load} disabled={loading}>
               {loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
               Refresh
@@ -618,6 +628,24 @@ export default function OutreachSection({ companyId }) {
       >
         <Setup companyId={companyId} setup={setup} onSaved={load} />
       </Section>
+
+      {setup.configured ? (
+        <OutreachControls
+          companyId={companyId}
+          open={controlsOpen}
+          onChanged={() => {
+            controlsChanged.current = true;
+          }}
+          onOpenChange={(next) => {
+            setControlsOpen(next);
+            // Something was changed in Instantly: show the view as it is now.
+            if (!next && controlsChanged.current) {
+              controlsChanged.current = false;
+              load();
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }
