@@ -110,3 +110,37 @@ export function removeOutreachSource(companyId) {
 export function listCalEventTypes(companyId, calApiKey = "") {
   return post("analytics.outreach.calEventTypes", { companyId, calApiKey });
 }
+
+// --- Outreach controls (these change things in Instantly) --------------------
+
+/** Inboxes, holding list and lead lists for one saved campaign (the first when none is given). */
+export function getOutreachControls(companyId, campaignId = "") {
+  return post("analytics.outreach.controls", { companyId, campaignId });
+}
+
+/** @param {{ email: string, selected: boolean, dailyLimit: number|null, warmup: boolean }[]} inboxes */
+export function saveOutreachInboxes(companyId, campaignId, inboxes) {
+  return post("analytics.outreach.controls.saveInboxes", { companyId, campaignId, inboxes });
+}
+
+/** Pick an existing Instantly lead list ({ listId }) or create one ({ createName }) as the campaign's holding list. */
+export function setOutreachHolding(companyId, campaignId, choice) {
+  return post("analytics.outreach.controls.setHolding", { companyId, campaignId, ...choice });
+}
+
+export function searchOutreachLeads(companyId, campaignId, firstName) {
+  return post("analytics.outreach.leads.search", { companyId, campaignId, firstName });
+}
+
+/**
+ * @param {{ email: string, firstName: string, lastName: string, companyName: string }[]} exclude
+ * @param {string[]} restore emails
+ */
+export function applyOutreachExclusions(companyId, campaignId, exclude, restore) {
+  return post("analytics.outreach.exclusions.apply", { companyId, campaignId, exclude, restore });
+}
+
+/** Move the holding list's leads into the campaign, minus excluded people. */
+export function refreshOutreachLeads(companyId, campaignId) {
+  return post("analytics.outreach.leads.refresh", { companyId, campaignId });
+}
