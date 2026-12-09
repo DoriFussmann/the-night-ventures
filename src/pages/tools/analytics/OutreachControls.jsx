@@ -6,11 +6,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ErrorLine, Loading } from "@/components/SectionBlocks";
 import {
   applyOutreachExclusions,
+  createOutreachHolding,
   getOutreachControls,
   refreshOutreachLeads,
   saveOutreachInboxes,
   searchOutreachLeads,
-  setOutreachHolding,
 } from "./api";
 import { fmtNum } from "./format";
 import { Pill } from "./parts";
@@ -23,7 +23,7 @@ import { Pill } from "./parts";
 const SELECT_CLASS =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
 
-const WHERE_LABEL = { campaign: "In the campaign", holding: "Waiting in holding list", removed: "Not in Instantly any more" };
+const WHERE_LABEL = { campaign: "In the campaign", holding: "Waiting in holding list", saved: "Excluded (not found in this search)" };
 
 function draftOf(inboxes) {
   const out = {};
@@ -65,18 +65,42 @@ function StepList({ result }) {
   );
 }
 
+/** Only what the user changed, with the value it started from (the server refuses it if Instantly moved on). */
+function changesOf(rows, draft) {
+  const out = [];
+  for (const r of rows) {
+    const d = draft[r.email];
+    if (!d) continue;
+    if (d.selected !== r.inCampaign) out.push({ email: r.email, field: "selected", from: r.inCampaign, to: d.selected });
+    if (!d.selected) continue;
+    const limit = String(d.dailyLimit ?? "").trim();
+    if (limit !== "" && limit !== (r.dailyLimit == null ? "" : String(r.dailyLimit))) {
+      out.push({ email: r.email, field: "dailyLimit", from: r.dailyLimit, to: limit });
+    }
+    if (d.warmup !== r.warmupOn) out.push({ email: r.email, field: "warmup", from: r.warmupOn, to: d.warmup });
+  }
+  return out;
+}
+
 function Inboxes({ companyId, data, onSaved }) {
   const [draft, setDraft] = useState(() => draftOf(data.inboxes));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [resetPending, setResetPending] = useState(false);
 
-  // Reset the form when Instantly's state changes, not on every reload of the dialog.
+  // Reset the form when Instantly's state changes, not on every reload of the dialog…
   const savedKey = JSON.stringify(data.inboxes);
   useEffect(() => {
     setDraft(draftOf(data.inboxes));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey]);
+  // …and after every save, from the reloaded data.
+  useEffect(() => {
+    if (!resetPending) return;
+    setDraft(draftOf(data.inboxes));
+    setResetPending(false);
+  }, [resetPending, data]);
 
   const blocked = data.campaign.usesTags
     ? "This campaign picks its inboxes by tag in Instantly. Change its inboxes there."
@@ -86,23 +110,21 @@ function Inboxes({ companyId, data, onSaved }) {
 
   const set = (email, patch) => setDraft((d) => ({ ...d, [email]: { ...d[email], ...patch } }));
   const chosen = data.inboxes.filter((r) => draft[r.email]?.selected).length;
+  const changes = changesOf(data.inboxes, draft);
 
   async function save() {
     setBusy(true);
     setError("");
     setResult(null);
     try {
-      const inboxes = data.inboxes.map((r) => {
-        const d = draft[r.email] || {};
-        const limit = String(d.dailyLimit ?? "").trim();
-        return { email: r.email, selected: Boolean(d.selected), dailyLimit: limit === "" ? null : Number(limit), warmup: Boolean(d.warmup) };
-      });
-      const res = await saveOutreachInboxes(companyId, data.campaignId, inboxes);
+      const res = await saveOutreachInboxes(companyId, data.campaignId, changes);
       setResult(res);
-      await onSaved();
+      if (!res.nothing) await onSaved({ changed: res.steps.some((s) => s.outcome === "done") });
     } catch (err) {
       setError(err?.message || "Could not save");
+      await onSaved({ changed: false });
     } finally {
+      setResetPending(true);
       setBusy(false);
     }
   }
@@ -180,12 +202,12 @@ function Inboxes({ companyId, data, onSaved }) {
         <p className="text-xs text-muted-foreground">No inboxes in this Instantly workspace.</p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={save} disabled={busy || Boolean(blocked) || !chosen}>
+        <Button type="button" size="sm" onClick={save} disabled={busy || Boolean(blocked) || !chosen || !changes.length}>
           {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
           Save inboxes
         </Button>
         <span className="text-xs text-muted-foreground">
-          {chosen} inbox{chosen === 1 ? "" : "es"} ticked · emails per day {data.limits.min}–{data.limits.max}
+          {chosen} inbox{chosen === 1 ? "" : "es"} ticked{changes.length ? ` · ${changes.length} change${changes.length === 1 ? "" : "s"} to save` : ""} · emails per day {data.limits.min}–{data.limits.max}
           {data.campaign.dailyLimit != null ? ` · the campaign itself sends at most ${fmtNum(data.campaign.dailyLimit)} a day` : ""}
         </span>
       </div>
@@ -196,16 +218,9 @@ function Inboxes({ companyId, data, onSaved }) {
 }
 
 function Holding({ companyId, data, onSaved }) {
-  const [listId, setListId] = useState(data.holding?.id || "");
-  const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(null);
-
-  useEffect(() => {
-    setListId(data.holding?.id || "");
-    setRefresh(null);
-  }, [data.campaignId, data.holding?.id]);
 
   async function run(kind, fn) {
     setBusy(kind);
@@ -219,79 +234,119 @@ function Holding({ companyId, data, onSaved }) {
     }
   }
 
-  const choose = (choice) =>
-    run(choice.createName ? "create" : "choose", async () => {
-      await setOutreachHolding(companyId, data.campaignId, choice);
-      setNewName("");
-      await onSaved();
+  const create = () =>
+    run("create", async () => {
+      await createOutreachHolding(companyId, data.campaignId);
+      await onSaved({ changed: false });
     });
   const runRefresh = () =>
     run("refresh", async () => {
       setRefresh(null);
-      setRefresh(await refreshOutreachLeads(companyId, data.campaignId));
+      const res = await refreshOutreachLeads(companyId, data.campaignId);
+      setRefresh(res);
+      await onSaved({ changed: Boolean(res.moved || res.running || res.heldBackDeleted) });
     });
 
-  const lists = data.holding && !data.leadLists.some((l) => l.id === data.holding.id) ? [data.holding, ...data.leadLists] : data.leadLists;
-
+  const r = refresh;
   return (
     <div className="space-y-3">
       <SubHead title="New leads">
         New leads wait in a holding list. Refresh leads moves them into the campaign, leaving out anyone excluded below.
       </SubHead>
-      <p className="text-xs">
-        <span className="font-medium">Holding list: </span>
-        {data.holding ? data.holding.name || data.holding.id : <span className="text-muted-foreground">none yet</span>}
-      </p>
-      <p className="rounded-md bg-muted px-2 py-1.5 text-xs">In Instantly&apos;s Lead Finder, send leads to this list, not to the campaign.</p>
-      {data.leadListsError ? <ErrorLine>Lead lists could not be loaded: {data.leadListsError}</ErrorLine> : null}
-      <div className="grid gap-2 md:grid-cols-2">
-        <div className="flex gap-2">
-          <select className={SELECT_CLASS} value={listId} onChange={(e) => setListId(e.target.value)} disabled={Boolean(busy)} aria-label="Lead list">
-            <option value="">Choose a lead list…</option>
-            {lists.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name || l.id}
-              </option>
-            ))}
-          </select>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => choose({ listId })}
-            disabled={Boolean(busy) || !listId || listId === data.holding?.id}
-          >
-            {busy === "choose" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-            Use
-          </Button>
-        </div>
-        <div className="flex gap-2">
-          <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Or name a new list" disabled={Boolean(busy)} />
-          <Button type="button" size="sm" variant="outline" onClick={() => choose({ createName: newName.trim() })} disabled={Boolean(busy) || !newName.trim()}>
+      {data.holding ? (
+        <>
+          <p className="text-xs">
+            <span className="font-medium">Holding list: </span>
+            {data.holding.name}
+          </p>
+          <p className="rounded-md bg-muted px-2 py-1.5 text-xs">In Instantly&apos;s Lead Finder, send leads to this list, not to the campaign.</p>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={create} disabled={Boolean(busy)}>
             {busy === "create" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-            Create
+            Create holding list
           </Button>
+          <span className="text-xs text-muted-foreground">Creates a lead list named &ldquo;{data.holdingName}&rdquo; in Instantly.</span>
         </div>
-      </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" onClick={runRefresh} disabled={Boolean(busy) || !data.holding}>
           {busy === "refresh" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
           Refresh leads
         </Button>
-        {!data.holding ? <span className="text-xs text-muted-foreground">Choose a holding list first.</span> : null}
+        {!data.holding ? <span className="text-xs text-muted-foreground">Create a holding list first.</span> : null}
       </div>
-      {refresh ? (
+      {r ? (
         <div className="space-y-1 text-xs">
           <p>
-            {fmtNum(refresh.moved)} added to the campaign
-            {refresh.heldBackCount ? `, ${fmtNum(refresh.heldBackCount)} held back: ${refresh.heldBack.join(", ")}${refresh.heldBackCount > refresh.heldBack.length ? "…" : ""}` : ""}.
-            {refresh.moved ? " Instantly moves them in the background; they can take a minute to show." : ""}
+            {r.found
+              ? [
+                  r.moved ? `${fmtNum(r.moved)} added to the campaign` : "",
+                  r.running ? `${fmtNum(r.running)} requested, still being moved by Instantly` : "",
+                  r.heldBackCount
+                    ? `${fmtNum(r.heldBackCount)} held back: ${r.heldBack.join(", ")}${r.heldBackCount > r.heldBack.length ? "…" : ""}`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Nothing moved."
+              : "The holding list is empty."}
           </p>
-          {refresh.remaining ? <p className="text-muted-foreground">More leads are waiting; refresh again to move the next batch.</p> : null}
-          {refresh.error ? <ErrorLine>{`${fmtNum(refresh.notMoved)} not moved: ${refresh.error}`}</ErrorLine> : null}
+          {r.skippedDuplicates ? <p className="text-muted-foreground">{fmtNum(r.skippedDuplicates)} were already in the campaign.</p> : null}
+          {r.heldBackCount ? (
+            <p className="text-muted-foreground">
+              Held-back people were deleted from the holding list
+              {r.heldBackDeleteFailed ? ` (${fmtNum(r.heldBackDeleteFailed)} could not be; they stay there and are skipped again next time)` : ""}.
+            </p>
+          ) : null}
+          {r.remaining ? <p className="text-muted-foreground">More leads are waiting; refresh again to move the next batch.</p> : null}
+          {r.error ? <ErrorLine>{`${fmtNum(r.notMoved)} not moved: ${r.error}`}</ErrorLine> : null}
         </div>
       ) : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
+    </div>
+  );
+}
+
+const stillIn = (r) => r.excluded && (r.where === "campaign" || r.where === "holding");
+
+function ApplyResult({ applied }) {
+  if (!applied) return null;
+  const a = applied;
+  const lines = [];
+  if (a.excluded) lines.push(`${fmtNum(a.excluded)} excluded.`);
+  if (a.rechecked) lines.push(`${fmtNum(a.rechecked)} looked for again.`);
+  if (a.found || a.excluded || a.rechecked) {
+    lines.push(
+      a.found
+        ? `${fmtNum(a.found)} matching lead${a.found === 1 ? "" : "s"} found in Instantly; ${fmtNum(a.confirmedGone)} confirmed deleted.`
+        : "None of them were found in the campaign or holding list."
+    );
+  }
+  if (a.restored) lines.push(`${fmtNum(a.restored)} let back in.`);
+  const problems = [
+    a.stillPresent ? `${fmtNum(a.stillPresent)} still in Instantly after deleting` : "",
+    a.deleteFailed ? `${fmtNum(a.deleteFailed)} could not be deleted` : "",
+    a.unconfirmed ? `${fmtNum(a.unconfirmed)} deleted but not confirmed` : "",
+    a.lookupFailed ? `${fmtNum(a.lookupFailed)} could not be looked up` : "",
+    a.notChecked ? `${fmtNum(a.notChecked)} not checked (out of time)` : "",
+  ].filter(Boolean);
+  return (
+    <div className="space-y-1 text-xs">
+      {lines.length ? <p>{lines.join(" ")}</p> : null}
+      {a.notRestored?.map((n) => (
+        <p key={n.email} className="text-amber-800 dark:text-amber-300">
+          {n.via
+            ? `${n.email} is still excluded: it is the same person as ${n.via}, who is excluded. Untick ${n.via} to let them back in.`
+            : `${n.email} was not on the excluded list, so nothing changed.`}
+        </p>
+      ))}
+      {problems.length ? (
+        <ErrorLine>
+          {`${problems.join(". ")}${a.errors?.length ? ` (${a.errors.join("; ")})` : ""}. They stay excluded and Refresh leads leaves them out; Apply again to look for them again.`}
+        </ErrorLine>
+      ) : null}
+      {a.truncated ? <p className="text-muted-foreground">Some searches had many matches; only the first few hundred were checked.</p> : null}
     </div>
   );
 }
@@ -304,11 +359,11 @@ function Exclusions({ companyId, data, onSaved }) {
   const [error, setError] = useState("");
   const [applied, setApplied] = useState(null);
 
-  useEffect(() => {
-    setFound(null);
-    setApplied(null);
-    setTicked({});
-  }, [data.campaignId]);
+  const show = (res) => {
+    setFound(res);
+    setTicked(Object.fromEntries(res.results.map((r) => [`${r.where}-${r.id || r.email}`, r.excluded])));
+  };
+  const keyOf = (r) => `${r.where}-${r.id || r.email}`;
 
   async function search(e) {
     e?.preventDefault?.();
@@ -316,9 +371,7 @@ function Exclusions({ companyId, data, onSaved }) {
     setBusy("search");
     setError("");
     try {
-      const res = await searchOutreachLeads(companyId, data.campaignId, name.trim());
-      setFound(res);
-      setTicked(Object.fromEntries(res.results.map((r) => [r.email, r.excluded])));
+      show(await searchOutreachLeads(companyId, data.campaignId, name.trim()));
     } catch (err) {
       setError(err?.message || "Search failed");
     } finally {
@@ -327,25 +380,23 @@ function Exclusions({ companyId, data, onSaved }) {
   }
 
   const rows = found?.results || [];
-  const exclude = rows.filter((r) => ticked[r.email] && !r.excluded);
-  const restore = rows.filter((r) => !ticked[r.email] && r.excluded);
+  const exclude = rows.filter((r) => ticked[keyOf(r)] && !r.excluded);
+  const restore = rows.filter((r) => !ticked[keyOf(r)] && r.excluded);
+  const recheck = [...new Set(rows.filter((r) => ticked[keyOf(r)] && stillIn(r)).map((r) => r.excludedBy || r.email))];
 
   async function apply() {
     setBusy("apply");
     setError("");
     setApplied(null);
     try {
-      const res = await applyOutreachExclusions(
-        companyId,
-        data.campaignId,
-        exclude.map((r) => ({ email: r.email, firstName: r.firstName, lastName: r.lastName, companyName: r.companyName })),
-        restore.map((r) => r.email)
-      );
+      const res = await applyOutreachExclusions(companyId, data.campaignId, {
+        exclude: exclude.map((r) => ({ email: r.email, firstName: r.firstName, lastName: r.lastName, companyName: r.companyName })),
+        restore: restore.map((r) => ({ email: r.email, firstName: r.firstName, lastName: r.lastName })),
+        recheck,
+      });
       setApplied(res);
-      await onSaved();
-      const again = await searchOutreachLeads(companyId, data.campaignId, name.trim());
-      setFound(again);
-      setTicked(Object.fromEntries(again.results.map((r) => [r.email, r.excluded])));
+      await onSaved({ changed: Boolean(res.deleted) });
+      show(await searchOutreachLeads(companyId, data.campaignId, name.trim()));
     } catch (err) {
       setError(err?.message || "Could not apply");
     } finally {
@@ -353,14 +404,20 @@ function Exclusions({ companyId, data, onSaved }) {
     }
   }
 
-  const rm = applied?.removal;
+  const summary = [
+    exclude.length ? `${exclude.length} to exclude` : "",
+    restore.length ? `${restore.length} to let back in` : "",
+    recheck.length ? `${recheck.length} excluded but still in Instantly: Apply removes them` : "",
+  ].filter(Boolean);
 
   return (
     <div className="space-y-3">
       <SubHead title="Exclude people">
-        Excluded people are never sent this campaign again: they are taken out of it now, and Refresh leads leaves them out. {fmtNum(data.exclusions)}{" "}
-        excluded so far.
+        Excluded people are deleted from the campaign and the holding list, and never sent this campaign again. {fmtNum(data.exclusions)} excluded so far.
       </SubHead>
+      <p className="text-xs text-muted-foreground">
+        Letting someone back in only takes them off this list: they can be sent this campaign again the next time Lead Finder brings them in.
+      </p>
       <form className="flex gap-2" onSubmit={search}>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="First name (at least 2 letters)" disabled={Boolean(busy)} />
         <Button type="submit" size="sm" variant="outline" disabled={Boolean(busy) || name.trim().length < 2}>
@@ -381,15 +438,15 @@ function Exclusions({ companyId, data, onSaved }) {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={`${r.where}-${r.id || r.email}`} className="border-b border-border">
+                  <tr key={keyOf(r)} className="border-b border-border">
                     <td className="px-2 py-1.5">
                       <label className="flex items-start gap-2">
                         <input
                           type="checkbox"
                           className="mt-0.5"
-                          checked={Boolean(ticked[r.email])}
+                          checked={Boolean(ticked[keyOf(r)])}
                           disabled={Boolean(busy)}
-                          onChange={(e) => setTicked((t) => ({ ...t, [r.email]: e.target.checked }))}
+                          onChange={(e) => setTicked((t) => ({ ...t, [keyOf(r)]: e.target.checked }))}
                         />
                         <span className="min-w-0">
                           <span className="block">{`${r.firstName} ${r.lastName}`.trim() || r.email}</span>
@@ -400,10 +457,13 @@ function Exclusions({ companyId, data, onSaved }) {
                     <td className="px-2 py-1.5">{r.companyName || "—"}</td>
                     <td className="px-2 py-1.5">
                       <span className="text-muted-foreground">{WHERE_LABEL[r.where] || r.where}</span>
-                      {r.excluded ? (
+                      {stillIn(r) ? (
                         <span className="ml-1.5">
-                          <Pill tone="warn">Excluded</Pill>
+                          <Pill tone="bad">Excluded — still in Instantly</Pill>
                         </span>
+                      ) : null}
+                      {r.excluded && r.excludedBy && r.excludedBy !== r.email ? (
+                        <span className="block text-[11px] text-muted-foreground">Same person as {r.excludedBy}</span>
                       ) : null}
                     </td>
                   </tr>
@@ -418,56 +478,26 @@ function Exclusions({ companyId, data, onSaved }) {
       {found?.truncated ? <p className="text-xs text-muted-foreground">Many matches: only the first few hundred were checked. Type more of the name to narrow it.</p> : null}
       {found ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={apply} disabled={Boolean(busy) || (!exclude.length && !restore.length)}>
+          <Button type="button" size="sm" onClick={apply} disabled={Boolean(busy) || !summary.length}>
             {busy === "apply" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
             Apply
           </Button>
-          <span className="text-xs text-muted-foreground">
-            {exclude.length || restore.length
-              ? [exclude.length ? `${exclude.length} to exclude` : "", restore.length ? `${restore.length} to let back in` : ""].filter(Boolean).join(" · ")
-              : "Tick people to exclude; untick to let someone back in."}
-          </span>
+          <span className="text-xs text-muted-foreground">{summary.length ? summary.join(" · ") : "Tick people to exclude; untick to let someone back in."}</span>
         </div>
       ) : null}
-      {applied ? (
-        <div className="space-y-1 text-xs">
-          <p>
-            {applied.saved ? `${fmtNum(applied.saved)} excluded` : ""}
-            {applied.saved && applied.restored ? " · " : ""}
-            {applied.restored ? `${fmtNum(applied.restored)} let back in (they go into the campaign at the next refresh if they are in the holding list)` : ""}.
-          </p>
-          {applied.saved ? (
-            <p className="text-muted-foreground">
-              {rm.moveRequested ? `${fmtNum(rm.inCampaign)} being taken out of the campaign (moved to the holding list; Instantly does it in the background). ` : ""}
-              {rm.notInCampaign ? `${fmtNum(rm.notInCampaign)} were not in the campaign. ` : ""}
-            </p>
-          ) : null}
-          {rm?.lookupFailed || rm?.notChecked || rm?.moveFailed || rm?.error ? (
-            <ErrorLine>
-              {[
-                rm.error,
-                rm.lookupFailed ? `${fmtNum(rm.lookupFailed)} could not be looked up in Instantly` : "",
-                rm.notChecked ? `${fmtNum(rm.notChecked)} not checked (out of time)` : "",
-                rm.moveFailed ? `${fmtNum(rm.moveFailed)} not taken out of the campaign` : "",
-              ]
-                .filter(Boolean)
-                .join(". ")}
-              . They stay excluded and Refresh leads leaves them out, but they may still be in the campaign: apply again or remove them in Instantly.
-            </ErrorLine>
-          ) : null}
-        </div>
-      ) : null}
+      <ApplyResult applied={applied} />
       {error ? <ErrorLine>{error}</ErrorLine> : null}
     </div>
   );
 }
 
-export default function OutreachControls({ companyId, open, onOpenChange }) {
+export default function OutreachControls({ companyId, open, onOpenChange, onChanged }) {
   const [campaignId, setCampaignId] = useState("");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const requestId = useRef(0);
+  const loadedId = useRef("");
 
   const load = useCallback(
     async (id) => {
@@ -479,8 +509,12 @@ export default function OutreachControls({ companyId, open, onOpenChange }) {
         if (rid !== requestId.current) return;
         setData(res);
         setCampaignId(res.campaignId);
+        loadedId.current = res.campaignId;
       } catch (err) {
-        if (rid === requestId.current) setError(err?.message || "Failed to load controls");
+        if (rid !== requestId.current) return;
+        setError(err?.message || "Failed to load controls");
+        // The selector shows the campaign whose controls are on screen.
+        setCampaignId(loadedId.current);
       } finally {
         if (rid === requestId.current) setLoading(false);
       }
@@ -489,12 +523,13 @@ export default function OutreachControls({ companyId, open, onOpenChange }) {
   );
 
   useEffect(() => {
-    if (open) load(campaignId);
-    // Load when opened; a campaign change loads through onChange below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) load(loadedId.current);
   }, [open, load]);
 
-  const reload = () => load(campaignId);
+  const reload = async ({ changed = false } = {}) => {
+    if (changed) onChanged?.();
+    await load(loadedId.current);
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

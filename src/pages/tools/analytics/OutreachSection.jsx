@@ -526,6 +526,7 @@ export default function OutreachSection({ companyId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [controlsOpen, setControlsOpen] = useState(false);
+  const controlsChanged = useRef(false);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -632,10 +633,16 @@ export default function OutreachSection({ companyId }) {
         <OutreachControls
           companyId={companyId}
           open={controlsOpen}
+          onChanged={() => {
+            controlsChanged.current = true;
+          }}
           onOpenChange={(next) => {
             setControlsOpen(next);
-            // Inboxes and leads may have changed: show the view as it is now.
-            if (!next) load();
+            // Something was changed in Instantly: show the view as it is now.
+            if (!next && controlsChanged.current) {
+              controlsChanged.current = false;
+              load();
+            }
           }}
         />
       ) : null}

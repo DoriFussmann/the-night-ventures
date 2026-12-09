@@ -1,11 +1,13 @@
 -- Analytics → Outreach → Controls: people excluded from a campaign for good, and the
 -- Instantly lead list each campaign's new leads wait in ("holding list") until the
--- gate moves them into the campaign, minus excluded people.
+-- gate moves them into the campaign, minus excluded people. An excluded person's
+-- leads are deleted in Instantly; this table is the permanent record.
 -- outreach_exclusions: one row per company, campaign and address (stored lower-case).
 -- Name and company are kept so a person can be matched again if they come back
 -- under another address at the same company. RLS on with no policies: only the
 -- service role (the analytics function) can read or write.
--- holding_lists: campaign id → Instantly lead list id.
+-- holding_lists: campaign id → { "id": Instantly lead list id, "name": list name }.
+-- Only lists that Controls created are stored (never a list picked from the workspace).
 -- Additive only. Safe to re-run.
 -- Rollback: drop table if exists public.outreach_exclusions;
 --   alter table public.outreach_sources drop column if exists holding_lists;
