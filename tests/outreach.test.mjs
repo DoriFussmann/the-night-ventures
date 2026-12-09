@@ -130,3 +130,74 @@ test('buildCards: no change shown for a running day', () => {
   const t = shapeTotals({ emails_sent_count: 10 })
   assert.equal(buildCards(t, shapeTotals({ emails_sent_count: 90 }), { partial: true }).change, null)
 })
+
+import {
+  bookingSource,
+  bookingStatus,
+  companyDomain,
+  eventTypesOf,
+  filterEventTypes,
+  normalizeEventTypes,
+  shapeBookings,
+} from '../lib/analytics/outreach.js'
+
+const booking = (over) => ({
+  uid: 'u1',
+  status: 'accepted',
+  title: 'Call',
+  eventType: { slug: '30min' },
+  createdAt: '2026-12-07T10:00:00Z',
+  start: '2026-12-10T16:00:00Z',
+  end: '2026-12-10T16:30:00Z',
+  attendees: [{ name: 'Ana', email: 'Ana@Acme.io' }],
+  ...over,
+})
+
+test('bookingStatus: upcoming, held, no-show, cancelled, rescheduled', () => {
+  assert.equal(bookingStatus(booking(), NOW), 'Upcoming')
+  assert.equal(bookingStatus(booking({ end: '2026-12-01T10:00:00Z' }), NOW), 'Held')
+  assert.equal(bookingStatus(booking({ end: '2026-12-01T10:00:00Z', attendees: [{ email: 'a@b.c', absent: true }] }), NOW), 'No-show')
+  assert.equal(bookingStatus(booking({ status: 'cancelled' }), NOW), 'Cancelled')
+  assert.equal(bookingStatus(booking({ rescheduledToUid: 'u2' }), NOW), 'Rescheduled')
+})
+
+test('bookingSource: metadata src wins, hidden utm field as fallback', () => {
+  assert.equal(bookingSource({ metadata: { src: 'Instantly' } }).source, 'instantly')
+  assert.equal(bookingSource({ bookingFieldsResponses: { utm_source: { value: 'instantly' } } }).source, 'instantly')
+  assert.equal(bookingSource({}).source, '')
+})
+
+test('companyDomain: free mail says nothing', () => {
+  assert.equal(companyDomain('x@Acme.io'), 'acme.io')
+  assert.equal(companyDomain('x@gmail.com'), '')
+})
+
+test('normalizeEventTypes and filters', () => {
+  assert.deepEqual(normalizeEventTypes('30min, 15MIN'), ['30min', '15min'])
+  assert.throws(() => normalizeEventTypes('a b/c'), /event type/)
+  const list = [booking(), booking({ uid: 'u2', eventType: { slug: 'other' } })]
+  assert.equal(filterEventTypes(list, ['30min']).length, 1)
+  assert.equal(filterEventTypes(list, []).length, 2)
+  assert.deepEqual(eventTypesOf(list).map((e) => e.slug), ['30min', 'other'])
+})
+
+test('shapeBookings: matches by lead address, company domain, link; counts skip cancelled and rescheduled', () => {
+  const list = [
+    booking(),
+    booking({ uid: 'u2', attendees: [{ name: 'Bo', email: 'bo@acme.io' }] }),
+    booking({ uid: 'u3', attendees: [{ name: 'Cy', email: 'cy@gmail.com' }], metadata: { src: 'instantly' } }),
+    booking({ uid: 'u4', attendees: [{ name: 'Di', email: 'di@other.com' }] }),
+    booking({ uid: 'u5', status: 'cancelled' }),
+    booking({ uid: 'u6', rescheduledToUid: 'u1' }),
+  ]
+  const leads = { emails: new Set(['ana@acme.io']), domains: new Set(['acme.io']) }
+  const out = shapeBookings(list, leads, 'instantly', NOW)
+  const byUid = Object.fromEntries(out.rows.map((r) => [r.uid, r.match]))
+  assert.equal(byUid.u1, 'Lead in campaign')
+  assert.equal(byUid.u2, 'Same company as a lead')
+  assert.equal(byUid.u3, 'Link from email')
+  assert.equal(byUid.u4, '')
+  assert.equal(out.all.total, 4)
+  assert.equal(out.fromEmail.total, 3)
+  assert.equal(out.cancelled, 1)
+})
