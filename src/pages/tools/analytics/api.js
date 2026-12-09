@@ -105,3 +105,8 @@ export function saveOutreachSource(companyId, source) {
 export function removeOutreachSource(companyId) {
   return post("analytics.outreach.remove", { companyId });
 }
+
+/** Event types in the last 180 days of Cal.com bookings, with a new key (not saved) or the saved one. */
+export function listCalEventTypes(companyId, calApiKey = "") {
+  return post("analytics.outreach.calEventTypes", { companyId, calApiKey });
+}

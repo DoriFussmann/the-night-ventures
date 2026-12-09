@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { ErrorLine, Loading, Section } from "@/components/SectionBlocks";
-import { getOutreach, listOutreachCampaigns, removeOutreachSource, saveOutreachSource } from "./api";
+import { getOutreach, listCalEventTypes, listOutreachCampaigns, removeOutreachSource, saveOutreachSource } from "./api";
 import { fmtDate, fmtDay, fmtNum, fmtPct } from "./format";
 import { DataTable, Delta, Pill, Segmented } from "./parts";
 
@@ -74,10 +74,22 @@ function Cards({ data }) {
         <Card label="Delivered" value={fmtNum(t.delivered)} delta={c.change?.delivered} rate={`${fmtPct(c.rates.delivered)} of sent`} />
         <Card label="Opened" value={fmtNum(t.opened)} delta={c.change?.opened} rate={`${fmtPct(c.rates.opened)} of delivered`} note="1" />
         <Card label="Replied" value={fmtNum(t.replied)} delta={c.change?.replied} rate={`${fmtPct(c.rates.replied)} of delivered`} note="2" />
-        <Card label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} rate={`${fmtNum(t.interested)} interested`} note="3" />
+        {data.bookings ? (
+          <Card
+            label="Calls booked"
+            value={fmtNum(data.bookings.fromEmail.total)}
+            rate={`from email · ${fmtNum(data.bookings.all.total)} booked in all`}
+            note="3"
+          />
+        ) : (
+          <Card label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} rate={`${fmtNum(t.interested)} interested`} note="3" />
+        )}
       </div>
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         <SmallTile label="New people reached" value={fmtNum(t.newLeads)} sub="first email sent in this period" />
+        {data.bookings ? (
+          <SmallTile label="Booked per reply" value={fmtPct(t.replied ? data.bookings.fromEmail.total / t.replied : null, 0)} sub={`${fmtNum(t.meetings)} marked Meeting booked in Instantly`} />
+        ) : null}
         <SmallTile label="Bounced" value={fmtNum(t.bounced)} sub={`${fmtPct(c.rates.bounced)} of sent`}>
           {c.bounceTone ? <Pill tone={TONE_PILL[c.bounceTone]}>{TONE_LABEL[c.bounceTone]}</Pill> : null}
         </SmallTile>
@@ -150,6 +162,68 @@ function Steps({ data }) {
           <DataTable columns={VARIANT_COLUMNS} rows={s.variants} rowKey={(r) => `${r.step}-${r.variant}`} />
         </div>
       ) : null}
+    </div>
+  );
+}
+
+const STATUS_TONE = { Upcoming: "info", Held: "good", "No-show": "warn", Cancelled: "bad", Unconfirmed: "warn", Rescheduled: "muted" };
+
+const BOOKING_COLUMNS = [
+  {
+    key: "name",
+    label: "Who",
+    render: (r) => (
+      <span className="block min-w-0">
+        <span className="block truncate">{r.name || r.email || "—"}</span>
+        {r.name && r.email ? <span className="block truncate text-[11px] text-muted-foreground">{r.email}</span> : null}
+      </span>
+    ),
+  },
+  { key: "bookedAt", label: "Booked", render: (r) => (r.bookedAt ? fmtDate(r.bookedAt) : "—") },
+  { key: "start", label: "Call", render: (r) => (r.start ? fmtDate(r.start) : "—") },
+  { key: "status", label: "Status", render: (r) => <Pill tone={STATUS_TONE[r.status] || "muted"}>{r.status}</Pill> },
+  {
+    key: "match",
+    label: "From email",
+    hint: "Lead in campaign: the booker's address is a lead in these campaigns. Same company: another address at their company is. Link from email: the booking carries the campaign's utm_source.",
+    render: (r) => (r.match ? <Pill tone="good">{r.match}</Pill> : <span className="text-muted-foreground">{r.source ? `No · ${r.source}` : "No"}</span>),
+  },
+];
+
+function Bookings({ data }) {
+  if (data.bookingsError) return <ErrorLine>{data.bookingsError}</ErrorLine>;
+  const b = data.bookings;
+  if (!b) {
+    return <p className="text-xs text-muted-foreground">Add a Cal.com API key in Setup, below, to count the calls these emails book.</p>;
+  }
+  const f = b.fromEmail;
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        From email: {fmtNum(f.total)} booked · {fmtNum(f.upcoming)} upcoming · {fmtNum(f.held)} held · {fmtNum(f.noShow)} no-show
+        {b.cancelled ? ` · ${fmtNum(b.cancelled)} cancelled` : ""}. All bookings in the period: {fmtNum(b.all.total)}.
+        {b.unchecked ? ` ${fmtNum(b.unchecked)} bookers not checked against Instantly (over 100).` : ""}
+      </p>
+      <BookingTable rows={b.rows} />
+    </div>
+  );
+}
+
+function BookingTable({ rows }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.filter((r) => r.fromEmail);
+  return (
+    <div className="space-y-2">
+      <Segmented
+        label="Bookings shown"
+        value={all ? "all" : "email"}
+        onChange={(v) => setAll(v === "all")}
+        options={[
+          { value: "email", label: "From email" },
+          { value: "all", label: "All bookings" },
+        ]}
+      />
+      <DataTable columns={BOOKING_COLUMNS} rows={shown} rowKey={(r) => r.uid} empty={all ? "No bookings in this period." : "No bookings from email in this period."} />
     </div>
   );
 }
@@ -236,8 +310,9 @@ function Footnotes() {
         out-of-office notes are not counted.
       </p>
       <p>
-        <sup className="mr-0.5">3</sup>Meetings booked and interested: leads marked with that status in Instantly. They only move when someone sets the
-        status there.
+        <sup className="mr-0.5">3</sup>With Cal.com connected: calls booked in the period (cancelled and rescheduled-away bookings not counted) whose
+        booker is a lead in these campaigns, works at the same company as one, or arrived through a link tagged with the campaign&apos;s utm_source.
+        Without it: leads marked Meeting booked in Instantly, which only moves when someone sets that status there.
       </p>
       <p>Bounced: watch from 3%, problem from 5%, judged once 30 emails are sent.</p>
     </div>
@@ -249,14 +324,18 @@ function Setup({ companyId, setup, onSaved }) {
   const [campaigns, setCampaigns] = useState(null);
   const [chosen, setChosen] = useState(setup.campaignIds || []);
   const [utmSource, setUtmSource] = useState(setup.utmSource || "instantly");
+  const [calKey, setCalKey] = useState("");
+  const [eventTypes, setEventTypes] = useState(null);
+  const [chosenTypes, setChosenTypes] = useState(setup.calEventTypes || []);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
   // Reset the form only when the saved settings change, not on every reload of the view.
-  const savedKey = `${setup.updatedAt || ""}|${(setup.campaignIds || []).join(",")}|${setup.utmSource || ""}`;
+  const savedKey = `${setup.updatedAt || ""}|${(setup.campaignIds || []).join(",")}|${setup.utmSource || ""}|${(setup.calEventTypes || []).join(",")}`;
   useEffect(() => {
     setChosen(setup.campaignIds || []);
     setUtmSource(setup.utmSource || "instantly");
+    setChosenTypes(setup.calEventTypes || []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey]);
 
@@ -277,10 +356,24 @@ function Setup({ companyId, setup, onSaved }) {
       const res = await listOutreachCampaigns(companyId, apiKey.trim());
       setCampaigns(res.campaigns || []);
     });
-  const save = () =>
-    run("save", async () => {
-      await saveOutreachSource(companyId, { apiKey: apiKey.trim(), campaignIds: chosen, utmSource });
+  const loadEventTypes = () =>
+    run("types", async () => {
+      const res = await listCalEventTypes(companyId, calKey.trim());
+      setEventTypes(res.eventTypes || []);
+    });
+  const save = (extra = {}) =>
+    run(extra.calRemove ? "calRemove" : "save", async () => {
+      await saveOutreachSource(companyId, {
+        apiKey: apiKey.trim(),
+        campaignIds: chosen,
+        utmSource,
+        calApiKey: calKey.trim(),
+        calEventTypes: extra.calRemove ? [] : chosenTypes,
+        ...extra,
+      });
       setApiKey("");
+      setCalKey("");
+      if (extra.calRemove) setEventTypes(null);
       await onSaved();
     });
   const remove = () =>
@@ -291,6 +384,11 @@ function Setup({ companyId, setup, onSaved }) {
     });
 
   const toggle = (id) => setChosen((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const toggleType = (slug) => setChosenTypes((list) => (list.includes(slug) ? list.filter((x) => x !== slug) : [...list, slug]));
+  const canListTypes = Boolean(calKey.trim() || setup.hasCalKey);
+  const shownTypes = eventTypes
+    ? [...eventTypes, ...chosenTypes.filter((slug) => !eventTypes.some((t) => t.slug === slug)).map((slug) => ({ slug, title: slug, count: 0 }))]
+    : null;
   const canList = Boolean(apiKey.trim() || setup.hasKey);
   // Saved campaigns not in the loaded list stay visible so they can be unticked.
   const shown = campaigns ? [...campaigns, ...chosen.filter((id) => !campaigns.some((c) => c.id === id)).map((id) => ({ id, name: "", status: "Not found" }))] : null;
@@ -345,10 +443,57 @@ function Setup({ companyId, setup, onSaved }) {
         ) : null}
       </div>
 
+      <div className="space-y-2 border-t border-border pt-4">
+        <label className="block space-y-1">
+          <span className="text-xs font-medium">Cal.com API key (optional, for calls booked)</span>
+          <Input
+            type="password"
+            autoComplete="off"
+            value={calKey}
+            onChange={(e) => setCalKey(e.target.value)}
+            placeholder={setup.hasCalKey ? `Saved (${setup.calKeyHint || "hidden"}) — paste a new one to replace it` : "Cal.com → Settings → Developer → API keys"}
+          />
+          <span className="block text-[11px] text-muted-foreground">Stored encrypted. Bookings are only read, never changed.</span>
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={loadEventTypes} disabled={!canListTypes || Boolean(busy)}>
+            {busy === "types" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+            {eventTypes ? "Reload event types" : "Load event types"}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {chosenTypes.length ? `Counting ${chosenTypes.length} event type${chosenTypes.length === 1 ? "" : "s"}` : "Counting every event type"}
+          </span>
+        </div>
+        {shownTypes ? (
+          shownTypes.length ? (
+            <ul className="space-y-1 rounded-md border border-border p-2">
+              {shownTypes.map((t) => (
+                <li key={t.slug}>
+                  <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-xs hover:bg-accent">
+                    <input type="checkbox" checked={chosenTypes.includes(t.slug)} onChange={() => toggleType(t.slug)} />
+                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">{t.slug}</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">{t.count ? `${t.count} in 180 days` : "none recently"}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">No bookings in the last 180 days.</p>
+          )
+        ) : null}
+        {setup.hasCalKey ? (
+          <Button type="button" size="sm" variant="ghost" onClick={() => save({ calRemove: true })} disabled={Boolean(busy) || !chosen.length}>
+            {busy === "calRemove" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+            Disconnect Cal.com
+          </Button>
+        ) : null}
+      </div>
+
       {error ? <ErrorLine>{error}</ErrorLine> : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={save} disabled={Boolean(busy) || !chosen.length || !canList}>
+        <Button type="button" size="sm" onClick={() => save()} disabled={Boolean(busy) || !chosen.length || !canList}>
           {busy === "save" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
           Save
         </Button>
@@ -434,6 +579,10 @@ export default function OutreachSection({ companyId }) {
             <DailyChart data={data} />
           </Section>
 
+          <Section title="Calls booked" description="Cal.com bookings made in the period, and which came from these emails.">
+            <Bookings data={data} />
+          </Section>
+
           <Section title="By email in the sequence" description="How the first email and each follow-up perform; A/B variants when there are any.">
             <Steps data={data} />
           </Section>
@@ -456,7 +605,7 @@ export default function OutreachSection({ companyId }) {
 
       <Section
         title="Setup"
-        description="The Instantly API key and the campaigns this company's view shows."
+        description="The Instantly API key, the campaigns this company's view shows, and Cal.com for calls booked."
         collapsible
         defaultOpen={!setup.configured}
       >
