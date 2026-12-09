@@ -330,6 +330,7 @@ function Setup({ companyId, setup, onSaved }) {
   const [utmSource, setUtmSource] = useState(setup.utmSource || "instantly");
   const [calKey, setCalKey] = useState("");
   const [eventTypes, setEventTypes] = useState(null);
+  const [typesNote, setTypesNote] = useState("");
   const [chosenTypes, setChosenTypes] = useState(setup.calEventTypes || []);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -364,6 +365,7 @@ function Setup({ companyId, setup, onSaved }) {
     run("types", async () => {
       const res = await listCalEventTypes(companyId, calKey.trim());
       setEventTypes(res.eventTypes || []);
+      setTypesNote(res.note || "");
     });
   const save = (extra = {}) =>
     run(extra.calRemove ? "calRemove" : "save", async () => {
@@ -483,9 +485,10 @@ function Setup({ companyId, setup, onSaved }) {
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">No bookings in the last 180 days.</p>
+            <p className="text-xs text-muted-foreground">No event types found.</p>
           )
         ) : null}
+        {typesNote ? <p className="text-xs text-muted-foreground">{typesNote}</p> : null}
         {setup.hasCalKey ? (
           <Button type="button" size="sm" variant="ghost" onClick={() => save({ calRemove: true })} disabled={Boolean(busy)}>
             {busy === "calRemove" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
