@@ -74,7 +74,9 @@ function Cards({ data }) {
         <Card label="Delivered" value={fmtNum(t.delivered)} delta={c.change?.delivered} rate={`${fmtPct(c.rates.delivered)} of sent`} />
         <Card label="Opened" value={fmtNum(t.opened)} delta={c.change?.opened} rate={`${fmtPct(c.rates.opened)} of delivered`} note="1" />
         <Card label="Replied" value={fmtNum(t.replied)} delta={c.change?.replied} rate={`${fmtPct(c.rates.replied)} of delivered`} note="2" />
-        {data.bookings ? (
+        {data.bookingsError ? (
+          <Card label="Calls booked" value="—" rate="Cal.com could not be read" />
+        ) : data.bookings ? (
           <Card
             label="Calls booked"
             value={fmtNum(data.bookings.fromEmail.total)}
@@ -203,6 +205,8 @@ function Bookings({ data }) {
         From email: {fmtNum(f.total)} booked · {fmtNum(f.upcoming)} upcoming · {fmtNum(f.held)} held · {fmtNum(f.noShow)} no-show
         {b.cancelled ? ` · ${fmtNum(b.cancelled)} cancelled` : ""}. All bookings in the period: {fmtNum(b.all.total)}.
         {b.unchecked ? ` ${fmtNum(b.unchecked)} bookers not checked against Instantly (over 100).` : ""}
+        {b.lookupFailures ? ` ${fmtNum(b.lookupFailures)} Instantly lookups failed; those bookers may be missing from email.` : ""}
+        {b.truncated ? " Only the latest 1,000 bookings were read." : ""}
       </p>
       <BookingTable rows={b.rows} />
     </div>
@@ -312,7 +316,7 @@ function Footnotes() {
       <p>
         <sup className="mr-0.5">3</sup>With Cal.com connected: calls booked in the period (cancelled and rescheduled-away bookings not counted) whose
         booker is a lead in these campaigns, works at the same company as one, or arrived through a link tagged with the campaign&apos;s utm_source.
-        Without it: leads marked Meeting booked in Instantly, which only moves when someone sets that status there.
+        A rescheduled call counts once, in the period its new booking was made. Without it: leads marked Meeting booked in Instantly, which only moves when someone sets that status there.
       </p>
       <p>Bounced: watch from 3%, problem from 5%, judged once 30 emails are sent.</p>
     </div>
@@ -483,7 +487,7 @@ function Setup({ companyId, setup, onSaved }) {
           )
         ) : null}
         {setup.hasCalKey ? (
-          <Button type="button" size="sm" variant="ghost" onClick={() => save({ calRemove: true })} disabled={Boolean(busy) || !chosen.length}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => save({ calRemove: true })} disabled={Boolean(busy)}>
             {busy === "calRemove" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
             Disconnect Cal.com
           </Button>
