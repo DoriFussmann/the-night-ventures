@@ -640,7 +640,7 @@ export function ReplyAlertsSetup({ companyId, setup, onSaved }) {
         <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
         <span className="block text-[11px] text-muted-foreground">
           One email a day at 5pm Pacific with the open replies in Interest and Not sure (automatic replies counted on one line), and how many said
-          no. Nothing is sent on a day with nothing open. Saving also creates a webhook in Instantly for each campaign, so replies are sorted as they
+          no. It is sent every day: on a day with nothing open it says so. Saving also creates a webhook in Instantly for each campaign, so replies are sorted as they
           arrive.
         </span>
       </label>
