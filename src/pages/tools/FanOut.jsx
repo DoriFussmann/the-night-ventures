@@ -68,7 +68,8 @@ import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
 import { applyGates, readingCurrent, readingKind } from "../../../lib/fan-out/results.js";
 import CompanySearches from "./fanOut/Searches";
-import OpenActions from "./fanOut/OpenActions";
+import ActionsBoard from "./fanOut/ActionsBoard";
+import NamedChart from "./fanOut/NamedChart";
 import CompareBlock from "./fanOut/Compare";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
@@ -107,10 +108,22 @@ const STATE_CHIP = {
  * One step as a single clickable row: its name and state. The step itself (what went in, what it did, what came out,
  * and the exact request and reply behind it) opens in a modal.
  */
-function Panel({ step, state, did, busy, open, onOpenChange, details, children }) {
+function Panel({ step, state, did, busy, open, onOpenChange, details, children, inline = false }) {
   const n = STEPS.indexOf(step) + 1;
   const tone = state === "current" ? "border-foreground/40" : state === "stale" ? "border-amber-300" : "border-border";
   const [chip, chipTone] = STATE_CHIP[state] || STATE_CHIP.upcoming;
+  // Step 1 is shown on the page itself, not in a modal: it is what a Scenario opens on.
+  if (inline) return (
+    <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <h2 className="text-sm font-medium text-foreground">{n}. {STEP_LABELS[step]}</h2>
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" />}
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{did}</p>
+      </div>
+      {state === "stale" && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Out of date: an earlier step changed. Redo this step.</p>}
+      <div className="min-w-0 space-y-3">{children}</div>
+    </section>
+  );
   return (
     <section>
       <button type="button" onClick={() => onOpenChange(true)} className={`flex w-full items-center gap-2 rounded-lg border bg-card px-4 py-2.5 text-left hover:bg-muted/50 ${tone} ${state === "upcoming" ? "opacity-60" : ""}`}>
@@ -295,7 +308,9 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen, extr
 export default function FanOut() {
   const { companyId } = useParams();
   const [params, setParams] = useSearchParams();
-  const currentId = params.get("s") || "";
+  const sParam = params.get("s") || "";
+  const isNew = sParam === "new"; // "Add New": the form of a new Scenario
+  const currentId = isNew ? "" : sParam;
   const [situations, setSituations] = useState([]);
   const [map, setMap] = useState({ pillars: [], groups: [], ownNames: [], allNames: [], brands: [], ignored: [] });
   const [pickedRun, setPickedRun] = useState("");
@@ -317,6 +332,7 @@ export default function FanOut() {
   const [reminderDays, setReminderDays] = useState(30);
   const stopRef = useRef(false);
   const [modal, setModal] = useState(""); // the step open in the modal
+  const [missing, setMissing] = useState(""); // a Scenario id in the address that does not exist (deleted)
 
   const shownRef = useRef("");
   shownRef.current = currentId;
@@ -362,7 +378,7 @@ export default function FanOut() {
     const loaded = await loadSituation(id);
     // Data that arrives after the user moved to another Scenario is dropped.
     if (shownRef.current !== id) return;
-    if (!loaded.situation) return setData(null);
+    if (!loaded.situation) { setMissing(id); return setData(null); }
     show(loaded);
   }, [show]);
 
@@ -430,13 +446,6 @@ export default function FanOut() {
   }, [situation, has, okRuns, read, myActions]);
 
   useEffect(() => setModal(""), [situation?.id]);
-  // "Open actions": a click on an action opens its Scenario at step 6, once that Scenario is on the page.
-  const [goTo, setGoTo] = useState(""); // situation id
-  useEffect(() => {
-    if (!goTo || situation?.id !== goTo) return;
-    setGoTo("");
-    setModal("push");
-  }, [goTo, situation?.id]);
   const panel = (step) => ({ step, state: states[step], open: modal === step, onOpenChange: (v) => setModal(v ? step : "") });
 
   const patchSituation = async (patch) => {
@@ -992,7 +1001,6 @@ export default function FanOut() {
   const captures = prompts.length * (situation?.runs || 0);
   // Captures run four at a time, one run number after another: 18 prompts are 5 steps per run number.
   const minutes = (seconds) => Math.max(1, Math.round(((situation?.runs || 0) * Math.ceil(prompts.length / 4) * seconds) / 60));
-  const nameOf = (s) => [s.code, cleanName(s.title) || s.description.slice(0, 70), INTENTS[s.intent]?.label].filter(Boolean).join(" · ");
   // The monthly reminder, shown in the tool only. Runs are always started by hand.
   const due = situations.filter((s) => dueForRerun(lastRun[s.id], reminderDays));
 
@@ -1014,33 +1022,68 @@ export default function FanOut() {
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>
       ) : (
         <>
-          <section className="space-y-3 rounded-lg border border-border bg-card p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="text-xs text-muted-foreground" htmlFor="fo-pick">Scenario</label>
-              <select id="fo-pick" className={`${inputClass} w-full min-w-0 sm:w-auto sm:flex-1`} value={currentId} disabled={working} onChange={(e) => setParams(e.target.value ? { s: e.target.value } : {})}>
-                <option value="">New Scenario…</option>
-                {situations.map((s) => <option key={s.id} value={s.id}>{nameOf(s)}{due.includes(s) ? " · due for a re-run" : ""}</option>)}
-              </select>
-              {situation && <Button type="button" size="sm" variant="ghost" disabled={working} onClick={remove}><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete</Button>}
-              {actions.some((a) => a.status === "open") && <OpenActions actions={actions} situations={situations} disabled={working} onGo={(id) => { setGoTo(id); setParams({ s: id }); }} />}
-              {situation && situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} disabled={working} />}
-            </div>
-            {due.length > 0 && (
-              <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                Due for a re-run (last run more than {reminderDays} days ago):{" "}
-                {due.map((s, i) => <React.Fragment key={s.id}>{i > 0 && " · "}<button type="button" className="underline underline-offset-2" disabled={working} onClick={() => setParams({ s: s.id })}>{nameOf(s)}</button></React.Fragment>)}
-              </p>
-            )}
-            {!situation && (
-              <>
-                {!situations.length && <p className="text-xs text-muted-foreground">Define the Situation: the moment that makes this person open ChatGPT.</p>}
-                <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} extra={situations.length > 0 ? <CompanySearches key={companyId} companyId={companyId} disabled={working} /> : null} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
-              </>
-            )}
-          </section>
-
-          {situation && (
+          {!situation && !isNew && !currentId && (
             <>
+              <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-medium text-foreground">Scenarios <span className="font-normal text-muted-foreground">· {situations.length}</span></h2>
+                  <span className="ml-auto">{situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} disabled={working} />}</span>
+                </div>
+                {due.length > 0 && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Due for a re-run (last run more than {reminderDays} days ago): {due.map((s) => s.code).join(", ")}.</p>}
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {situations.map((s) => (
+                    <button key={s.id} type="button" disabled={working} onClick={() => setParams({ s: s.id })} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2.5 text-left hover:border-foreground/40 hover:bg-muted/40">
+                      <span className="flex items-center gap-1.5 text-sm">
+                        <span className="shrink-0 font-medium text-foreground">{s.code}</span>
+                        <span className="min-w-0 truncate text-foreground">{cleanName(s.title) || "(no name)"}</span>
+                        {INTENTS[s.intent] && <span className="ml-auto shrink-0 rounded border border-border px-1 text-[10px] text-muted-foreground">{INTENTS[s.intent].label}</span>}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={s.description}>{s.description || "No description"}</span>
+                      <span className={`mt-1 block text-[11px] ${due.includes(s) ? "text-amber-800" : "text-muted-foreground"}`}>{lastRun[s.id] ? `Last run ${new Date(lastRun[s.id]).toLocaleDateString("en-US", { month: "short", day: "numeric" })}${due.includes(s) ? " · due for a re-run" : ""}` : "Not run yet"}</span>
+                    </button>
+                  ))}
+                  <button type="button" disabled={working} onClick={() => setParams({ s: "new" })} className="flex min-h-[4.5rem] items-center justify-center gap-1.5 rounded-lg border border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground hover:border-foreground/40 hover:text-foreground">
+                    <Plus className="h-4 w-4" />Add New
+                  </button>
+                </div>
+              </section>
+              <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+                <h2 className="text-sm font-medium text-foreground">Actions <span className="font-normal text-muted-foreground">· all Scenarios</span></h2>
+                {actionsWork.note && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{actionsWork.note}</p>}
+                <ActionsBoard actions={actions} situations={situations} working={working} onChange={changeAction} />
+              </section>
+            </>
+          )}
+
+          {(isNew || currentId) && (
+            <button type="button" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50" disabled={working} onClick={() => setParams({})}>
+              <ArrowLeft className="h-3 w-3" /> All Scenarios
+            </button>
+          )}
+
+          {isNew && (
+            <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <h2 className="text-sm font-medium text-foreground">1. {STEP_LABELS.describe} <span className="font-normal text-muted-foreground">· new Scenario</span></h2>
+                <p className="text-xs text-muted-foreground">Define the Situation: the moment that makes this person open ChatGPT.</p>
+              </div>
+              <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
+            </section>
+          )}
+
+          {currentId && missing === currentId && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This Scenario no longer exists. Go back to All Scenarios.</p>}
+          {currentId && missing !== currentId && situation?.id !== currentId && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading the Scenario…</p>}
+
+          {situation && situation.id === currentId && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="min-w-0 text-base font-medium text-foreground">{situation.code} · {cleanName(situation.title) || "(no name)"}</h2>
+                {INTENTS[situation.intent] && <Chip>{INTENTS[situation.intent].label}</Chip>}
+                {due.includes(situation) && <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Due for a re-run</Chip>}
+                <span className="ml-auto" />
+                <CompanySearches key={companyId} companyId={companyId} disabled={working} />
+                <Button type="button" size="sm" variant="ghost" disabled={working} onClick={remove}><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete</Button>
+              </div>
               {busy === "all" && (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -1051,8 +1094,7 @@ export default function FanOut() {
                   <Button type="button" size="sm" variant="outline" onClick={() => { stopRef.current = true; setAllStage("Stopping after the step under way…"); }}><Square className="mr-1.5 h-3.5 w-3.5" />Stop</Button>
                 </div>
               )}
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Panel {...panel("describe")} did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
+              <Panel {...panel("describe")} inline did={`${situation.code}: the person and the moment, in your words, and what they want from ChatGPT. The personas and the prompts are written from it.`}>
                 <div>
                   <label className="text-xs font-medium text-foreground" htmlFor="fo-title">Name</label>
                   <input id="fo-title" className={`${inputClass} mt-1 h-9 w-full text-sm`} value={title} disabled={working} onChange={(e) => setTitle(e.target.value)} />
@@ -1086,6 +1128,12 @@ export default function FanOut() {
                 </div>
               </Panel>
 
+              <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+                <h2 className="text-sm font-medium text-foreground">% Named <span className="font-normal text-muted-foreground">· the share of ChatGPT&apos;s answers that name you, Baseline and every Run since</span></h2>
+                <NamedChart score={score?.situationId === situation.id ? score : null} baselineId={situation.baseline_run_id} onResults={scenarioRuns.length ? () => setModal("topics") : null} />
+              </section>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <Panel {...panel("persona")} details={situation.details?.personas} did="Six kinds of person in this Situation, each written on its own from the Situation and the comments only. A persona says who is asking, never what they ask: the Intent is not part of it. Three differ by experience, three by priority.">
                 {!newFormat ? (
                   <p className="text-xs text-muted-foreground">Confirm the Situation in step 1 first. The personas are written from it.</p>
@@ -1313,6 +1361,7 @@ export default function FanOut() {
               <Panel {...panel("push")} busy={Boolean(actionsWork.progress)} did="What follows from the readings, in seven kinds, in the order of work: your cited pages first, what works last. The app picks each action by fixed rules; the AI words it. One list per company: the same action reached from several personas or Scenarios is one entry.">
                 <ActionsBlock
                   actions={actions}
+                  situations={situations}
                   situationId={situation.id}
                   situationCode={situation.code}
                   working={working}

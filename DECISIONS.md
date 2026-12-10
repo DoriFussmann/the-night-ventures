@@ -208,3 +208,10 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - 2026-12-10 — A clear "remove me" is excluded automatically, as that email address only, not the person (CEO: the address is the identifier we know asked). Manual exclusions in Controls keep the person rule. My additions after review: replies from before triage started are never excluded automatically (the CEO clears that backlog with a button); no automatic exclusion when the same address replied differently in another campaign; "Excluded" is shown only when confirmed gone from Instantly.
 - 2026-12-10 — Opened removed from the Outreach view (CEO: not a KPI; open tracking is off). Reply rate on the chart is cumulative from campaign start (CEO).
 - 2026-12-10 — The 5pm summary is sent every day, also when nothing is open (CEO: wants to see it is working and that nothing happened). It states whether Instantly was checked just before sending.
+
+## 2026-12-10 — Fan-Out: tiles, % Named chart, actions board
+- **Landing = Scenario tiles + Add New; the form only on Add New** (CEO ask). The picker select is gone.
+- **Headline KPI = % Named** (the existing "Mentioned": share of answers that name the company), Baseline plus later Runs, one bar a Run. Rejected: First named / Recommended as the headline (CEO: % Named is what we care about).
+- **WIP as `wip_at` on an open action, not a new status.** Keeps every engine path ("open" = mergeable, the one-open-entry-per-key index) unchanged; additive column (migration 107, applied). Rejected: a `wip` status value, which would have needed every `status = 'open'` check in the engine changed.
+- **The engine never deletes a WIP action**; it may still merge evidence and reword it.
+- Ideas raised, not approved yet: % Named per persona as small multiples under the chart; per-action before/after on a re-run.

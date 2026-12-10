@@ -5,7 +5,8 @@ import { Fold, SearchTable, SummaryCard } from "./Score";
 import { Button } from "@/components/ui/button";
 import { ACTION_TYPES, APPEARS, HOW, NAMED_MIN, OUTCOMES, OUTCOME_SHORT, RESULTS, ROUTES, RULINGS, SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE, SHOULD_HAVE, asksIfOurs, companySearchLine, byPersona, funnelLines, kindOf, kindOfResult, outcomeLine, outcomeRollupLine, readingCurrent, readingKind, styleLine, whyWeWin } from "../../../../lib/fan-out/results.js";
 import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
-import { ACTION_KINDS, OTHERS_FACTS_NOTE, actionCodes, actionsFromResult, evidenceLine, groupActions } from "../../../../lib/fan-out/actions.js";
+import { ACTION_KINDS, OTHERS_FACTS_NOTE, actionCodes, actionsFromResult, evidenceLine, isNewAction } from "../../../../lib/fan-out/actions.js";
+import ActionsBoard from "./ActionsBoard";
 
 const TONE = {
   none: "border-border bg-muted text-muted-foreground",
@@ -730,7 +731,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
 }
 
 /** An action of the earlier gap reading (one per prompt), shown under "Earlier" as it was. */
-function EarlierRow({ a, working, onChange, startOpen = false }) {
+export function EarlierRow({ a, working, onChange, startOpen = false, hideStatus = false }) {
   const [open, setOpen] = useState(startOpen);
   const article = a.type === "article";
   return (
@@ -742,11 +743,11 @@ function EarlierRow({ a, working, onChange, startOpen = false }) {
           <span className={`min-w-0 font-medium ${a.status === "dismissed" ? "text-muted-foreground line-through" : "text-foreground"}`}>{a.title}</span>
         </button>
         <span className="text-muted-foreground">{actionCodes(a).join(", ")}</span>
-        {a.status === "open" && !article && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>}
-        {a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
-        {a.status === "done" && <span className="text-emerald-800">Done {day(a.done_at)}</span>}
-        {a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
-        {a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
+        {!hideStatus && a.status === "open" && !article && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>}
+        {!hideStatus && a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
+        {!hideStatus && a.status === "done" && <span className="text-emerald-800">Done {day(a.done_at)}</span>}
+        {!hideStatus && a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
+        {!hideStatus && a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
       </div>
       {open && (
         <div className="divide-y divide-border/60 border-t border-border px-3 pb-2">
@@ -779,7 +780,7 @@ function AimedAt({ searches }) {
 }
 
 /** One action of the new kinds: what to do, the points, why, the page, the searches, where it comes from. */
-function ActionEntry({ a, situationCode, working, onChange, startOpen = false }) {
+export function ActionEntry({ a, situationCode, working, onChange, startOpen = false, hideStatus = false }) {
   const { companyId } = useParams();
   const [open, setOpen] = useState(startOpen);
   const [top, setTop] = useState(false);
@@ -798,11 +799,11 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
           {ai && aiChip}
         </button>
         {codes.map((c) => <Chip key={c} tone={c === situationCode ? "border-foreground/30 bg-background text-foreground" : undefined}>{c}</Chip>)}
-        {a.status === "open" && a.type !== "monitor" && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />{done}</Button>}
-        {a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
-        {a.status === "done" && <span className="text-emerald-800">{done} {day(a.done_at)}</span>}
-        {a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
-        {a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
+        {!hideStatus && a.status === "open" && a.type !== "monitor" && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />{done}</Button>}
+        {!hideStatus && a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
+        {!hideStatus && a.status === "done" && <span className="text-emerald-800">{done} {day(a.done_at)}</span>}
+        {!hideStatus && a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
+        {!hideStatus && a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
       </div>
       {open && (
         <div className="divide-y divide-border/60 border-t border-border px-3 pb-2">
@@ -857,15 +858,12 @@ function ActionEntry({ a, situationCode, working, onChange, startOpen = false })
 }
 
 /**
- * The company's list of actions (one list per company, from every Scenario), grouped by kind in the order of work,
- * with the button that works out the actions of the open Scenario from its readings. The actions of the earlier
- * gap reading are listed under "Earlier", as they were.
+ * Step 6: the button that works out the actions of the open Scenario from its readings, then the company's actions
+ * as a board (To Do, WIP, Done, Dismissed), filtered to this Scenario to start with.
  */
-export function ActionsBlock({ actions, situationId, situationCode = "", working, onChange, onWrite = null, writing = false, progress = "", missing = [], note = "", canWrite = true, onReadFirst = null, startOpen = false }) {
-  const [all, setAll] = useState(true);
-  const { groups, earlier } = groupActions(actions, { situationId, all });
+export function ActionsBlock({ actions, situations = [], situationId, situationCode = "", working, onChange, onWrite = null, writing = false, progress = "", missing = [], note = "", canWrite = true, onReadFirst = null }) {
   const here = actions.some((a) => a.key && (a.evidence || []).some((e) => e.situation_id === situationId));
-  const elsewhere = actions.filter((a) => !(a.evidence || []).some((e) => e.situation_id === situationId)).length;
+  const mine = actions.some((a) => (a.evidence || []).some((e) => e.situation_id === situationId));
   return (
     <div className="space-y-4">
       {onWrite && (
@@ -874,7 +872,7 @@ export function ActionsBlock({ actions, situationId, situationCode = "", working
             <Button type="button" size="sm" variant={here ? "outline" : "default"} disabled={working || !canWrite} onClick={onWrite}>
               {writing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{here ? "Work them out again" : "Work out the actions"}
             </Button>
-            <span className="text-muted-foreground">{canWrite ? `Works out the actions of ${situationCode || "this Scenario"} from the readings of its latest Run: the app picks them by fixed rules, the AI words them. Needs a current reading of every persona (step 5). Done and dismissed actions are kept as they are.` : "Actions are worked out for personas. This Scenario was read prompt by prompt, in an earlier format: its actions stay as they were."}</span>
+            <span className="text-muted-foreground">{canWrite ? `Works out the actions of ${situationCode || "this Scenario"} from the readings of its latest Run: the app picks them by fixed rules, the AI words them. Needs a current reading of every persona (step 5). Done and Dismissed actions are kept as they are; WIP actions may be reworded but are never removed.` : "Actions are worked out for personas. This Scenario was read prompt by prompt, in an earlier format: its actions stay as they were."}</span>
           </div>
           {missing.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -886,27 +884,8 @@ export function ActionsBlock({ actions, situationId, situationCode = "", working
         </div>
       )}
       {note && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{note}</p>}
-      {elsewhere > 0 && (
-        <div className="flex items-center gap-1 text-xs" role="group" aria-label="Which actions to show">
-          <button type="button" className={`rounded border px-2 py-0.5 ${!all ? "border-foreground text-foreground" : "border-border text-muted-foreground"}`} aria-pressed={!all} onClick={() => setAll(false)}>This Scenario only</button>
-          <button type="button" className={`rounded border px-2 py-0.5 ${all ? "border-foreground text-foreground" : "border-border text-muted-foreground"}`} aria-pressed={all} onClick={() => setAll(true)}>All</button>
-          <span className="ml-1 text-muted-foreground">{elsewhere} from this company&apos;s other Scenarios, marked with their codes.</span>
-        </div>
-      )}
-      {!groups.length && !earlier.length && <p className="text-xs text-muted-foreground">No action yet. Read the pages in step 5, then work out the actions here.</p>}
-      {groups.map((g) => (
-        <div key={g.type} className="space-y-1.5">
-          <p className="text-xs font-medium text-foreground">{g.label} <span className="font-normal text-muted-foreground">· {g.who}</span></p>
-          <ul className="space-y-1.5">{g.rows.map((a) => <ActionEntry key={a.id} a={a} situationCode={situationCode} working={working} onChange={onChange} startOpen={startOpen} />)}</ul>
-        </div>
-      ))}
-      {earlier.length > 0 && (
-        <div className="space-y-1.5 border-t border-border pt-3">
-          <p className="text-xs font-medium text-foreground">Earlier <span className="font-normal text-muted-foreground">· from the earlier reading, one prompt at a time</span></p>
-          <ul className="space-y-1.5">{earlier.map((a) => <EarlierRow key={a.id} a={a} working={working} onChange={onChange} startOpen={startOpen} />)}</ul>
-        </div>
-      )}
-      {groups.length > 0 && <p className="text-xs text-muted-foreground">The app picks each action by fixed rules from what the data shows happened; the lines marked AI estimate are the AI&apos;s wording. Each says only what your own pages state. {ACTION_KINDS.new_article.label}: {ACTION_KINDS.new_article.who}.</p>}
+      <ActionsBoard actions={actions} situations={situations} scope={mine ? situationId : ""} situationCode={situationCode} working={working} onChange={onChange} />
+      {actions.some(isNewAction) && <p className="text-xs text-muted-foreground">The app picks each action by fixed rules from what the data shows happened; the lines marked AI estimate are the AI&apos;s wording. Each says only what your own pages state. {ACTION_KINDS.new_article.label}: {ACTION_KINDS.new_article.who}.</p>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 # STATUS — The Night Ventures (TNV)
 
 Maintained by Claude at the end of every working session. Framework: "Operating Framework" doc in the Night Ventures Claude project.
-Last updated: 2026-12-09 (Outreach Controls: inboxes, holding-list gate, exclusions; Cal.com event types by title, #150; before that 2026-12-08: Outreach: calls booked from Cal.com, #148; Analytics → Outreach view, #146; before that 2026-12-05: letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
+Last updated: 2026-12-10 (Fan-Out: Scenario tiles, % Named chart, actions board, migration 107; before that 2026-12-09: Outreach Controls: inboxes, holding-list gate, exclusions; Cal.com event types by title, #150; before that 2026-12-08: Outreach: calls booked from Cal.com, #148; Analytics → Outreach view, #146; before that 2026-12-05: letters imported from a company's own site; before that 2026-12-01: Fan-Out: outcomes model stage 3: actions by outcome, in seven kinds; search kind `compare`; every route of a brand named instead).
 
 ## What this is
 TNV is the CMS and control plane for all destination sites (hey-rupert and others). Each company lives at `/company/:companyId/...`. Feature areas:
@@ -40,7 +40,7 @@ There is no CI and no `.github/` folder.
 - With `MERGE_VIA_API = true`, **new articles merge straight to the live branch**. Edits and removals open a PR instead.
 
 ## Data
-- Migrations are in `supabase/migrations/`, numbered 001–106. **002 is missing and 074 is duplicated** (`074_audit_ai_prompts.sql`, `074_cron_runs.sql`). The next migration is **107**. There is no `supabase/config.toml`.
+- Migrations are in `supabase/migrations/`, numbered 001–107. **002 is missing and 074 is duplicated** (`074_audit_ai_prompts.sql`, `074_cron_runs.sql`). The next migration is **108**. There is no `supabase/config.toml`.
 - **Env var names** (values only in Vercel):
   - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
   - Supabase and AI: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
@@ -64,6 +64,8 @@ There is no CI and no `.github/` folder.
 - **Personas** are fixed: by experience `new` (New to this), `knows` (Knows the options), `veteran` (Has done it before); by priority `speed`, `cost`, `quality`, all three at the "Knows the options" level. The AI writes a two-to-three-sentence definition of each from the Situation, the Intent and the comments only: no ICP, no buyer profile, no company material.
 - **Prompts:** styles `polished`, `everyday`, `rough`; the same length for all (admin: 2–3 sentences, 40–70 words). Stored as `form` 'medium' with `persona` and `style`; `sort` = persona × 3 + style. A user's own prompt picks a persona and is read with it. The check before freezing flags `steers`, `lists`, `differs` (advice, never a block).
 - **Earlier format:** a Scenario with no `intent` (F001, F002) keeps its Runs and results, shown by prompt as before. Step 1 shows a notice and the new inputs, pre-filled from Who / Trigger / Goal and Stage; confirming saves them, makes it new-format and clears the Baseline. Its old prompts stay listed, read-only, under "Earlier prompts" until "Write the prompts" replaces them (archived, as they have Runs). There is no data migration.
+- **Page layout (since 2026-12-10):** the landing shows every Scenario as a tile (4 a row; code, name, Intent, one line of description, last run) plus an **Add New** tile (`?s=new`, the only place the new-Scenario form appears), then the company's **actions board**. A Scenario (`?s=<id>`) opens on step 1 inline, a **% Named** chart (`fanOut/NamedChart.jsx`: the own brand's `mentioned` share for the Baseline and every scored Run, the latest as headline with its change from the Baseline and real-move verdict), then steps 2 to 6 as tiles that open modals. An unknown id says the Scenario no longer exists.
+- **Actions board** (`fanOut/ActionsBoard.jsx`): To Do (`status` open, `wip_at` null), WIP (open, `wip_at` set; migration 107), Done, Dismissed. Move by drag or the card's menu; click opens the full action. Filter by Scenario; in step 6 it starts on that Scenario. `action_status` accepts `wip` and any move between columns (closed to closed directly). The engine still merges into and may reword a WIP action but never deletes it (`clearActions`, the `remove` op). `OpenActions.jsx` was removed.
 - **Code:** `lib/fan-out/` holds the logic; all of it except `handler.js` and the fetches in `pages.js` is pure and covered by `tests/fanOut*.test.mjs`.
   - `core.js`: Intents, the six personas and three styles, the name and closeness check, the personas and prompts requests and their parsers, the check before freezing, labels and order of prompts, settings defaults (`DEFAULT_SETTINGS`, including every AI prompt template). A saved template whose fields differ from today's default falls back to the default.
   - `score.js`: Mentioned / First named / Recommended, margins, Real move, mention labels.
