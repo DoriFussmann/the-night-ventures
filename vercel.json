@@ -129,7 +129,11 @@
     },
     {
       "path": "/api/audit-snapshot?action=analytics.outreach.digest",
-      "schedule": "0 0,1 * * *"
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/audit-snapshot?action=analytics.outreach.digest",
+      "schedule": "0 1 * * *"
     }
   ]
 }
