@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { verdict } from "../../../../lib/fan-out/score.js";
-import { runName } from "./Score";
+import { runName as baseName } from "./Score";
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
 
@@ -10,6 +10,7 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "
  * from the Baseline and whether that change is a real move or within noise.
  */
 export default function NamedChart({ score, baselineId, onResults }) {
+  const runName = (run) => (run.id === baselineId ? "Baseline" : baseName(run));
   const [hover, setHover] = useState("");
   const runs = (score?.runs || []).filter((r) => r.score?.runs > 0);
   if (!score) return <p className="text-xs text-muted-foreground">Loading the results…</p>;
@@ -38,7 +39,7 @@ export default function NamedChart({ score, baselineId, onResults }) {
         {onResults && <button type="button" className="ml-auto text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={onResults}>All the results (step 5)</button>}
       </div>
 
-      <div>
+      <div className="max-w-2xl">
         <div className="relative flex h-40 items-end gap-3 border-b border-border pl-8" role="group" aria-label={`% Named by Run: ${rows.map((r) => `${runName(r.run)} ${r.value.pct}%`).join(", ")}`}>
           {/* Recessive grid: 0, 50 and 100%. */}
           {[0, 50, 100].map((g) => (

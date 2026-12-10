@@ -731,7 +731,7 @@ export default function ResultsBlock({ run, results, actions, working, busy, pro
 }
 
 /** An action of the earlier gap reading (one per prompt), shown under "Earlier" as it was. */
-export function EarlierRow({ a, working, onChange, startOpen = false }) {
+export function EarlierRow({ a, working, onChange, startOpen = false, hideStatus = false }) {
   const [open, setOpen] = useState(startOpen);
   const article = a.type === "article";
   return (
@@ -743,11 +743,11 @@ export function EarlierRow({ a, working, onChange, startOpen = false }) {
           <span className={`min-w-0 font-medium ${a.status === "dismissed" ? "text-muted-foreground line-through" : "text-foreground"}`}>{a.title}</span>
         </button>
         <span className="text-muted-foreground">{actionCodes(a).join(", ")}</span>
-        {a.status === "open" && !article && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>}
-        {a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
-        {a.status === "done" && <span className="text-emerald-800">Done {day(a.done_at)}</span>}
-        {a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
-        {a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
+        {!hideStatus && a.status === "open" && !article && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />Done</Button>}
+        {!hideStatus && a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
+        {!hideStatus && a.status === "done" && <span className="text-emerald-800">Done {day(a.done_at)}</span>}
+        {!hideStatus && a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
+        {!hideStatus && a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
       </div>
       {open && (
         <div className="divide-y divide-border/60 border-t border-border px-3 pb-2">
@@ -780,7 +780,7 @@ function AimedAt({ searches }) {
 }
 
 /** One action of the new kinds: what to do, the points, why, the page, the searches, where it comes from. */
-export function ActionEntry({ a, situationCode, working, onChange, startOpen = false }) {
+export function ActionEntry({ a, situationCode, working, onChange, startOpen = false, hideStatus = false }) {
   const { companyId } = useParams();
   const [open, setOpen] = useState(startOpen);
   const [top, setTop] = useState(false);
@@ -799,11 +799,11 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
           {ai && aiChip}
         </button>
         {codes.map((c) => <Chip key={c} tone={c === situationCode ? "border-foreground/30 bg-background text-foreground" : undefined}>{c}</Chip>)}
-        {a.status === "open" && a.type !== "monitor" && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />{done}</Button>}
-        {a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
-        {a.status === "done" && <span className="text-emerald-800">{done} {day(a.done_at)}</span>}
-        {a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
-        {a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
+        {!hideStatus && a.status === "open" && a.type !== "monitor" && <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { status: "done", done_at: new Date().toISOString() })}><Check className="mr-1.5 h-3.5 w-3.5" />{done}</Button>}
+        {!hideStatus && a.status === "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "dismissed" })}>Dismiss</button>}
+        {!hideStatus && a.status === "done" && <span className="text-emerald-800">{done} {day(a.done_at)}</span>}
+        {!hideStatus && a.status === "dismissed" && <span className="text-muted-foreground">Dismissed</span>}
+        {!hideStatus && a.status !== "open" && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={working} onClick={() => onChange(a.id, { status: "open", done_at: null })}>Reopen</button>}
       </div>
       {open && (
         <div className="divide-y divide-border/60 border-t border-border px-3 pb-2">
@@ -872,7 +872,7 @@ export function ActionsBlock({ actions, situations = [], situationId, situationC
             <Button type="button" size="sm" variant={here ? "outline" : "default"} disabled={working || !canWrite} onClick={onWrite}>
               {writing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{here ? "Work them out again" : "Work out the actions"}
             </Button>
-            <span className="text-muted-foreground">{canWrite ? `Works out the actions of ${situationCode || "this Scenario"} from the readings of its latest Run: the app picks them by fixed rules, the AI words them. Needs a current reading of every persona (step 5). Actions in WIP, Done or Dismissed are kept as they are.` : "Actions are worked out for personas. This Scenario was read prompt by prompt, in an earlier format: its actions stay as they were."}</span>
+            <span className="text-muted-foreground">{canWrite ? `Works out the actions of ${situationCode || "this Scenario"} from the readings of its latest Run: the app picks them by fixed rules, the AI words them. Needs a current reading of every persona (step 5). Done and Dismissed actions are kept as they are; WIP actions may be reworded but are never removed.` : "Actions are worked out for personas. This Scenario was read prompt by prompt, in an earlier format: its actions stay as they were."}</span>
           </div>
           {missing.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">

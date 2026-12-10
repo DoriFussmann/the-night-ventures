@@ -85,7 +85,7 @@ export default function ActionsBoard({ actions, situations = [], scope = "", wor
   }, [actions, codeOf]);
   const visible = filter ? actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === filter)) : actions;
   const byCol = Object.fromEntries(COLUMNS.map((c) => [c.key, sortColumn(c.key, visible.filter((a) => columnOf(a) === c.key))]));
-  const live = shown ? actions.find((a) => a.id === shown.id) || shown : null;
+  const live = shown ? actions.find((a) => a.id === shown.id) || null : null; // gone (merged away): the dialog closes
 
   const move = (a, key) => {
     if (!a || columnOf(a) === key) return;
@@ -160,7 +160,7 @@ export default function ActionsBoard({ actions, situations = [], scope = "", wor
                   >{c.label}</button>
                 ))}
               </div>
-              <ul>{isNewAction(live) ? <ActionEntry a={live} situationCode={situationCode} working={working} onChange={onChange} startOpen /> : <EarlierRow a={live} working={working} onChange={onChange} startOpen />}</ul>
+              <ul>{isNewAction(live) ? <ActionEntry a={live} situationCode={situationCode} working={working} onChange={onChange} startOpen hideStatus /> : <EarlierRow a={live} working={working} onChange={onChange} startOpen hideStatus />}</ul>
             </div>
           )}
         </DialogContent>

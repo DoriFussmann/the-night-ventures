@@ -332,6 +332,7 @@ export default function FanOut() {
   const [reminderDays, setReminderDays] = useState(30);
   const stopRef = useRef(false);
   const [modal, setModal] = useState(""); // the step open in the modal
+  const [missing, setMissing] = useState(""); // a Scenario id in the address that does not exist (deleted)
 
   const shownRef = useRef("");
   shownRef.current = currentId;
@@ -377,7 +378,7 @@ export default function FanOut() {
     const loaded = await loadSituation(id);
     // Data that arrives after the user moved to another Scenario is dropped.
     if (shownRef.current !== id) return;
-    if (!loaded.situation) return setData(null);
+    if (!loaded.situation) { setMissing(id); return setData(null); }
     show(loaded);
   }, [show]);
 
@@ -1070,15 +1071,18 @@ export default function FanOut() {
             </section>
           )}
 
-          {currentId && !situation && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading the Scenario…</p>}
+          {currentId && missing === currentId && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This Scenario no longer exists. Go back to All Scenarios.</p>}
+          {currentId && missing !== currentId && situation?.id !== currentId && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading the Scenario…</p>}
 
-          {situation && (
+          {situation && situation.id === currentId && (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="min-w-0 text-base font-medium text-foreground">{situation.code} · {cleanName(situation.title) || "(no name)"}</h2>
                 {INTENTS[situation.intent] && <Chip>{INTENTS[situation.intent].label}</Chip>}
                 {due.includes(situation) && <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Due for a re-run</Chip>}
-                <Button type="button" size="sm" variant="ghost" className="ml-auto" disabled={working} onClick={remove}><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete</Button>
+                <span className="ml-auto" />
+                <CompanySearches key={companyId} companyId={companyId} disabled={working} />
+                <Button type="button" size="sm" variant="ghost" disabled={working} onClick={remove}><Trash2 className="mr-1.5 h-3.5 w-3.5" />Delete</Button>
               </div>
               {busy === "all" && (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
