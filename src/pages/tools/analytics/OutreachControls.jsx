@@ -370,12 +370,15 @@ function Exclusions({ companyId, data, onSaved }) {
   const [name, setName] = useState("");
   const [found, setFound] = useState(null);
   const [ticked, setTicked] = useState({});
+  // Email-only exclusions (from Replies) the user chose to turn into person exclusions.
+  const [upgrade, setUpgrade] = useState({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [applied, setApplied] = useState(null);
 
   const show = (res) => {
     setFound(res);
+    setUpgrade({});
     setTicked(Object.fromEntries(res.results.map((r) => [`${r.where}-${r.id || r.email}`, r.excluded])));
   };
   const keyOf = (r) => `${r.where}-${r.id || r.email}`;
@@ -395,7 +398,7 @@ function Exclusions({ companyId, data, onSaved }) {
   }
 
   const rows = found?.results || [];
-  const exclude = rows.filter((r) => ticked[keyOf(r)] && !r.excluded);
+  const exclude = rows.filter((r) => ticked[keyOf(r)] && (!r.excluded || (r.emailOnly && upgrade[keyOf(r)])));
   const restore = rows.filter((r) => !ticked[keyOf(r)] && r.excluded);
   // The server takes 20 people at a time; rechecks beyond that wait for the next Apply.
   const recheckAll = [...new Set(rows.filter((r) => ticked[keyOf(r)] && stillIn(r)).map((r) => r.excludedBy || r.email))];
@@ -482,6 +485,17 @@ function Exclusions({ companyId, data, onSaved }) {
                       ) : null}
                       {r.excluded && r.excludedBy && r.excludedBy !== r.email ? (
                         <span className="block text-[11px] text-muted-foreground">Same person as {r.excludedBy}</span>
+                      ) : null}
+                      {r.excluded && r.emailOnly ? (
+                        <label className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(upgrade[keyOf(r)])}
+                            disabled={!ticked[keyOf(r)]}
+                            onChange={(e) => setUpgrade((u) => ({ ...u, [keyOf(r)]: e.target.checked }))}
+                          />
+                          Excluded as this address only (from Replies). Exclude the person too
+                        </label>
                       ) : null}
                     </td>
                   </tr>

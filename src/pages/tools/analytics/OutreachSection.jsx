@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, LabelList, Line, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
@@ -10,6 +10,7 @@ import { fmtDate, fmtDay, fmtNum, fmtPct } from "./format";
 import { DataTable, Delta, Pill, Segmented } from "./parts";
 import OutreachControls from "./OutreachControls";
 import OutreachReplies, { ReplyAlertsSetup } from "./OutreachReplies";
+import { labelEvery } from "../../../../lib/analytics/outreach.js";
 
 // Analytics → Outreach: an email campaign as Instantly counts it, in the look of
 // Rupert's Campaign Analytics (a count per card, the rate it is judged by under it,
@@ -25,7 +26,7 @@ const RANGES = [
 
 const DAILY_CONFIG = {
   sent: { label: "Emails sent", color: "hsl(var(--chart-1))" },
-  replied: { label: "Replies", color: "hsl(var(--chart-2))" },
+  cumRate: { label: "Reply rate since start", color: "hsl(var(--chart-2))" },
 };
 
 const TONE_LABEL = { ok: "Healthy", warn: "Watch", bad: "Problem" };
@@ -50,9 +51,9 @@ function Card({ label, value, rate = "", note = "", delta = null, children = nul
   );
 }
 
-function SmallTile({ label, value, sub = "", children = null }) {
+function SmallTile({ label, value, sub = "", children = null, className = "" }) {
   return (
-    <div className="min-w-0 rounded-md border border-border px-3 py-2">
+    <div className={`min-w-0 rounded-md border border-border px-3 py-2 ${className}`}>
       <p className="truncate text-xs text-muted-foreground">{label}</p>
       <div className="flex flex-wrap items-center gap-1.5">
         <p className="text-base font-semibold tabular-nums">{value ?? "—"}</p>
@@ -72,11 +73,10 @@ function Cards({ data }) {
   return (
     <div className="space-y-3">
       {data.previousError ? <p className="text-[11px] text-muted-foreground">Changes not shown: the period before could not be loaded ({data.previousError}).</p> : null}
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label="Sent" value={fmtNum(t.sent)} delta={c.change?.sent} rate="first emails and follow-ups" />
         <Card label="Delivered" value={fmtNum(t.delivered)} delta={c.change?.delivered} rate={`${fmtPct(c.rates.delivered)} of sent`} />
-        <Card label="Opened" value={fmtNum(t.opened)} delta={c.change?.opened} rate={`${fmtPct(c.rates.opened)} of delivered`} note="1" />
-        <Card label="Replied" value={fmtNum(t.replied)} delta={c.change?.replied} rate={`${fmtPct(c.rates.replied)} of delivered`} note="2" />
+        <Card label="Replied" value={fmtNum(t.replied)} delta={c.change?.replied} rate={`${fmtPct(c.rates.replied)} of delivered`} note="1" />
         {data.bookingsError ? (
           <Card label="Calls booked" value="—" rate="Cal.com could not be read" />
         ) : data.bookings ? (
@@ -84,13 +84,14 @@ function Cards({ data }) {
             label="Calls booked"
             value={fmtNum(data.bookings.fromEmail.total)}
             rate={`from email · ${fmtNum(data.bookings.all.total)} booked in all`}
-            note="3"
+            note="2"
           />
         ) : (
-          <Card label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} rate={`${fmtNum(t.interested)} interested`} note="3" />
+          <Card label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} rate={`${fmtNum(t.interested)} interested`} note="2" />
         )}
       </div>
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+      {/* 6 tiles: 2 or 3 columns. 7 (with Cal.com): 2 or 4 columns, the last one wide, so no tile sits alone on a row. */}
+      <div className={`grid gap-3 sm:grid-cols-2 ${data.bookings ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <SmallTile label="New people reached" value={fmtNum(t.newLeads)} sub="first email sent in this period" />
         {data.bookings ? (
           <SmallTile label="Booked per reply" value={fmtPct(t.replied ? data.bookings.fromEmail.total / t.replied : null, 0)} sub={`${fmtNum(t.meetings)} marked Meeting booked in Instantly`} />
@@ -109,9 +110,30 @@ function Cards({ data }) {
           label="Key events from email"
           value={visits?.connected ? fmtNum(visits.keyEvents) : "—"}
           sub="GA4 conversions on those visits"
+          className={data.bookings ? "sm:col-span-2" : ""}
         />
       </div>
     </div>
+  );
+}
+
+/** A number over a bar, only on the points labelEvery keeps (so labels never overlap). */
+function BarLabel({ x, y, width, value, index, show }) {
+  if (!show(index) || !value) return null;
+  return (
+    <text x={Number(x) + Number(width) / 2} y={Number(y) - 4} textAnchor="middle" fontSize={10} className="fill-foreground tabular-nums">
+      {fmtNum(value)}
+    </text>
+  );
+}
+
+/** The cumulative reply rate over a point, as a whole percent (the tooltip has the exact value). */
+function RateLabel({ x, y, value, index, show }) {
+  if (!show(index) || value == null) return null;
+  return (
+    <text x={Number(x)} y={Number(y) - 8} textAnchor="middle" fontSize={10} fill="var(--color-cumRate)" className="tabular-nums">
+      {fmtPct(value, 0)}
+    </text>
   );
 }
 
@@ -121,19 +143,63 @@ function DailyChart({ data }) {
   if (!rows.some((r) => r.sent || r.replied)) {
     return <p className="text-xs text-muted-foreground">Nothing sent in this period.</p>;
   }
+  const show = labelEvery(rows.length);
+  const hasRate = rows.some((r) => r.cumRate != null);
   return (
-    <ChartContainer config={DAILY_CONFIG} className="aspect-auto h-56 w-full">
-      <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+    <ChartContainer config={DAILY_CONFIG} className="aspect-auto h-full min-h-[14rem] w-full">
+      <ComposedChart data={rows} margin={{ top: 22, right: 4, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="date" tickFormatter={fmtDay} tickLine={false} axisLine={false} minTickGap={16} />
         <YAxis yAxisId="left" tickLine={false} axisLine={false} width={36} allowDecimals={false} />
-        <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={28} allowDecimals={false} />
-        <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => fmtDay(p?.[0]?.payload?.date)} />} />
+        {hasRate ? (
+          <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={36} tickFormatter={(v) => fmtPct(v, 0)} domain={[0, "auto"]} />
+        ) : null}
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              labelFormatter={(_, p) => fmtDay(p?.[0]?.payload?.date)}
+              formatter={(value, name, item) => (
+                <div className="flex w-full items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{DAILY_CONFIG[name]?.label || name}</span>
+                  <span className="font-mono font-medium tabular-nums text-foreground">
+                    {name === "cumRate"
+                      ? `${fmtPct(value)} (${fmtNum(item?.payload?.cumReplied)} of ${fmtNum(item?.payload?.cumSent)})`
+                      : fmtNum(value)}
+                  </span>
+                </div>
+              )}
+            />
+          }
+        />
         <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-4 gap-y-1" />} />
-        <Bar yAxisId="left" dataKey="sent" fill="var(--color-sent)" radius={[2, 2, 0, 0]} maxBarSize={36} />
-        <Line yAxisId="right" dataKey="replied" type="monotone" stroke="var(--color-replied)" strokeWidth={2} dot={rows.length <= 31} />
+        <Bar yAxisId="left" dataKey="sent" fill="var(--color-sent)" radius={[2, 2, 0, 0]} maxBarSize={36}>
+          <LabelList dataKey="sent" content={(p) => <BarLabel {...p} show={show} />} />
+        </Bar>
+        {hasRate ? (
+          <Line yAxisId="right" dataKey="cumRate" type="monotone" stroke="var(--color-cumRate)" strokeWidth={2} dot={rows.length <= 31} connectNulls>
+            <LabelList dataKey="cumRate" content={(p) => <RateLabel {...p} show={show} />} />
+          </Line>
+        ) : null}
       </ComposedChart>
     </ChartContainer>
+  );
+}
+
+/** The chart beside the cards: bars sent per day, line the reply rate since the campaigns started. */
+function DailyPanel({ data }) {
+  const cum = data.cumulative;
+  return (
+    <div className="flex h-full min-w-0 flex-col rounded-md border border-border px-3 py-3">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Emails sent per day</p>
+      <p className="text-[11px] text-muted-foreground">Bars: emails sent. Line: replies ÷ emails sent, counted from the campaign&apos;s start.</p>
+      <div className="mt-2 min-h-[14rem] flex-1">
+        <DailyChart data={data} />
+      </div>
+      {data.cumulativeError ? <p className="mt-1 text-[11px] text-muted-foreground">Reply rate not shown: {data.cumulativeError}</p> : null}
+      {cum?.capped ? (
+        <p className="mt-1 text-[11px] text-muted-foreground">The reply rate counts from {fmtDay(cum.from)} {cum.from.slice(0, 4)}: at most 365 days back.</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -142,8 +208,6 @@ const rateCell = (key) => (row) => fmtPct(row[key]);
 const STEP_COLUMNS = [
   { key: "label", label: "Email" },
   { key: "sent", label: "Sent", align: "right", render: (r) => fmtNum(r.sent) },
-  { key: "opened", label: "Opened", align: "right", hint: "People who opened this email at least once.", render: (r) => fmtNum(r.opened) },
-  { key: "openRate", label: "Open rate", align: "right", render: rateCell("openRate") },
   { key: "replied", label: "Replies", align: "right", hint: "People who replied to this email, automatic replies excluded.", render: (r) => fmtNum(r.replied) },
   { key: "replyRate", label: "Reply rate", align: "right", render: rateCell("replyRate") },
   { key: "clicks", label: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
@@ -309,15 +373,11 @@ function Footnotes() {
         before.
       </p>
       <p>
-        <sup className="mr-0.5">1</sup>Opened: people who opened an email at least once, each email in the sequence counted separately, out of delivered
-        emails. Opens come from a tiny image in the email, so they are an estimate: some email apps block it, and some (Apple Mail) load it on their own.
-      </p>
-      <p>
-        <sup className="mr-0.5">2</sup>Replied: people who replied, each email counted separately, out of delivered emails. Automatic replies such as
+        <sup className="mr-0.5">1</sup>Replied: people who replied, each email counted separately, out of delivered emails. Automatic replies such as
         out-of-office notes are not counted.
       </p>
       <p>
-        <sup className="mr-0.5">3</sup>With Cal.com connected: calls booked in the period (cancelled and rescheduled-away bookings not counted) whose
+        <sup className="mr-0.5">2</sup>With Cal.com connected: calls booked in the period (cancelled and rescheduled-away bookings not counted) whose
         booker is a lead in these campaigns, works at the same company as one, or arrived through a link tagged with the campaign&apos;s utm_source.
         A rescheduled call counts once, in the period its new booking was made. Without it: leads marked Meeting booked in Instantly, which only moves when someone sets that status there.
       </p>
@@ -568,11 +628,7 @@ export default function OutreachSection({ companyId }) {
   const campaignNames = Object.fromEntries((data?.campaigns || []).map((c) => [c.id, c.name]));
   const replyCampaigns = setup.campaignIds.map((id) => ({ id, name: campaignNames[id] || "" }));
   const dim = loading ? "pointer-events-none space-y-6 opacity-60 transition-opacity" : "space-y-6 transition-opacity";
-  const replies = (
-    <Section title="Replies" description="Every reply to these campaigns, across all sending inboxes, newest first.">
-      <OutreachReplies companyId={companyId} campaigns={replyCampaigns} />
-    </Section>
-  );
+  const replies = <OutreachReplies companyId={companyId} campaigns={replyCampaigns} />;
 
   return (
     <div className="space-y-6">
@@ -601,7 +657,14 @@ export default function OutreachSection({ companyId }) {
 
       {setup.configured && data ? (
         <div className={dim} aria-busy={loading}>
-          <Cards data={data} />
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="min-w-0 lg:col-span-2">
+              <Cards data={data} />
+            </div>
+            <div className="min-w-0">
+              <DailyPanel data={data} />
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -610,10 +673,6 @@ export default function OutreachSection({ companyId }) {
 
       {setup.configured && data ? (
         <div className={dim} aria-busy={loading}>
-          <Section title="Emails sent per day" description="First emails and follow-ups, with the replies that came in each day.">
-            <DailyChart data={data} />
-          </Section>
-
           <Section title="Calls booked" description="Cal.com bookings made in the period, and which came from these emails.">
             <Bookings data={data} />
           </Section>

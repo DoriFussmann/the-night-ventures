@@ -2,29 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { privateHost, publicBase } from '../lib/analytics/outreachRepliesServer.js'
 import {
-  ALERT_LIST_MAX,
-  ALERT_OVERLAP_MS,
   addressOf,
   HOOK_GAP_MS,
-  alertSince,
-  alertWindowStart,
   hookDecision,
   hookWaitMs,
-  nextCheckedAt,
   bodyText,
-  buildAlertEmail,
   clip,
   escapeHtml,
   htmlToText,
-  isRealReply,
   keepReplies,
+  nameOf,
   normalizeAlertEmail,
-  normalizeCursor,
-  pickAlerts,
   retrySeconds,
   shapeReply,
   shapeThread,
-  sortReplies,
 } from '../lib/analytics/outreachReplies.js'
 
 const MINE = '019942fb-7278-768d-8148-8d9a988a2db2'
@@ -56,6 +47,7 @@ test('shapeReply: the row the list shows', () => {
     threadId: 't1',
     campaignId: MINE,
     from: 'ada@acme.com',
+    fromName: 'Ada Lovelace',
     lead: 'ada@acme.com',
     inbox: 'sales@send.co',
     subject: 'Re: Quick question',
@@ -111,42 +103,6 @@ test('keepReplies: fails closed when no email says its campaign or type', () => 
   assert.equal(keepReplies([email()], []).kept.length, 0)
 })
 
-test('isRealReply / sortReplies', () => {
-  assert.equal(isRealReply({ auto: false }), true)
-  assert.equal(isRealReply({ auto: true }), false)
-  const sorted = sortReplies([
-    { id: 'b', at: '2026-12-01T00:00:00.000Z' },
-    { id: 'a', at: '2026-12-03T00:00:00.000Z' },
-    { id: 'c', at: '2026-12-01T00:00:00.000Z' },
-  ])
-  assert.deepEqual(
-    sorted.map((r) => r.id),
-    ['a', 'b', 'c']
-  )
-})
-
-test('pickAlerts: real replies in the window, newest first, once each', () => {
-  const rows = [
-    shapeReply(email({ id: 'old', timestamp_created: '2026-12-09T08:00:00.000Z' })),
-    shapeReply(email({ id: 'new1', timestamp_created: '2026-12-09T10:00:00.000Z' })),
-    shapeReply(email({ id: 'new2', timestamp_created: '2026-12-09T11:00:00.000Z' })),
-    shapeReply(email({ id: 'new2', timestamp_created: '2026-12-09T11:00:00.000Z' })),
-    shapeReply(email({ id: 'auto', is_auto_reply: 1 })),
-    shapeReply(email({ id: 'notime', timestamp_created: null, timestamp_email: null })),
-  ]
-  assert.deepEqual(
-    pickAlerts(rows, '2026-12-09T09:00:00.000Z').map((r) => r.id),
-    ['new2', 'new1']
-  )
-  assert.deepEqual(pickAlerts(rows, ''), [])
-})
-
-test('alertWindowStart: last check minus the overlap', () => {
-  assert.equal(alertWindowStart('2026-12-09T10:00:00.000Z'), new Date(Date.parse('2026-12-09T10:00:00.000Z') - ALERT_OVERLAP_MS).toISOString())
-  const now = new Date('2026-12-09T12:00:00.000Z')
-  assert.equal(alertWindowStart(null, now), '2026-12-09T11:50:00.000Z')
-})
-
 test('normalizeAlertEmail', () => {
   assert.equal(normalizeAlertEmail(''), '')
   assert.equal(normalizeAlertEmail('  '), '')
@@ -154,33 +110,6 @@ test('normalizeAlertEmail', () => {
   for (const bad of ['nope', 'a@b', 'a b@c.co', 'a@b.co, c@d.co', 'x<a@b.co>', `${'a'.repeat(320)}@b.co`]) {
     assert.throws(() => normalizeAlertEmail(bad), /not an email address/, bad)
   }
-})
-
-test('buildAlertEmail: escapes everything from the reply, cuts previews, lists 20 then "and N more"', () => {
-  const evil = shapeReply(
-    email({
-      id: 'x',
-      subject: '<script>alert(1)</script>',
-      lead: 'a@acme.com',
-      content_preview: `<img src=x onerror=alert(1)> "quoted" & ${'y'.repeat(800)}`,
-    })
-  )
-  const one = buildAlertEmail({ companyName: 'Rupert & Co', replies: [evil], link: 'https://tnv.example/company/1/analytics?view=outreach' })
-  assert.ok(one.subject.startsWith('New reply from a@acme.com: <script>'))
-  assert.ok(!one.html.includes('<script>'))
-  assert.ok(!one.html.includes('<img'))
-  assert.ok(one.html.includes('&lt;script&gt;'))
-  assert.ok(one.html.includes('&quot;quoted&quot; &amp;'))
-  assert.ok(one.html.includes('Rupert &amp; Co'))
-  assert.ok(one.text.includes('https://tnv.example/company/1/analytics?view=outreach'))
-  const quoted = one.text.split('\n').find((l) => l.startsWith('"<img'))
-  assert.ok(quoted && quoted.length <= 402)
-
-  const many = Array.from({ length: 25 }, (_, i) => shapeReply(email({ id: `r${i}`, lead: `p${i}@acme.com` })))
-  const mail = buildAlertEmail({ companyName: 'Rupert', replies: many, link: 'https://tnv.example/x' })
-  assert.equal(mail.subject, "25 new replies to Rupert's outreach")
-  assert.ok(mail.text.includes('And 5 more.'))
-  assert.equal((mail.html.match(/<li /g) || []).length, ALERT_LIST_MAX)
 })
 
 test('escapeHtml / clip / addressOf', () => {
@@ -235,14 +164,6 @@ test('shapeThread: this campaign only, oldest first, sent vs received, scheduled
   assert.deepEqual(shapeThread(items, ''), [])
 })
 
-test('normalizeCursor: start all, keep only chosen campaigns, refuse junk', () => {
-  assert.deepEqual(normalizeCursor(null, [MINE, OTHER]), { [MINE]: '', [OTHER]: '' })
-  assert.deepEqual(normalizeCursor({ [MINE]: 'abc', 'not-ours': 'x' }, [MINE, OTHER]), { [MINE]: 'abc' })
-  assert.deepEqual(normalizeCursor({}, [MINE]), {})
-  assert.throws(() => normalizeCursor('abc', [MINE]), /cursor/)
-  assert.throws(() => normalizeCursor({ [MINE]: 5 }, [MINE]), /cursor/)
-})
-
 test('retrySeconds', () => {
   assert.equal(retrySeconds('12'), 12)
   assert.equal(retrySeconds('1.2'), 2)
@@ -270,19 +191,6 @@ test('htmlToText: hostile input stays linear', () => {
   const t = Date.now()
   for (const x of ['<script>'.repeat(30000), '<!--'.repeat(70000), '<a x="'.repeat(40000), '<style>'.repeat(40000)]) htmlToText(x)
   assert.ok(Date.now() - t < 2000)
-})
-
-test('alertSince: never before alerts were turned on', () => {
-  const now = new Date('2026-12-09T12:00:00.000Z')
-  assert.equal(alertSince('2026-12-09T11:00:00.000Z', null, now), '2026-12-09T10:50:00.000Z')
-  assert.equal(alertSince('2026-12-09T11:00:00.000Z', '2026-12-09T10:55:00.000Z', now), '2026-12-09T10:55:00.000Z')
-  assert.equal(alertSince('2026-12-09T11:00:00.000Z', '2026-12-01T00:00:00.000Z', now), '2026-12-09T10:50:00.000Z')
-})
-
-test('nextCheckedAt: a cut-short listing holds the check point at the newest reply read', () => {
-  assert.equal(nextCheckedAt('2026-12-09T12:00:00.000Z'), '2026-12-09T12:00:00.000Z')
-  assert.equal(nextCheckedAt('2026-12-09T12:00:00.000Z', ['2026-12-09T11:30:00.000Z', '2026-12-09T11:40:00.000Z']), '2026-12-09T11:30:00.000Z')
-  assert.equal(nextCheckedAt('2026-12-09T12:00:00.000Z', ['junk']), '2026-12-09T12:00:00.000Z')
 })
 
 test('webhook bursts: run now, wait for the claimed slot, or skip', () => {
@@ -316,12 +224,9 @@ test('privateHost / publicBase refuse local, private and IPv6 literal hosts', ()
   }
 })
 
-test('buildAlertEmail: shows each reply\'s campaign when names are given', () => {
-  const r1 = shapeReply(email({ id: 'a' }))
-  const r2 = shapeReply(email({ id: 'b', campaign_id: OTHER }))
-  const mail = buildAlertEmail({ companyName: 'R', replies: [r1, r2], link: 'https://x.example', campaignNames: { [MINE]: 'Spring <test>', [OTHER]: 'Autumn' } })
-  assert.ok(mail.text.includes('campaign Spring <test>'))
-  assert.ok(mail.text.includes('campaign Autumn'))
-  assert.ok(mail.html.includes('campaign Spring &lt;test&gt;'))
-  assert.ok(!buildAlertEmail({ replies: [r1], link: 'https://x.example' }).text.includes('campaign '))
+test('nameOf: the display name of "Name <address>"', () => {
+  assert.equal(nameOf('Ada Lovelace <ada@acme.com>'), 'Ada Lovelace')
+  assert.equal(nameOf('"Lovelace, Ada" <ada@acme.com>'), 'Lovelace, Ada')
+  assert.equal(nameOf('ada@acme.com'), '')
+  assert.equal(nameOf(''), '')
 })

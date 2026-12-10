@@ -126,6 +126,14 @@
     {
       "path": "/api/publish-schedule",
       "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/audit-snapshot?action=analytics.outreach.digest",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/audit-snapshot?action=analytics.outreach.digest",
+      "schedule": "0 1 * * *"
     }
   ]
 }

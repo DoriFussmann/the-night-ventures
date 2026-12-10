@@ -155,6 +155,8 @@ export function Pill({ children, tone = "muted" }) {
     bad: "bg-red-500/10 text-red-700 dark:text-red-300",
     warn: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
     info: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+    // Solid: white on the info blue, readable in light and dark.
+    strong: "bg-sky-700 text-white",
   };
   return (
     <span className={cn("inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium", tones[tone])}>

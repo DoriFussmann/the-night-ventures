@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import {
   bounceTone,
   buildCards,
+  CUMULATIVE_MAX_DAYS,
+  cumulativeCapped,
+  cumulativeFrom,
+  labelEvery,
+  withCumulative,
   normalizeCampaignIds,
   normalizeUtmSource,
   rangeWindow,
@@ -221,4 +226,53 @@ test('companyDomain: regional and ISP mail says nothing either', () => {
     assert.equal(companyDomain(`x@${d}`), '', d)
   }
   assert.equal(companyDomain('x@acme.co.uk'), 'acme.co.uk')
+})
+
+test('withCumulative: totals from the campaign start, not the range start', () => {
+  const all = [
+    { day: '2026-12-01', sent: 10, replied: 1 },
+    { day: '2026-12-02', sent: 0, replied: 0 },
+    { day: '2026-12-03', sent: 20, replied: 1 },
+    { day: '2026-12-05', sent: 10, replied: 2 },
+  ]
+  const range = [{ day: '2026-12-04', sent: 0 }, { day: '2026-12-05', sent: 10 }, { day: '2026-12-06', sent: 0 }]
+  const out = withCumulative(range, [...all].reverse())
+  assert.deepEqual(
+    out.map((r) => [r.day, r.cumSent, r.cumReplied]),
+    [
+      ['2026-12-04', 30, 2],
+      ['2026-12-05', 40, 4],
+      ['2026-12-06', 40, 4],
+    ]
+  )
+  assert.equal(out[1].cumRate, 0.1)
+  assert.equal(out[1].sent, 10, 'range fields kept')
+  assert.equal(withCumulative([{ day: '2026-11-30' }], all)[0].cumRate, null, 'nothing sent yet')
+})
+
+test('cumulativeFrom / cumulativeCapped: 365 days back at most', () => {
+  assert.equal(CUMULATIVE_MAX_DAYS, 365)
+  assert.equal(cumulativeFrom('2026-12-08'), '2025-12-09')
+  const from = '2025-12-09'
+  assert.equal(cumulativeCapped(['2026-01-05', ''], [], from), false)
+  assert.equal(cumulativeCapped(['2025-06-01', '2026-01-05'], [], from), true)
+  // Creation dates unknown: capped when sending already ran on the first day read.
+  assert.equal(cumulativeCapped(['', ''], [{ day: from, sent: 3 }], from), true)
+  assert.equal(cumulativeCapped([], [{ day: from, sent: 0 }, { day: '2026-02-01', sent: 3 }], from), false)
+})
+
+test('labelEvery: all up to 14 points, else every Nth counted back from the latest', () => {
+  const seven = labelEvery(7)
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(seven), [true, true, true, true, true, true, true])
+  const fourteen = labelEvery(14)
+  assert.equal(Array.from({ length: 14 }, (_, i) => i).filter(fourteen).length, 14)
+  const thirty = labelEvery(30)
+  const shown = Array.from({ length: 30 }, (_, i) => i).filter(thirty)
+  assert.equal(shown.length, 10)
+  assert.equal(shown[shown.length - 1], 29)
+  assert.ok(shown.every((i, k) => k === 0 || i - shown[k - 1] === 3))
+  const year = labelEvery(365)
+  assert.ok(Array.from({ length: 365 }, (_, i) => i).filter(year).length <= 14)
+  assert.equal(labelEvery(30)(30), false)
+  assert.equal(labelEvery(0)(0), false)
 })
