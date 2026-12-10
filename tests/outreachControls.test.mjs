@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   chunk,
   emailOnlyFor,
+  mergeExclusionRow,
   excludedBy,
   exclusionRow,
   holdingListName,
@@ -373,4 +374,20 @@ test('isExcluded: regional free mail and placeholder names never match by name',
   assert.equal(isExcluded({ email: 'john.smith@hotmail.co.uk', first_name: 'J', last_name: 'S' }, saved), true)
   const dots = [{ email: 'a@acme.com', first_name: 'John', last_name: '.', company_domain: 'acme.com' }]
   assert.equal(isExcluded({ email: 'b@acme.com', first_name: 'John', last_name: '.' }, dots), false)
+})
+
+test('mergeExclusionRow: a saved row is never blanked or downgraded', () => {
+  const saved = { email: 'ada@acme.com', first_name: 'Ada', last_name: 'Lovelace', company_name: 'Acme', company_domain: 'acme.com', email_only: false, created_by: 'u1' }
+  const blank = { email: 'ada@acme.com', first_name: '', last_name: '', company_name: '', company_domain: 'acme.com' }
+  // Email-only over a person row: names untouched, stays a person row, author kept.
+  assert.deepEqual(mergeExclusionRow(saved, blank, { emailOnly: true }), { ...saved })
+  // Email-only over an email-only row: stays email-only, names untouched.
+  assert.equal(mergeExclusionRow({ ...saved, email_only: true }, { ...blank, first_name: 'X' }, { emailOnly: true }).first_name, 'Ada')
+  assert.equal(mergeExclusionRow({ ...saved, email_only: true }, blank, { emailOnly: true }).email_only, true)
+  // Manual with blank values keeps the saved ones; non-empty ones win; upgrades; author only replaced by a real user.
+  const manual = mergeExclusionRow({ ...saved, email_only: true }, { ...blank, company_name: 'Acme Ltd' }, { userId: null })
+  assert.deepEqual(manual, { ...saved, company_name: 'Acme Ltd', email_only: false, created_by: 'u1' })
+  assert.equal(mergeExclusionRow(saved, blank, { userId: 'u2' }).created_by, 'u2')
+  // No saved row: the new values.
+  assert.deepEqual(mergeExclusionRow(null, blank, { emailOnly: true }), { ...blank, email_only: true, created_by: null })
 })

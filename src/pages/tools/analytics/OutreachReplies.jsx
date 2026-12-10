@@ -6,7 +6,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorLine, Loading } from "@/components/SectionBlocks";
 import {
-  applyOutreachExclusions,
   excludeOutreachThreads,
   getOutreachTriage,
   moveOutreachThread,
@@ -16,7 +15,6 @@ import {
 } from "./api";
 import { fmtDate, fmtNum } from "./format";
 import { Pill } from "./parts";
-import { ApplyResult } from "./OutreachControls";
 
 // Analytics → Outreach → Replies: a daily triage the CEO can empty. Every reply to the
 // company's saved campaigns, one row per person and campaign, sorted by AI into
@@ -87,8 +85,8 @@ function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove, onExclu
             {row.excludedEarlier ? <Pill>Excluded earlier</Pill> : null}
             {row.notExcludedYet ? <Pill tone="warn">Not excluded yet</Pill> : null}
             {row.excludeError ? (
-              <span title={row.excludeError}>
-                <Pill tone="bad">{row.excludeGaveUp ? "Exclude failed — stopped retrying" : "Exclude failed — will retry"}</Pill>
+              <span title={`${row.excludeError}. New leads with this address are still kept out wherever it is on the excluded list.`}>
+                <Pill tone="bad">{row.excludeGaveUp ? "Not confirmed gone — stopped retrying" : "Not confirmed gone — will retry"}</Pill>
               </span>
             ) : null}
           </span>
@@ -126,18 +124,24 @@ function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove, onExclu
   );
 }
 
+/** What "Exclude this address" did, said plainly (per address: excluded, not confirmed, not reached). */
 function ExcludeResult({ result }) {
   if (!result) return null;
-  // Same report as Controls → Exclude people: only "confirmed deleted" when Instantly was checked again.
-  return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium">Excluded from this campaign.</p>
-      <ApplyResult applied={result} />
-    </div>
-  );
+  const r = (result.results || [])[0];
+  if (!r) return null;
+  const text =
+    r.outcome === "excluded"
+      ? "Excluded: this address is on the excluded list of every campaign here, and Instantly confirmed its leads are gone."
+      : r.outcome === "already"
+        ? "This address was already excluded."
+        : r.outcome === "left"
+          ? "Not started: not enough time left. Try again."
+          : `Not confirmed: ${r.error || "the exclusion failed"}`;
+  return <p className={`text-xs ${r.outcome === "excluded" || r.outcome === "already" ? "" : "text-destructive"}`}>{text}</p>;
 }
 
 function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onResolve, resolving }) {
+  // Address-only exclusion across the saved campaigns (the same action as the row button).
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -172,12 +176,10 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
     setBusy(true);
     setExcludeError("");
     try {
-      const res = await applyOutreachExclusions(companyId, data.campaignId, {
-        exclude: [{ email: data.lead, firstName: "", lastName: "", companyName: "" }],
-        restore: [],
-        recheck: [],
-      });
+      const res = await excludeOutreachThreads(companyId, [{ campaignId: row.campaignId, leadEmail: row.lead }]);
       setExcluded(res);
+      const updated = (res.results || [])[0]?.row;
+      if (updated) onRow(updated);
       setConfirming(false);
     } catch (err) {
       setExcludeError(err?.message || "Could not exclude");
@@ -186,9 +188,7 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
     }
   }
 
-  const autoExcluded = Boolean(row?.excluded);
-  // Exclusions on this page are per campaign; the Replies exclusion is of the address everywhere.
-  const alreadyExcluded = Boolean(data?.excluded || excluded || autoExcluded);
+  const addressExcluded = Boolean(row?.excluded);
 
   return (
     <Dialog open={Boolean(row)} onOpenChange={onOpenChange}>
@@ -244,14 +244,13 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
                   Answer in Instantly
                 </a>
               </Button>
-              {alreadyExcluded ? (
+              {addressExcluded ? (
                 <Button type="button" size="sm" variant="ghost" disabled>
-                  {autoExcluded && !excluded ? "Address excluded" : "Already excluded"}
-                  {data.excludedBy && data.excludedBy !== data.lead ? ` (as ${data.excludedBy})` : ""}
+                  Address excluded
                 </Button>
               ) : confirming ? (
                 <>
-                  <span className="text-xs">Exclude {data.lead} from this campaign for good?</span>
+                  <span className="text-xs">Exclude {row.lead} from every campaign here for good?</span>
                   <Button type="button" size="sm" variant="destructive" onClick={exclude} disabled={busy}>
                     {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
                     Yes, exclude
@@ -261,20 +260,30 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
                   </Button>
                 </>
               ) : (
-                <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(true)} disabled={!data.lead}>
-                  Exclude this person
+                <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(true)} disabled={!row?.lead}>
+                  Exclude this address
                 </Button>
               )}
             </div>
-            {confirming ? (
+            {!addressExcluded && data.excluded ? (
               <p className="text-[11px] text-muted-foreground">
-                Their leads are deleted from the campaign and its holding list, and they are never sent this campaign again. You can let them back in
-                from Controls.
+                Already excluded from this campaign in Controls{data.excludedBy && data.excludedBy !== data.lead ? ` (as ${data.excludedBy})` : ""}.
               </p>
             ) : null}
+            {confirming ? (
+              <p className="text-[11px] text-muted-foreground">
+                Only this address: its leads are deleted from every campaign here and their holding lists, and it is never sent these campaigns
+                again. You can let it back in from Controls.
+              </p>
+            ) : null}
+            <p className="text-[11px] text-muted-foreground">
+              To exclude the person at every address they use, use Controls → Exclude people.
+            </p>
             {row?.excludeError ? (
               <p className="text-xs text-destructive">
-                Excluding this address failed{row.excludeGaveUp ? " and is no longer retried automatically" : " (retried automatically later)"}: {row.excludeError}
+                {row.excludeError}
+                {row.excludeGaveUp ? " No longer retried automatically." : " Retried automatically later."} New leads with this address are still kept out
+                wherever it is on the excluded list.
               </p>
             ) : null}
             {row?.notExcludedYet ? (

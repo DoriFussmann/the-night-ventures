@@ -9,6 +9,7 @@ const { encrypt } = await import('../lib/company-logins/crypto.js')
 const { applyExclusions } = await import('../lib/analytics/outreachControlsServer.js')
 const { syncThreads, excludeThreads, runDigests, syncOrder, BODY_RESERVE, EMAILS_CALLS_PER_RUN } = await import('../lib/analytics/outreachTriageServer.js')
 const { REASON_CONFLICT, REASON_FAILED, CLASS_ATTEMPTS_MAX } = await import('../lib/analytics/outreachTriage.js')
+const { isExcluded, splitHolding } = await import('../lib/analytics/outreachControls.js')
 
 const CO = '11111111-1111-4111-8111-111111111111'
 const C1 = '019942fb-7278-768d-8148-8d9a988a2db2'
@@ -20,7 +21,7 @@ function source(over = {}) {
     company_id: CO,
     api_key_enc: encrypt('k'.repeat(30)),
     campaign_ids: [C1],
-    triage_synced: {},
+    triage_synced: { started: { [C1]: START, [C2]: START } },
     triage_started_at: START,
     holding_lists: {},
     alert_email: 'ceo@x.co',
@@ -259,7 +260,7 @@ test('runDigests: a failed send is retried once within the run; the date is clai
   const log = fakeNet({ resend: (n) => n > 1 })
   const svc = db({
     threads: [{ ...THREAD_DEFAULTS, company_id: CO, campaign_id: C1, lead_email: 'a@x.co', last_email_id: 'e1', last_reply_at: '2026-12-09T10:00:00.000Z', class: 'interest', classified_email_id: 'e1', class_reason: 'Wants a call' }],
-    source: { triage_synced: { [C1]: '2026-12-10T01:00:00.000Z' } },
+    source: { triage_synced: { [C1]: '2026-12-10T01:00:00.000Z', started: { [C1]: START } } },
   })
   const now = new Date('2026-12-10T01:10:00.000Z')
   const res = await runDigests(svc, { now, retryMs: 10 })
@@ -270,4 +271,133 @@ test('runDigests: a failed send is retried once within the run; the date is clai
   assert.equal(again.results[0].skipped, 'already sent today')
   assert.equal(log.sends, 2)
   delete process.env.RESEND_API_KEY
+})
+
+// --- round 3 -----------------------------------------------------------------------------------
+
+test('BLOCKER: an email-only exclusion never blanks a person row; the same person elsewhere stays held back', async () => {
+  const leads = []
+  fakeNet({ leads })
+  const svc = db({
+    exclusions: [
+      { company_id: CO, campaign_id: C1, email: 'ada@acme.com', first_name: 'Ada', last_name: 'Lovelace', company_name: 'Acme', company_domain: 'acme.com', email_only: false, created_by: 'u1' },
+    ],
+  })
+  await applyExclusions(svc, CO, { campaignId: C1, exclude: [{ email: 'ada@acme.com' }] }, null, { emailOnly: true })
+  const row = svc.db.outreach_exclusions[0]
+  assert.equal(svc.db.outreach_exclusions.length, 1)
+  assert.deepEqual(
+    [row.first_name, row.last_name, row.company_name, row.company_domain, row.email_only, row.created_by],
+    ['Ada', 'Lovelace', 'Acme', 'acme.com', false, 'u1']
+  )
+  const other = { id: '9', email: 'ada.love@acme.com', first_name: 'Ada', last_name: 'Lovelace' }
+  assert.equal(isExcluded(other, svc.db.outreach_exclusions), true)
+  assert.equal(splitHolding([other], svc.db.outreach_exclusions).heldBack.length, 1)
+  // A manual exclusion from the browser with empty names does not blank it either.
+  await applyExclusions(svc, CO, { campaignId: C1, exclude: [{ email: 'ada@acme.com', firstName: '', lastName: '' }] }, null)
+  assert.equal(svc.db.outreach_exclusions[0].last_name, 'Lovelace')
+  assert.equal(svc.db.outreach_exclusions[0].created_by, 'u1')
+})
+
+const noRow = (lead, over = {}) => ({
+  ...THREAD_DEFAULTS,
+  company_id: CO,
+  campaign_id: C1,
+  lead_email: lead,
+  last_email_id: 'e1',
+  last_reply_at: '2026-12-09T10:00:00.000Z',
+  class: 'no_interest',
+  ai_class: 'no_interest',
+  ai_confident: true,
+  classified_email_id: 'e1',
+  ...over,
+})
+
+test('per-campaign start: a campaign added later keeps its older certain "no"s for the CEO', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test'
+  const log = fakeNet({ leads: [lead(1, 'a@x.co', 'A', 'B')] })
+  const svc = db({ source: { triage_synced: { started: { [C1]: '2026-12-09T11:00:00.000Z' } } }, threads: [noRow('a@x.co')] })
+  const res = await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  assert.equal(res.excluded, 0)
+  assert.equal(log.deleted.length, 0)
+  assert.equal(res.threads[0].excluded_at, null)
+  // A campaign seen for the first time gets its start now.
+  const svc2 = db({ source: { campaign_ids: [C1, C2], triage_synced: { started: { [C1]: START } } } })
+  await syncThreads(svc2, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  const started = svc2.db.outreach_sources[0].triage_synced.started
+  assert.equal(started[C1], START)
+  assert.equal(started[C2], '2026-12-09T12:00:00.000Z')
+})
+
+test('the row is read again right before deleting (another run moved it meanwhile)', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test'
+  const log = fakeNet({ leads: [lead(1, 'a@x.co', 'A', 'B')] })
+  let reads = 0
+  const svc = db({ threads: [noRow('a@x.co')] })
+  const from = svc.from
+  svc.from = (table) => {
+    const q = from(table)
+    if (table !== 'outreach_reply_threads') return q
+    const maybe = q.maybeSingle
+    q.maybeSingle = () => {
+      reads += 1
+      // The CEO moved it between the candidate list and the delete.
+      const row = svc.db.outreach_reply_threads[0]
+      row.class = 'interest'
+      row.class_manual = true
+      return maybe()
+    }
+    return q
+  }
+  const res = await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  assert.ok(reads >= 1)
+  assert.equal(res.excluded, 0)
+  assert.equal(log.deleted.length, 0)
+})
+
+test('running out of time is not a failed attempt; an unconfirmed result is not tagged excluded', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test'
+  // Two campaigns need 16 s; 12 s is not enough to start.
+  fakeNet({ leads: [lead(1, 'a@x.co', 'A', 'B')] })
+  const svc = db({ source: { campaign_ids: [C1, C2] }, threads: [noRow('a@x.co')] })
+  await syncThreads(svc, CO, { budgetMs: 12000, now: new Date('2026-12-09T12:00:00.000Z') })
+  const t = svc.db.outreach_reply_threads[0]
+  assert.equal(t.excluded_at, null)
+  assert.equal(t.exclude_attempts, 0)
+  assert.equal(t.exclude_error, '')
+
+  // The lead is still found after the delete (Instantly did not remove it): saved, but not tagged.
+  const leads = [lead(1, 'a@x.co', 'A', 'B')]
+  const net = fakeNet({ leads })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    const res = await realFetch(url, init)
+    if ((init.method || 'GET') === 'DELETE') leads.push(lead(1, 'a@x.co', 'A', 'B'))
+    return res
+  }
+  const svc2 = db({ threads: [noRow('a@x.co')] })
+  const res = await syncThreads(svc2, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  const t2 = svc2.db.outreach_reply_threads[0]
+  assert.equal(res.excludeFailed, 1)
+  assert.equal(t2.excluded_at, null)
+  assert.match(t2.exclude_error, /On the excluded list, but not confirmed gone/)
+  assert.equal(t2.exclude_attempts, 1)
+  assert.equal(svc2.db.outreach_exclusions.length, 1, 'the exclusion row is saved')
+  assert.ok(net.deleted.length >= 1)
+})
+
+test('excludeThreads: a bad item is reported and the others still run', async () => {
+  fakeNet({ leads: [lead(1, 'a@x.co', 'A', 'B')] })
+  const svc = db({ threads: [noRow('a@x.co', { last_reply_at: '2026-12-08T10:00:00.000Z' })] })
+  const out = await excludeThreads(svc, CO, {
+    items: [
+      { campaignId: C1, leadEmail: 'nobody@x.co' },
+      { campaignId: 'not-a-campaign', leadEmail: 'a@x.co' },
+      { campaignId: C1, leadEmail: 'a@x.co' },
+    ],
+  })
+  assert.deepEqual(out.results.map((r) => r.outcome), ['failed', 'failed', 'excluded'])
+  assert.match(out.results[0].error, /not found/)
+  assert.equal(out.excluded, 1)
+  assert.equal(out.failed, 2)
 })
