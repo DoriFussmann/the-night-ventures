@@ -7,6 +7,7 @@ import { ErrorLine, Loading } from "@/components/SectionBlocks";
 import { applyOutreachExclusions, getOutreachReplies, getOutreachReply, saveOutreachAlerts } from "./api";
 import { fmtDate, fmtNum, fmtPct } from "./format";
 import { Pill } from "./parts";
+import { ApplyResult } from "./OutreachControls";
 
 // Analytics → Outreach → Replies: every reply to the company's saved campaigns, across
 // all sending inboxes, read from Instantly. Read-only: nothing here marks mail read or
@@ -57,21 +58,11 @@ function ReplyRow({ row, campaignName, onOpen }) {
 
 function ExcludeResult({ result }) {
   if (!result) return null;
-  const parts = [
-    result.deleted ? `${fmtNum(result.deleted)} lead${result.deleted === 1 ? "" : "s"} deleted in Instantly` : "No lead of theirs was found in Instantly",
-    result.confirmedGone ? `${fmtNum(result.confirmedGone)} confirmed gone` : "",
-    result.deleteFailed ? `${fmtNum(result.deleteFailed)} could not be deleted` : "",
-    result.lookupFailed ? "the lookup failed" : "",
-  ].filter(Boolean);
+  // Same report as Controls → Exclude people: only "confirmed deleted" when Instantly was checked again.
   return (
-    <div className="space-y-0.5 text-xs">
-      <p className="font-medium text-emerald-700 dark:text-emerald-300">Excluded from this campaign.</p>
-      <p className="text-muted-foreground">{parts.join(" · ")}.</p>
-      {(result.errors || []).map((e) => (
-        <p key={e} className="text-destructive">
-          {e}
-        </p>
-      ))}
+    <div className="space-y-1">
+      <p className="text-xs font-medium">Excluded from this campaign.</p>
+      <ApplyResult applied={result} />
     </div>
   );
 }
@@ -209,7 +200,8 @@ export default function OutreachReplies({ companyId, campaigns }) {
   const [campaignId, setCampaignId] = useState("");
   const [includeAuto, setIncludeAuto] = useState(false);
   const [rows, setRows] = useState([]);
-  const [cursor, setCursor] = useState(null);
+  // The next page, tagged with the filter it belongs to; never sent for another filter.
+  const [page, setPage] = useState(null); // { filter: string, cursor: object } | null
   const [autoHidden, setAutoHidden] = useState(0);
   const [loading, setLoading] = useState(""); // "" | "load" | "more"
   const [error, setError] = useState("");
@@ -218,18 +210,34 @@ export default function OutreachReplies({ companyId, campaigns }) {
   const requestId = useRef(0);
 
   const names = Object.fromEntries((campaigns || []).map((c) => [c.id, c.name]));
+  const campaignKey = (campaigns || []).map((c) => c.id).join(",");
+  const filter = `${campaignId}|${includeAuto ? "auto" : ""}`;
+  const cursor = page && page.filter === filter ? page.cursor : null;
+
+  // A campaign no longer saved: back to all campaigns.
+  useEffect(() => {
+    if (campaignId && !campaignKey.split(",").includes(campaignId)) setCampaignId("");
+  }, [campaignId, campaignKey]);
 
   const load = useCallback(
     async (more = null) => {
       const id = ++requestId.current;
+      const tag = `${campaignId}|${includeAuto ? "auto" : ""}`;
       setLoading(more ? "more" : "load");
       setError("");
+      if (!more) {
+        // A fresh list: nothing from the previous filter stays on screen or in the cursor.
+        setRows([]);
+        setPage(null);
+        setAutoHidden(0);
+        setLoaded(false);
+      }
       try {
         const res = await getOutreachReplies(companyId, { campaignId, includeAuto, cursor: more });
         if (id !== requestId.current) return;
         setRows((list) => (more ? mergeRows(list, res.rows || []) : mergeRows([], res.rows || [])));
         setAutoHidden((n) => (more ? n : 0) + (res.autoHidden || 0));
-        setCursor(res.cursor || null);
+        setPage(res.cursor ? { filter: tag, cursor: res.cursor } : null);
         if (res.error) setError(res.error);
         setLoaded(true);
       } catch (err) {
@@ -330,7 +338,10 @@ function SaveReport({ report }) {
       ))}
       {report.deleteFailed.map((f) => (
         <p key={`d-${f.hookId}`} className="text-destructive">
-          Old webhook {f.hookId} could not be deleted ({f.error}). Delete it in Instantly; until then its deliveries are refused here.
+          Old webhook {f.hookId} could not be deleted ({f.error}).{" "}
+          {(report.untracked || []).some((u) => u.hookId === f.hookId)
+            ? "It is no longer tracked here: delete it in Instantly. Its deliveries are refused here."
+            : "It is still tracked and will be deleted again on the next save; its deliveries are refused here."}
         </p>
       ))}
     </div>
@@ -394,11 +405,23 @@ export function ReplyAlertsSetup({ companyId, setup, onSaved }) {
       </div>
       <p className="text-xs text-muted-foreground">
         {alerts.on
-          ? `On: new replies go to ${alerts.email}. Webhooks for ${hooked} of ${total} campaign${total === 1 ? "" : "s"}; the daily check catches anything a webhook misses.${alerts.checkedAt ? ` Last checked ${fmtDate(alerts.checkedAt)}.` : ""}`
+          ? `On: new replies go to ${alerts.email}. Webhooks for ${hooked} of ${total} campaign${total === 1 ? "" : "s"}.${alerts.checkedAt ? ` Last checked ${fmtDate(alerts.checkedAt)}.` : ""}`
           : "Off."}
       </p>
-      {alerts.needsResave ? (
+      {alerts.on ? (
+        <p className="text-xs text-muted-foreground">
+          {alerts.hookAt
+            ? `Last ping from Instantly: ${fmtDate(alerts.hookAt)}.`
+            : "No ping from Instantly yet: until Instantly's first ping arrives, alerts may be late."}
+        </p>
+      ) : null}
+      {alerts.campaignsChanged ? (
         <p className="text-xs text-amber-700 dark:text-amber-300">Campaigns changed since alerts were saved: save alerts again to update the webhooks.</p>
+      ) : null}
+      {alerts.hooksFailed?.length ? (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          {`Instantly did not create the webhook for ${alerts.hooksFailed.length} campaign${alerts.hooksFailed.length === 1 ? "" : "s"}, so replies there may be late. Save alerts again to retry.`}
+        </p>
       ) : null}
       {alerts.on && alerts.error ? <p className="text-xs text-destructive">Last check failed: {alerts.error}</p> : null}
       {!alerts.emailConfigured ? (

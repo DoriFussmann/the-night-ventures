@@ -325,7 +325,7 @@ function Holding({ companyId, data, onSaved }) {
 
 const stillIn = (r) => r.excluded && (r.where === "campaign" || r.where === "holding");
 
-function ApplyResult({ applied }) {
+export function ApplyResult({ applied }) {
   if (!applied) return null;
   const a = applied;
   const lines = [];

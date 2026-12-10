@@ -1,10 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { privateHost, publicBase } from '../lib/analytics/outreachRepliesServer.js'
 import {
   ALERT_LIST_MAX,
   ALERT_OVERLAP_MS,
   addressOf,
+  HOOK_GAP_MS,
+  alertSince,
   alertWindowStart,
+  hookDecision,
+  hookWaitMs,
+  nextCheckedAt,
   bodyText,
   buildAlertEmail,
   clip,
@@ -193,7 +199,7 @@ test('htmlToText: tags, scripts and styles dropped, blocks become lines, entitie
   assert.equal(htmlToText(html), 'Hi there,\n\nYes & no <b>\n\nLine! Abold')
   assert.equal(htmlToText('<p>unclosed <script>evil'), 'unclosed')
   assert.equal(htmlToText('a < b and c > d'), 'a < b and c > d')
-  assert.equal(htmlToText('x <b>y</b> <i'), 'x y')
+  assert.equal(htmlToText('x <b>y</b> <i'), 'x y <i')
   assert.equal(htmlToText(''), '')
   // Linear time on hostile input.
   const t = Date.now()
@@ -242,4 +248,80 @@ test('retrySeconds', () => {
   assert.equal(retrySeconds('1.2'), 2)
   assert.equal(retrySeconds(null), 60)
   assert.equal(retrySeconds('soon'), 60)
+})
+
+test('htmlToText: a tag that never ends keeps the rest as text', () => {
+  assert.equal(htmlToText('<p>Hi</p> see <a href="x" and more text'), 'Hi\n see <a href="x" and more text')
+  assert.equal(htmlToText('price <b>5</b> <i class="a'), 'price 5 <i class="a')
+})
+
+test('htmlToText: unclosed style or script drops only its own content, the text after is kept', () => {
+  assert.equal(htmlToText('<style>p{color:red}<p>After style</p>'), 'After style')
+  assert.equal(htmlToText('Before<script>evil()<div>After script</div>'), 'Before\nAfter script')
+  assert.equal(htmlToText('<p>Hi</p><!-- unclosed comment then text'), 'Hi\n unclosed comment then text')
+})
+
+test('htmlToText: ">" inside a quoted attribute value does not leak attribute text', () => {
+  assert.equal(htmlToText('<a title="1 > 0" href=\'x>y\'>link</a> after'), 'link after')
+  assert.equal(htmlToText('<img alt="a>b">text'), 'text')
+})
+
+test('htmlToText: hostile input stays linear', () => {
+  const t = Date.now()
+  for (const x of ['<script>'.repeat(30000), '<!--'.repeat(70000), '<a x="'.repeat(40000), '<style>'.repeat(40000)]) htmlToText(x)
+  assert.ok(Date.now() - t < 2000)
+})
+
+test('alertSince: never before alerts were turned on', () => {
+  const now = new Date('2026-12-09T12:00:00.000Z')
+  assert.equal(alertSince('2026-12-09T11:00:00.000Z', null, now), '2026-12-09T10:50:00.000Z')
+  assert.equal(alertSince('2026-12-09T11:00:00.000Z', '2026-12-09T10:55:00.000Z', now), '2026-12-09T10:55:00.000Z')
+  assert.equal(alertSince('2026-12-09T11:00:00.000Z', '2026-12-01T00:00:00.000Z', now), '2026-12-09T10:50:00.000Z')
+})
+
+test('nextCheckedAt: a cut-short listing holds the check point at the newest reply read', () => {
+  assert.equal(nextCheckedAt('2026-12-09T12:00:00.000Z'), '2026-12-09T12:00:00.000Z')
+  assert.equal(nextCheckedAt('2026-12-09T12:00:00.000Z', ['2026-12-09T11:30:00.000Z', '2026-12-09T11:40:00.000Z']), '2026-12-09T11:30:00.000Z')
+  assert.equal(nextCheckedAt('2026-12-09T12:00:00.000Z', ['junk']), '2026-12-09T12:00:00.000Z')
+})
+
+test('webhook bursts: run now, wait for the claimed slot, or skip', () => {
+  const now = new Date('2026-12-09T12:00:30.000Z')
+  assert.equal(hookWaitMs(null, now), 0)
+  assert.equal(hookWaitMs('2026-12-09T11:59:00.000Z', now), 0)
+  assert.equal(hookWaitMs('2026-12-09T12:00:20.000Z', now), 20000)
+  // A check point in the future (clock skew) never waits more than the gap.
+  assert.equal(hookWaitMs('2026-12-09T12:10:00.000Z', now), HOOK_GAP_MS)
+  assert.deepEqual(hookDecision({ waitMs: 0 }), { run: 'now', ms: 0 })
+  assert.deepEqual(hookDecision({ waitMs: 0, claimed: true }), { run: 'now', ms: 0 })
+  assert.deepEqual(hookDecision({ waitMs: 20000, claimed: true }), { run: 'wait', ms: 20000 })
+  assert.deepEqual(hookDecision({ waitMs: 20000, claimed: false }), { run: 'skip', ms: 0 })
+})
+
+test('privateHost / publicBase refuse local, private and IPv6 literal hosts', () => {
+  for (const h of ['localhost', 'app.localhost', '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.1', '169.254.169.254', '0.0.0.0', '[::1]', '[fe80::1]', '[fd00::1]', '[fc00::2]:8080']) {
+    assert.equal(privateHost(h), true, h)
+  }
+  for (const h of ['172.15.0.1', '172.32.0.1', '8.8.8.8', 'tnv.example.com', 'tnv.example.com:443']) assert.equal(privateHost(h), false, h)
+  const prev = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  delete process.env.VERCEL_PROJECT_PRODUCTION_URL
+  try {
+    assert.equal(publicBase({ headers: { host: 'tnv.example.com' } }), 'https://tnv.example.com')
+    assert.equal(publicBase({ headers: { 'x-forwarded-host': 'tnv.example.com, other', host: 'x' } }), 'https://tnv.example.com')
+    for (const host of ['[::1]:3000', '172.20.0.5', '169.254.169.254', 'localhost:5173', 'intranet']) {
+      assert.throws(() => publicBase({ headers: { host } }), /public address/, host)
+    }
+  } finally {
+    if (prev !== undefined) process.env.VERCEL_PROJECT_PRODUCTION_URL = prev
+  }
+})
+
+test('buildAlertEmail: shows each reply\'s campaign when names are given', () => {
+  const r1 = shapeReply(email({ id: 'a' }))
+  const r2 = shapeReply(email({ id: 'b', campaign_id: OTHER }))
+  const mail = buildAlertEmail({ companyName: 'R', replies: [r1, r2], link: 'https://x.example', campaignNames: { [MINE]: 'Spring <test>', [OTHER]: 'Autumn' } })
+  assert.ok(mail.text.includes('campaign Spring <test>'))
+  assert.ok(mail.text.includes('campaign Autumn'))
+  assert.ok(mail.html.includes('campaign Spring &lt;test&gt;'))
+  assert.ok(!buildAlertEmail({ replies: [r1], link: 'https://x.example' }).text.includes('campaign '))
 })

@@ -567,6 +567,7 @@ export default function OutreachSection({ companyId }) {
   const names = (data?.campaigns || []).map((c) => c.name).filter(Boolean);
   const campaignNames = Object.fromEntries((data?.campaigns || []).map((c) => [c.id, c.name]));
   const replyCampaigns = setup.campaignIds.map((id) => ({ id, name: campaignNames[id] || "" }));
+  const dim = loading ? "pointer-events-none space-y-6 opacity-60 transition-opacity" : "space-y-6 transition-opacity";
   const replies = (
     <Section title="Replies" description="Every reply to these campaigns, across all sending inboxes, newest first.">
       <OutreachReplies companyId={companyId} campaigns={replyCampaigns} />
@@ -598,14 +599,17 @@ export default function OutreachSection({ companyId }) {
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {result.error ? <ErrorLine>{result.error}</ErrorLine> : null}
 
-      {setup.configured && !data ? replies : null}
+      {setup.configured && data ? (
+        <div className={dim} aria-busy={loading}>
+          <Cards data={data} />
+        </div>
+      ) : null}
+
+      {/* One place in the tree whether or not the counts loaded, so it never mounts twice. */}
+      {setup.configured ? replies : null}
 
       {setup.configured && data ? (
-        <div className={loading ? "pointer-events-none space-y-6 opacity-60 transition-opacity" : "space-y-6 transition-opacity"} aria-busy={loading}>
-          <Cards data={data} />
-
-          {replies}
-
+        <div className={dim} aria-busy={loading}>
           <Section title="Emails sent per day" description="First emails and follow-ups, with the replies that came in each day.">
             <DailyChart data={data} />
           </Section>
