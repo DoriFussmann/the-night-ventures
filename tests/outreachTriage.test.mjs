@@ -438,9 +438,22 @@ test('isNewSinceDigest', () => {
   assert.equal(isNewSinceDigest(thread({ digest_sent_at: '2026-12-09T09:00:00.000Z' })), true)
 })
 
-test('buildDigestEmail: nothing open in Interest or Not sure sends nothing', () => {
-  assert.equal(buildDigestEmail({ rows: [], link: 'https://x' }), null)
-  assert.equal(buildDigestEmail({ rows: [thread({ class: 'no_interest' }), thread({ lead_email: 'b@x.co', resolved_email_id: 'e2' })], link: 'https://x' }), null)
+test('buildDigestEmail: nothing open still sends an all-clear', () => {
+  const none = buildDigestEmail({ companyName: 'Rupert', rows: [], link: 'https://x' })
+  assert.equal(none.subject, 'Outreach replies (Rupert): all clear, nothing in Interest or Not sure')
+  assert.match(none.text, /^All clear: nothing is waiting in Interest or Not sure, and no replies so far\./)
+  assert.match(none.text, /TNV checked Instantly for new replies just before sending this\./)
+  const done = buildDigestEmail({ rows: [thread({ class: 'no_interest' }), thread({ lead_email: 'b@x.co', resolved_email_id: 'e2' })], link: 'https://x' })
+  assert.match(done.text, /^All clear: nothing is waiting in Interest or Not sure\.\n/)
+  assert.deepEqual([done.counts.interest, done.counts.notSure], [0, 0])
+})
+
+test('buildDigestEmail: says so when Instantly could not be checked', () => {
+  const mail = buildDigestEmail({ rows: [], link: 'https://x', syncError: 'Instantly 401 <b>https://evil.example/x</b>' })
+  assert.match(mail.subject, /\(not checked today\)$/)
+  assert.match(mail.text, /could not check Instantly/)
+  assert.ok(!mail.html.includes('<b>'))
+  assert.ok(!mail.text.includes('evil.example'))
 })
 
 test('buildDigestEmail: sections, New marks, autos collapsed, no-interest line, escaping, subject', () => {
