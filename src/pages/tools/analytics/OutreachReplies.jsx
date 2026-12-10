@@ -1,57 +1,104 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, ExternalLink, Loader2, MoreHorizontal, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorLine, Loading } from "@/components/SectionBlocks";
-import { applyOutreachExclusions, getOutreachReplies, getOutreachReply, saveOutreachAlerts } from "./api";
-import { fmtDate, fmtNum, fmtPct } from "./format";
+import { applyOutreachExclusions, getOutreachTriage, moveOutreachThread, openOutreachThread, resolveOutreachThread, saveOutreachAlerts } from "./api";
+import { fmtDate, fmtNum } from "./format";
 import { Pill } from "./parts";
 import { ApplyResult } from "./OutreachControls";
 
-// Analytics → Outreach → Replies: every reply to the company's saved campaigns, across
-// all sending inboxes, read from Instantly. Read-only: nothing here marks mail read or
-// answers it (that happens in Instantly's unibox). Mail is shown as plain text only.
-// The one change it can make is excluding the person, through the Controls' exclusions.
+// Analytics → Outreach → Replies: a daily triage the CEO can empty. Every reply to the
+// company's saved campaigns, one row per person and campaign, sorted by AI into
+// Interest / Not sure / No interest, and Resolved once dealt with. Mail is shown as
+// plain text only and is answered in Instantly's unibox. A certain "no interest" is
+// excluded automatically (server side); "Exclude this person" does it by hand.
 
 const UNIBOX_URL = "https://app.instantly.ai/app/unibox";
 
-const SELECT_CLASS =
-  "h-8 rounded-md border border-input bg-transparent px-2 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
+const GROUPS = [
+  { key: "interest", label: "Interest" },
+  { key: "not_sure", label: "Not sure" },
+  { key: "no_interest", label: "No interest" },
+  { key: "resolved", label: "Resolved" },
+];
+const CLASS_LABEL = { interest: "Interest", not_sure: "Not sure", no_interest: "No interest" };
 
-function mergeRows(list, more) {
-  const seen = new Set(list.map((r) => r.id));
-  const out = [...list, ...more.filter((r) => !seen.has(r.id))];
-  return out.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")) || a.id.localeCompare(b.id));
+const rowKey = (r) => `${r.campaignId}|${r.lead}`;
+const byTime = (a, b) => String(b.at || "").localeCompare(String(a.at || "")) || a.lead.localeCompare(b.lead);
+
+/** The four groups from a flat list (same rules as the server's groupThreads). */
+function groupRows(rows) {
+  const open = rows.filter((r) => !r.resolved).sort(byTime);
+  return {
+    interest: open.filter((r) => r.class === "interest"),
+    not_sure: open.filter((r) => r.class === "not_sure"),
+    no_interest: open.filter((r) => r.class === "no_interest"),
+    resolved: rows
+      .filter((r) => r.resolved)
+      .sort((a, b) => String(b.resolvedAt || "").localeCompare(String(a.resolvedAt || "")) || byTime(a, b)),
+  };
 }
 
-function ReplyRow({ row, campaignName, onOpen }) {
+function stopLine(stop) {
+  if (!stop) return "";
+  const v = stop.stopOnReply;
+  const word = v === true ? "yes" : v === false ? "no" : "unknown";
+  const auto = stop.stopOnAutoReply === true ? " (also on automatic replies)" : stop.stopOnAutoReply === false ? " (not on automatic replies)" : "";
+  return `Instantly stops the sequence when someone replies: ${word}${v === true ? auto : ""}.`;
+}
+
+function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove }) {
   return (
-    <li>
+    <li className="flex items-start gap-1 px-1 py-1">
       <button
         type="button"
         onClick={() => onOpen(row)}
-        className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-start gap-2 rounded px-1 py-1 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span
-          className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${row.unread ? "bg-sky-500" : "bg-transparent"}`}
-          aria-label={row.unread ? "Unread" : undefined}
-        />
+        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${row.unread ? "bg-sky-600" : "bg-transparent"}`} aria-label={row.unread ? "Unread" : undefined} />
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className={`truncate ${row.unread ? "font-semibold" : "font-medium"}`}>{row.lead || row.from || "Unknown sender"}</span>
+            <span className={`truncate ${row.unread ? "font-semibold" : "font-medium"}`}>{row.name ? `${row.name} · ${row.lead}` : row.lead}</span>
             <span className="truncate text-muted-foreground">{row.subject || "(no subject)"}</span>
           </span>
           {row.preview ? <span className="block truncate text-muted-foreground">{row.preview}</span> : null}
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-            <span>to {row.inbox || "—"}</span>
+          {row.reason ? <span className="block truncate text-[11px] italic text-muted-foreground">{row.reason}</span> : null}
+          <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="tabular-nums">{fmtDate(row.at)}</span>
             {campaignName ? <span>· {campaignName}</span> : null}
             {row.auto ? <Pill>Auto-reply</Pill> : null}
-            {row.interest != null ? <span>· AI interest {fmtPct(row.interest, 0)}</span> : null}
+            {row.manual ? <Pill>Moved by you</Pill> : null}
+            {row.excluded ? <Pill tone="warn">Excluded automatically</Pill> : null}
+            {row.excludeError ? <Pill tone="bad">Exclude failed</Pill> : null}
           </span>
         </span>
-        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{fmtDate(row.at)}</span>
       </button>
+      <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
+        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onResolve(row, !row.resolved)}>
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : row.resolved ? "Reopen" : "Resolved"}
+        </Button>
+        {!row.resolved ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="sm" variant="ghost" className="h-7 w-7 p-0" disabled={busy} aria-label="Move to another group">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {Object.entries(CLASS_LABEL)
+                .filter(([k]) => k !== row.class)
+                .map(([k, label]) => (
+                  <DropdownMenuItem key={k} onSelect={() => onMove(row, k)}>
+                    Move to {label}
+                  </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -67,30 +114,36 @@ function ExcludeResult({ result }) {
   );
 }
 
-function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
+function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onResolve, resolving }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [excludeError, setExcludeError] = useState("");
   const [excluded, setExcluded] = useState(null);
+  const key = row ? rowKey(row) : "";
 
   useEffect(() => {
-    if (!row) return undefined;
+    if (!key) return undefined;
+    const [campaignId, lead] = key.split("|");
     let alive = true;
     setData(null);
     setError("");
     setConfirming(false);
     setExcludeError("");
     setExcluded(null);
-    getOutreachReply(companyId, row.id).then(
-      (res) => alive && setData(res),
+    openOutreachThread(companyId, campaignId, lead).then(
+      (res) => {
+        if (!alive) return;
+        setData(res);
+        if (res.row) onRow(res.row);
+      },
       (err) => alive && setError(err?.message || "Could not load this reply")
     );
     return () => {
       alive = false;
     };
-  }, [companyId, row]);
+  }, [companyId, key, onRow]);
 
   async function exclude() {
     setBusy(true);
@@ -110,7 +163,8 @@ function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
     }
   }
 
-  const alreadyExcluded = Boolean(data?.excluded || excluded);
+  const autoExcluded = Boolean(row?.excluded);
+  const alreadyExcluded = Boolean(data?.excluded || excluded || autoExcluded);
 
   return (
     <Dialog open={Boolean(row)} onOpenChange={onOpenChange}>
@@ -118,11 +172,17 @@ function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
         <DialogHeader>
           <DialogTitle className="break-words pr-6">{row?.subject || "(no subject)"}</DialogTitle>
           <DialogDescription>
-            {row?.lead || row?.from || "Unknown sender"}
-            {campaignName ? ` · ${campaignName}` : ""} · shown as plain text
+            {row?.name ? `${row.name} · ` : ""}
+            {row?.lead || "Unknown sender"}
+            {campaignName ? ` · ${campaignName}` : ""} · newest first, shown as plain text
           </DialogDescription>
         </DialogHeader>
 
+        {row?.reason ? (
+          <p className="text-xs text-muted-foreground">
+            {CLASS_LABEL[row.class] || ""}: {row.reason}
+          </p>
+        ) : null}
         {error ? <ErrorLine>{error}</ErrorLine> : null}
         {!data && !error ? <Loading /> : null}
 
@@ -136,7 +196,7 @@ function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
                   className={`rounded-md border p-3 ${m.direction === "received" ? "border-border bg-card" : "border-dashed border-border bg-muted/40"}`}
                 >
                   <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-                    <Pill tone={m.direction === "received" ? "info" : "muted"}>{m.direction === "received" ? "Received" : "Sent"}</Pill>
+                    <Pill tone="strong">{m.direction === "received" ? "Received" : "Sent"}</Pill>
                     <span className="break-all">
                       {m.from || "—"}
                       {m.to.length ? ` → ${m.to.join(", ")}` : ""}
@@ -150,15 +210,19 @@ function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
             </ol>
 
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              <Button type="button" size="sm" variant="outline" disabled={resolving} onClick={() => onResolve(row, !row.resolved)}>
+                {resolving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                {row?.resolved ? "Reopen" : "Resolved"}
+              </Button>
               <Button asChild size="sm" variant="outline">
                 <a href={UNIBOX_URL} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                  Open Instantly
+                  Answer in Instantly
                 </a>
               </Button>
               {alreadyExcluded ? (
                 <Button type="button" size="sm" variant="ghost" disabled>
-                  Already excluded
+                  {autoExcluded && !excluded ? "Excluded automatically" : "Already excluded"}
                   {data.excludedBy && data.excludedBy !== data.lead ? ` (as ${data.excludedBy})` : ""}
                 </Button>
               ) : confirming ? (
@@ -184,6 +248,7 @@ function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
                 from Controls.
               </p>
             ) : null}
+            {row?.excludeError ? <p className="text-xs text-destructive">Automatic exclusion failed (retried on the next sync): {row.excludeError}</p> : null}
             {excludeError ? <ErrorLine>{excludeError}</ErrorLine> : null}
             <ExcludeResult result={excluded} />
           </div>
@@ -197,124 +262,191 @@ function ReplyDialog({ companyId, row, campaignName, onOpenChange }) {
  * @param {{ companyId: string, campaigns: { id: string, name: string }[] }} props
  */
 export default function OutreachReplies({ companyId, campaigns }) {
-  const [campaignId, setCampaignId] = useState("");
-  const [includeAuto, setIncludeAuto] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [group, setGroup] = useState(null);
   const [rows, setRows] = useState([]);
-  // The next page, tagged with the filter it belongs to; never sent for another filter.
-  const [page, setPage] = useState(null); // { filter: string, cursor: object } | null
-  const [autoHidden, setAutoHidden] = useState(0);
-  const [loading, setLoading] = useState(""); // "" | "load" | "more"
+  // Resolved threads older than the 50 the server sends (counted, not listed).
+  const [olderResolved, setOlderResolved] = useState(0);
+  const [info, setInfo] = useState(null); // { pending, stop, syncError, truncated, campaigns }
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [loaded, setLoaded] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [busyKey, setBusyKey] = useState("");
   const [open, setOpen] = useState(null);
   const requestId = useRef(0);
 
-  const names = Object.fromEntries((campaigns || []).map((c) => [c.id, c.name]));
-  const campaignKey = (campaigns || []).map((c) => c.id).join(",");
-  const filter = `${campaignId}|${includeAuto ? "auto" : ""}`;
-  const cursor = page && page.filter === filter ? page.cursor : null;
+  const names = useMemo(() => {
+    const out = Object.fromEntries((campaigns || []).map((c) => [c.id, c.name]));
+    for (const c of info?.campaigns || []) if (c.name && !out[c.id]) out[c.id] = c.name;
+    return out;
+  }, [campaigns, info]);
+  const multi = (campaigns || []).length > 1;
 
-  // A campaign no longer saved: back to all campaigns.
-  useEffect(() => {
-    if (campaignId && !campaignKey.split(",").includes(campaignId)) setCampaignId("");
-  }, [campaignId, campaignKey]);
-
-  const load = useCallback(
-    async (more = null) => {
-      const id = ++requestId.current;
-      const tag = `${campaignId}|${includeAuto ? "auto" : ""}`;
-      setLoading(more ? "more" : "load");
-      setError("");
-      if (!more) {
-        // A fresh list: nothing from the previous filter stays on screen or in the cursor.
-        setRows([]);
-        setPage(null);
-        setAutoHidden(0);
-        setLoaded(false);
-      }
-      try {
-        const res = await getOutreachReplies(companyId, { campaignId, includeAuto, cursor: more });
-        if (id !== requestId.current) return;
-        setRows((list) => (more ? mergeRows(list, res.rows || []) : mergeRows([], res.rows || [])));
-        setAutoHidden((n) => (more ? n : 0) + (res.autoHidden || 0));
-        setPage(res.cursor ? { filter: tag, cursor: res.cursor } : null);
-        if (res.error) setError(res.error);
-        setLoaded(true);
-      } catch (err) {
-        if (id === requestId.current) setError(err?.message || "Could not load replies");
-      } finally {
-        if (id === requestId.current) setLoading("");
-      }
-    },
-    [companyId, campaignId, includeAuto]
-  );
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await getOutreachTriage(companyId);
+      if (id !== requestId.current) return;
+      const g = res.groups || {};
+      setRows([...(g.interest || []), ...(g.not_sure || []), ...(g.no_interest || []), ...(g.resolved || [])]);
+      setOlderResolved(Math.max(0, (res.counts?.resolved || 0) - (g.resolved || []).length));
+      setInfo({ pending: res.pending || 0, stop: res.stop, syncError: res.syncError || "", truncated: Boolean(res.truncated), campaigns: res.campaigns || [] });
+    } catch (err) {
+      if (id === requestId.current) setError(err?.message || "Could not load replies");
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [companyId]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const unread = rows.filter((r) => r.unread).length;
+  const replaceRow = useCallback((next) => {
+    setRows((list) => list.map((r) => (rowKey(r) === rowKey(next) ? next : r)));
+    setOpen((cur) => (cur && rowKey(cur) === rowKey(next) ? next : cur));
+  }, []);
+
+  async function resolve(row, resolved) {
+    setBusyKey(rowKey(row));
+    setActionError("");
+    try {
+      const res = await resolveOutreachThread(companyId, row.campaignId, row.lead, resolved);
+      replaceRow(res.row);
+    } catch (err) {
+      setActionError(err?.message || "Could not change it");
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  async function move(row, cls) {
+    setBusyKey(rowKey(row));
+    setActionError("");
+    try {
+      const res = await moveOutreachThread(companyId, row.campaignId, row.lead, cls);
+      replaceRow(res.row);
+    } catch (err) {
+      setActionError(err?.message || "Could not move it");
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  const groups = groupRows(rows);
+  const counts = {
+    interest: groups.interest.length,
+    not_sure: groups.not_sure.length,
+    no_interest: groups.no_interest.length,
+    resolved: groups.resolved.length + olderResolved,
+  };
+  const unread = rows.filter((r) => !r.resolved && r.unread).length;
+  const pending = rows.filter((r) => !r.resolved && r.pending).length;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {(campaigns || []).length > 1 ? (
-          <select
-            aria-label="Campaign"
-            className={SELECT_CLASS}
-            value={campaignId}
-            onChange={(e) => setCampaignId(e.target.value)}
-            disabled={Boolean(loading)}
-          >
-            <option value="">All campaigns</option>
-            {campaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name || c.id}
-              </option>
-            ))}
-          </select>
+    <section className="rounded-lg border border-border bg-card">
+      <header className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 ${panelOpen ? "border-b border-border" : ""}`}>
+        <button
+          type="button"
+          onClick={() => setPanelOpen((v) => !v)}
+          aria-expanded={panelOpen}
+          className="min-w-0 flex-1 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${panelOpen ? "rotate-90" : ""}`} />
+            Replies
+            {unread > 0 ? <Pill tone="strong">{fmtNum(unread)} unread</Pill> : null}
+            {loading && !rows.length ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
+          </h2>
+          <p className="pl-[22px] text-xs text-muted-foreground">
+            {`${fmtNum(counts.interest)} interest · ${fmtNum(counts.not_sure)} not sure · ${fmtNum(counts.no_interest)} no interest · ${fmtNum(counts.resolved)} resolved`}
+          </p>
+        </button>
+        {panelOpen ? (
+          <Button type="button" size="sm" variant="outline" onClick={load} disabled={loading}>
+            {loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
+            Refresh
+          </Button>
         ) : null}
-        <label className="flex items-center gap-1.5 text-xs">
-          <input type="checkbox" checked={includeAuto} onChange={(e) => setIncludeAuto(e.target.checked)} disabled={Boolean(loading)} />
-          Show auto-replies
-        </label>
-        <span className="text-xs text-muted-foreground">
-          {loaded ? `${fmtNum(rows.length)} shown · ${fmtNum(unread)} unread${!includeAuto && autoHidden ? ` · ${fmtNum(autoHidden)} auto-replies hidden` : ""}` : ""}
-        </span>
-        <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => load()} disabled={Boolean(loading)}>
-          {loading === "load" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-          Refresh
-        </Button>
+      </header>
+      <div className={`space-y-3 px-4 py-4 ${panelOpen ? "" : "hidden"}`}>
+        {error ? <ErrorLine>{error}</ErrorLine> : null}
+        {actionError ? <ErrorLine>{actionError}</ErrorLine> : null}
+        {info?.syncError ? <p className="text-xs text-amber-700 dark:text-amber-300">Instantly could not be read in full just now: {info.syncError}</p> : null}
+        {pending > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {fmtNum(pending)} repl{pending === 1 ? "y" : "ies"} still being sorted — refresh in a minute.
+          </p>
+        ) : null}
+
+        <div className="divide-y divide-border rounded-md border border-border">
+          {GROUPS.map((g) => {
+            const list = groups[g.key];
+            const isOpen = group === g.key;
+            return (
+              <div key={g.key}>
+                <button
+                  type="button"
+                  onClick={() => setGroup(isOpen ? null : g.key)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                  <span>{g.label}</span>
+                  <span className="tabular-nums text-muted-foreground">{fmtNum(counts[g.key])}</span>
+                  {g.key !== "resolved" && list.some((r) => r.unread) ? (
+                    <span className="ml-1 h-2 w-2 rounded-full bg-sky-600" aria-label="Has unread replies" />
+                  ) : null}
+                </button>
+                {isOpen ? (
+                  list.length ? (
+                    <ul className="divide-y divide-border border-t border-border">
+                      {list.map((r) => (
+                        <ThreadRow
+                          key={rowKey(r)}
+                          row={r}
+                          campaignName={multi ? names[r.campaignId] : ""}
+                          busy={busyKey === rowKey(r)}
+                          onOpen={setOpen}
+                          onResolve={resolve}
+                          onMove={move}
+                        />
+                      ))}
+                      {g.key === "resolved" && olderResolved > 0 ? (
+                        <li className="px-3 py-2 text-[11px] text-muted-foreground">And {fmtNum(olderResolved)} resolved earlier, not listed.</li>
+                      ) : null}
+                    </ul>
+                  ) : (
+                    <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Nothing here.</p>
+                  )
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="space-y-0.5 text-[11px] text-muted-foreground">
+          {info?.stop ? <p>{stopLine(info.stop)}</p> : null}
+          <p>
+            One row per person and campaign, with their latest reply. Sorted by AI: only a clear yes is Interest and only a clear request to stop is No
+            interest; everything else is Not sure. A clear request to stop excludes the person from every campaign here automatically. A new reply
+            reopens a resolved row; an automatic reply does not. Answer in Instantly&apos;s unibox.
+          </p>
+        </div>
       </div>
 
-      {error ? <ErrorLine>{error}</ErrorLine> : null}
-      {!loaded && loading ? <Loading label="Loading replies…" /> : null}
-
-      {loaded ? (
-        rows.length ? (
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {rows.map((r) => (
-              <ReplyRow key={r.id} row={r} campaignName={(campaigns || []).length > 1 ? names[r.campaignId] : ""} onOpen={setOpen} />
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-muted-foreground">{cursor ? "None on this page." : "No replies yet."}</p>
-        )
-      ) : null}
-
-      {cursor ? (
-        <Button type="button" size="sm" variant="outline" onClick={() => load(cursor)} disabled={Boolean(loading)}>
-          {loading === "more" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-          Load more
-        </Button>
-      ) : null}
-
-      <p className="text-[11px] text-muted-foreground">
-        Read from Instantly&apos;s unibox. Opening a reply here does not mark it read; answer it in Instantly.
-      </p>
-
-      <ReplyDialog companyId={companyId} row={open} campaignName={names[open?.campaignId] || ""} onOpenChange={(next) => !next && setOpen(null)} />
-    </div>
+      <ThreadDialog
+        companyId={companyId}
+        row={open}
+        campaignName={names[open?.campaignId] || ""}
+        onOpenChange={(next) => !next && setOpen(null)}
+        onRow={replaceRow}
+        onResolve={resolve}
+        resolving={Boolean(open) && busyKey === (open ? rowKey(open) : "")}
+      />
+    </section>
   );
 }
 
@@ -349,7 +481,8 @@ function SaveReport({ report }) {
 }
 
 /**
- * Setup: the address new replies are emailed to.
+ * Setup: the address the daily summary of replies (5pm Pacific) goes to. Saving also
+ * creates the Instantly webhooks that sort replies as they arrive.
  * @param {{ companyId: string, setup: any, onSaved: () => Promise<void> | void }} props
  */
 export function ReplyAlertsSetup({ companyId, setup, onSaved }) {
@@ -384,17 +517,18 @@ export function ReplyAlertsSetup({ companyId, setup, onSaved }) {
   return (
     <div className="space-y-2 border-t border-border pt-4">
       <label className="block space-y-1">
-        <span className="text-xs font-medium">Email me new replies</span>
+        <span className="text-xs font-medium">Daily summary of replies at 5pm Pacific</span>
         <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
         <span className="block text-[11px] text-muted-foreground">
-          One email per batch of new replies to these campaigns. Out-of-office and other automatic replies are left out. Saving creates a webhook in
-          Instantly for each campaign.
+          One email a day at 5pm Pacific with the open replies in Interest and Not sure (automatic replies counted on one line), and how many said
+          no. Nothing is sent on a day with nothing open. Saving also creates a webhook in Instantly for each campaign, so replies are sorted as they
+          arrive.
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={() => save(email.trim())} disabled={Boolean(busy) || !email.trim() || !setup.configured}>
           {busy === "save" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-          {alerts.on ? "Save alerts" : "Turn on alerts"}
+          {alerts.on ? "Save" : "Turn on"}
         </Button>
         {alerts.on ? (
           <Button type="button" size="sm" variant="ghost" onClick={() => save("")} disabled={Boolean(busy)}>
@@ -405,27 +539,27 @@ export function ReplyAlertsSetup({ companyId, setup, onSaved }) {
       </div>
       <p className="text-xs text-muted-foreground">
         {alerts.on
-          ? `On: new replies go to ${alerts.email}. Webhooks for ${hooked} of ${total} campaign${total === 1 ? "" : "s"}.${alerts.checkedAt ? ` Last checked ${fmtDate(alerts.checkedAt)}.` : ""}`
-          : "Off."}
+          ? `On: the summary goes to ${alerts.email}. Webhooks for ${hooked} of ${total} campaign${total === 1 ? "" : "s"}.${alerts.digestSentOn ? ` Last summary sent for ${alerts.digestSentOn} (Pacific).` : " No summary sent yet."}`
+          : "Off: no summary is sent, and replies are sorted only when the Replies panel is opened."}
       </p>
       {alerts.on ? (
         <p className="text-xs text-muted-foreground">
           {alerts.hookAt
-            ? `Last ping from Instantly: ${fmtDate(alerts.hookAt)}.`
-            : "No ping from Instantly yet: until Instantly's first ping arrives, alerts may be late."}
+            ? `Last ping from Instantly: ${fmtDate(alerts.hookAt)}${alerts.checkedAt ? `; last sort on arrival started ${fmtDate(alerts.checkedAt)}` : ""}.`
+            : "No ping from Instantly yet: until it comes, replies are sorted when the panel is opened and before the summary."}
         </p>
       ) : null}
       {alerts.campaignsChanged ? (
-        <p className="text-xs text-amber-700 dark:text-amber-300">Campaigns changed since alerts were saved: save alerts again to update the webhooks.</p>
+        <p className="text-xs text-amber-700 dark:text-amber-300">Campaigns changed since this was saved: save again to update the webhooks.</p>
       ) : null}
       {alerts.hooksFailed?.length ? (
         <p className="text-xs text-amber-700 dark:text-amber-300">
-          {`Instantly did not create the webhook for ${alerts.hooksFailed.length} campaign${alerts.hooksFailed.length === 1 ? "" : "s"}, so replies there may be late. Save alerts again to retry.`}
+          {`Instantly did not create the webhook for ${alerts.hooksFailed.length} campaign${alerts.hooksFailed.length === 1 ? "" : "s"}, so replies there are sorted later. Save again to retry.`}
         </p>
       ) : null}
-      {alerts.on && alerts.error ? <p className="text-xs text-destructive">Last check failed: {alerts.error}</p> : null}
+      {alerts.on && alerts.error ? <p className="text-xs text-destructive">Last problem: {alerts.error}</p> : null}
       {!alerts.emailConfigured ? (
-        <p className="text-xs text-amber-700 dark:text-amber-300">Email sending is not configured on the server (RESEND_API_KEY), so no alert can be sent yet.</p>
+        <p className="text-xs text-amber-700 dark:text-amber-300">Email sending is not configured on the server (RESEND_API_KEY), so no summary can be sent yet.</p>
       ) : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       <SaveReport report={report} />

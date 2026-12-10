@@ -148,22 +148,29 @@ export function refreshOutreachLeads(companyId, campaignId) {
   return post("analytics.outreach.leads.refresh", { companyId, campaignId });
 }
 
-// --- Outreach replies (read-only towards Instantly) and reply alerts ----------
+// --- Outreach replies triage and the daily summary ------------------------------
 
-/**
- * One page of replies to the saved campaigns (or one of them): { campaignId?, includeAuto?, cursor? }.
- * `cursor` is the previous answer's cursor ({ campaignId: next page }), or null for the first page.
- */
-export function getOutreachReplies(companyId, { campaignId = "", includeAuto = false, cursor = null } = {}) {
-  return post("analytics.outreach.replies", { companyId, campaignId, includeAuto, cursor });
+/** A bounded sync with Instantly (new replies sorted by AI), then the groups. */
+export function getOutreachTriage(companyId) {
+  return post("analytics.outreach.triage", { companyId });
 }
 
-/** One reply with its thread as plain text, and whether the lead is excluded. */
-export function getOutreachReply(companyId, emailId) {
-  return post("analytics.outreach.reply", { companyId, emailId });
+/** One thread, newest message first; marks its latest reply opened. */
+export function openOutreachThread(companyId, campaignId, leadEmail) {
+  return post("analytics.outreach.triage.open", { companyId, campaignId, leadEmail });
 }
 
-/** Email new replies to this address; "" turns alerts off. Creates or deletes Instantly webhooks. */
+/** Resolve (true) or reopen (false) a thread. */
+export function resolveOutreachThread(companyId, campaignId, leadEmail, resolved) {
+  return post("analytics.outreach.triage.resolve", { companyId, campaignId, leadEmail, resolved });
+}
+
+/** Move a thread to another group: "interest" | "not_sure" | "no_interest". */
+export function moveOutreachThread(companyId, campaignId, leadEmail, cls) {
+  return post("analytics.outreach.triage.move", { companyId, campaignId, leadEmail, class: cls });
+}
+
+/** The daily summary address; "" turns it off. Creates or deletes the Instantly webhooks that sort replies on arrival. */
 export function saveOutreachAlerts(companyId, email) {
   return post("analytics.outreach.alerts.save", { companyId, email });
 }
