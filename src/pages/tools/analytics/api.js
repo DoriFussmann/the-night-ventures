@@ -147,3 +147,23 @@ export function applyOutreachExclusions(companyId, campaignId, changes) {
 export function refreshOutreachLeads(companyId, campaignId) {
   return post("analytics.outreach.leads.refresh", { companyId, campaignId });
 }
+
+// --- Outreach replies (read-only towards Instantly) and reply alerts ----------
+
+/**
+ * One page of replies to the saved campaigns (or one of them): { campaignId?, includeAuto?, cursor? }.
+ * `cursor` is the previous answer's cursor ({ campaignId: next page }), or null for the first page.
+ */
+export function getOutreachReplies(companyId, { campaignId = "", includeAuto = false, cursor = null } = {}) {
+  return post("analytics.outreach.replies", { companyId, campaignId, includeAuto, cursor });
+}
+
+/** One reply with its thread as plain text, and whether the lead is excluded. */
+export function getOutreachReply(companyId, emailId) {
+  return post("analytics.outreach.reply", { companyId, emailId });
+}
+
+/** Email new replies to this address; "" turns alerts off. Creates or deletes Instantly webhooks. */
+export function saveOutreachAlerts(companyId, email) {
+  return post("analytics.outreach.alerts.save", { companyId, email });
+}

@@ -9,6 +9,7 @@ import { getOutreach, listCalEventTypes, listOutreachCampaigns, removeOutreachSo
 import { fmtDate, fmtDay, fmtNum, fmtPct } from "./format";
 import { DataTable, Delta, Pill, Segmented } from "./parts";
 import OutreachControls from "./OutreachControls";
+import OutreachReplies, { ReplyAlertsSetup } from "./OutreachReplies";
 
 // Analytics → Outreach: an email campaign as Instantly counts it, in the look of
 // Rupert's Campaign Analytics (a count per card, the rate it is judged by under it,
@@ -516,6 +517,8 @@ function Setup({ companyId, setup, onSaved }) {
         ) : null}
         {setup.updatedAt ? <span className="text-[11px] text-muted-foreground">Last saved {fmtDate(setup.updatedAt)}</span> : null}
       </div>
+
+      {setup.configured ? <ReplyAlertsSetup companyId={companyId} setup={setup} onSaved={onSaved} /> : null}
     </div>
   );
 }
@@ -562,6 +565,13 @@ export default function OutreachSection({ companyId }) {
 
   const { setup, data } = result;
   const names = (data?.campaigns || []).map((c) => c.name).filter(Boolean);
+  const campaignNames = Object.fromEntries((data?.campaigns || []).map((c) => [c.id, c.name]));
+  const replyCampaigns = setup.campaignIds.map((id) => ({ id, name: campaignNames[id] || "" }));
+  const replies = (
+    <Section title="Replies" description="Every reply to these campaigns, across all sending inboxes, newest first.">
+      <OutreachReplies companyId={companyId} campaigns={replyCampaigns} />
+    </Section>
+  );
 
   return (
     <div className="space-y-6">
@@ -588,9 +598,13 @@ export default function OutreachSection({ companyId }) {
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {result.error ? <ErrorLine>{result.error}</ErrorLine> : null}
 
+      {setup.configured && !data ? replies : null}
+
       {setup.configured && data ? (
         <div className={loading ? "pointer-events-none space-y-6 opacity-60 transition-opacity" : "space-y-6 transition-opacity"} aria-busy={loading}>
           <Cards data={data} />
+
+          {replies}
 
           <Section title="Emails sent per day" description="First emails and follow-ups, with the replies that came in each day.">
             <DailyChart data={data} />
