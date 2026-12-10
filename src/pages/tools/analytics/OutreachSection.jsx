@@ -51,9 +51,9 @@ function Card({ label, value, rate = "", note = "", delta = null, children = nul
   );
 }
 
-function SmallTile({ label, value, sub = "", children = null }) {
+function SmallTile({ label, value, sub = "", children = null, className = "" }) {
   return (
-    <div className="min-w-0 rounded-md border border-border px-3 py-2">
+    <div className={`min-w-0 rounded-md border border-border px-3 py-2 ${className}`}>
       <p className="truncate text-xs text-muted-foreground">{label}</p>
       <div className="flex flex-wrap items-center gap-1.5">
         <p className="text-base font-semibold tabular-nums">{value ?? "—"}</p>
@@ -90,7 +90,8 @@ function Cards({ data }) {
           <Card label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} rate={`${fmtNum(t.interested)} interested`} note="2" />
         )}
       </div>
-      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
+      {/* 6 tiles: 2 or 3 columns. 7 (with Cal.com): 2 or 4 columns, the last one wide, so no tile sits alone on a row. */}
+      <div className={`grid gap-3 sm:grid-cols-2 ${data.bookings ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <SmallTile label="New people reached" value={fmtNum(t.newLeads)} sub="first email sent in this period" />
         {data.bookings ? (
           <SmallTile label="Booked per reply" value={fmtPct(t.replied ? data.bookings.fromEmail.total / t.replied : null, 0)} sub={`${fmtNum(t.meetings)} marked Meeting booked in Instantly`} />
@@ -109,6 +110,7 @@ function Cards({ data }) {
           label="Key events from email"
           value={visits?.connected ? fmtNum(visits.keyEvents) : "—"}
           sub="GA4 conversions on those visits"
+          className={data.bookings ? "sm:col-span-2" : ""}
         />
       </div>
     </div>

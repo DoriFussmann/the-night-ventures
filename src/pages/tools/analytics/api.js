@@ -165,6 +165,11 @@ export function resolveOutreachThread(companyId, campaignId, leadEmail, resolved
   return post("analytics.outreach.triage.resolve", { companyId, campaignId, leadEmail, resolved });
 }
 
+/** Exclude these threads' addresses (that address only) from every saved campaign: [{ campaignId, leadEmail }]. */
+export function excludeOutreachThreads(companyId, items) {
+  return post("analytics.outreach.triage.exclude", { companyId, items });
+}
+
 /** Move a thread to another group: "interest" | "not_sure" | "no_interest". */
 export function moveOutreachThread(companyId, campaignId, leadEmail, cls) {
   return post("analytics.outreach.triage.move", { companyId, campaignId, leadEmail, class: cls });

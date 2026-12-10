@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   chunk,
+  emailOnlyFor,
   excludedBy,
   exclusionRow,
   holdingListName,
@@ -302,7 +303,39 @@ test('leadName and shapeLeadRow', () => {
   const row = shapeLeadRow({ id: 'l1', email: 'Ann@Acme.com', first_name: 'Ann', last_name: 'Lee', company_name: 'Acme', status: -2 }, 'holding', [
     { email: 'ann@acme.com' },
   ])
-  assert.deepEqual(row, { id: 'l1', email: 'ann@acme.com', firstName: 'Ann', lastName: 'Lee', companyName: 'Acme', where: 'holding', status: 'Unsubscribed', excluded: true, excludedBy: 'ann@acme.com' })
+  assert.deepEqual(row, { id: 'l1', email: 'ann@acme.com', firstName: 'Ann', lastName: 'Lee', companyName: 'Acme', where: 'holding', status: 'Unsubscribed', excluded: true, excludedBy: 'ann@acme.com', emailOnly: false })
+})
+
+test('email-only exclusions match only their own address (excludedBy, isExcluded, splitHolding, shapeLeadRow)', () => {
+  const only = [{ email: 'ann@acme.com', first_name: 'Ann', last_name: 'Lee', company_domain: 'acme.com', email_only: true }]
+  assert.equal(excludedBy({ email: 'ANN@acme.com' }, only)?.email, 'ann@acme.com')
+  assert.equal(isExcluded({ email: 'a.lee@acme.com', first_name: 'Ann', last_name: 'Lee' }, only), false)
+  assert.equal(isExcluded({ email: 'ann.lee@gmail.com', first_name: 'Ann', last_name: 'Lee', company_domain: 'acme.com' }, only), false)
+  // A person row next to it still matches by name.
+  const both = [...only, { email: 'bob@acme.com', first_name: 'Bob', last_name: 'Ray', company_domain: 'acme.com' }]
+  assert.equal(isExcluded({ email: 'b.ray@acme.com', first_name: 'Bob', last_name: 'Ray' }, both), true)
+  const { allowed, heldBack } = splitHolding(
+    [
+      { id: '1', email: 'ann@acme.com', first_name: 'Ann', last_name: 'Lee' },
+      { id: '2', email: 'a.lee@acme.com', first_name: 'Ann', last_name: 'Lee' },
+    ],
+    only
+  )
+  assert.deepEqual(heldBack.map((l) => l.id), ['1'])
+  assert.deepEqual(allowed.map((l) => l.id), ['2'])
+  const exact = shapeLeadRow({ id: 'l', email: 'ann@acme.com', first_name: 'Ann', last_name: 'Lee' }, 'campaign', only)
+  assert.equal(exact.excluded, true)
+  assert.equal(exact.emailOnly, true)
+  const other = shapeLeadRow({ id: 'm', email: 'a.lee@acme.com', first_name: 'Ann', last_name: 'Lee' }, 'campaign', only)
+  assert.equal(other.excluded, false)
+})
+
+test('emailOnlyFor: manual upgrades to person, automatic never downgrades a person row', () => {
+  assert.equal(emailOnlyFor(false, null), false)
+  assert.equal(emailOnlyFor(false, { email_only: true }), false, 'manual upgrades')
+  assert.equal(emailOnlyFor(true, null), true)
+  assert.equal(emailOnlyFor(true, { email_only: true }), true)
+  assert.equal(emailOnlyFor(true, { email_only: false }), false, 'never downgraded')
 })
 
 test('normalizeExclusionInput: cleans, dedupes, rejects bad addresses and too many', () => {

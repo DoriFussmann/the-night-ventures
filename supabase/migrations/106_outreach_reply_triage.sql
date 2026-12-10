@@ -11,20 +11,30 @@
 --   ai_class / ai_confident: what the AI said; instantly_score: ai_interest_value (0–1).
 --   classified_email_id: the reply the class belongs to (≠ last_email_id = to be sorted).
 --   class_manual: the CEO moved it; syncs keep the class until a new reply arrives.
+--   class_attempts: failed AI attempts on the latest reply (given up as not_sure after 3).
 --   opened_email_id: the last reply opened in TNV (unread = ≠ last_email_id).
 --   resolved_at / resolved_email_id: resolved only while resolved_email_id = last_email_id,
 --     so a newer real reply opens the thread again.
---   excluded_at / exclude_error: automatic exclusion after a certain "no interest".
+--   excluded_at / exclude_error: exclusion of the address after a certain "no interest"
+--     (automatic for replies since triage_started_at, by hand for older ones).
+--   exclude_attempts / exclude_tried_at: failed exclusion attempts (backoff; stop after 5).
+--   excluded_earlier_at: an exclusion made before the latest real reply (history only).
 --   digest_sent_at: when this thread was last in a daily summary ("New" = replied since).
 -- outreach_sources:
 --   digest_sent_on: the Pacific date of the last daily summary (claimed before sending).
---   triage_synced: campaign id → newest timestamp_created read (where the next sync starts).
+--   triage_synced: campaign id → where the next sync starts reading.
+--   triage_started_at: the company's first triage sync. Only replies since then are
+--     excluded automatically; older ones need the CEO's click.
+-- outreach_exclusions:
+--   email_only: excluded as this address only (the replies triage); never matched by
+--     name at the same company. A manual exclusion of the person sets it to false.
 -- outreach_reply_alerts (105) is no longer written or read; it stays with its rows.
 -- RLS on with no policies: only the service role (the analytics function) can read or write.
 -- Additive only. Safe to re-run.
 -- Rollback: drop table if exists public.outreach_reply_threads;
 --   alter table public.outreach_sources drop column if exists digest_sent_on,
---     drop column if exists triage_synced;
+--     drop column if exists triage_synced, drop column if exists triage_started_at;
+--   alter table public.outreach_exclusions drop column if exists email_only;
 
 create table if not exists public.outreach_reply_threads (
   company_id uuid not null references public.companies (id) on delete cascade,
@@ -41,6 +51,7 @@ create table if not exists public.outreach_reply_threads (
   class text null,
   class_reason text not null default '',
   class_manual boolean not null default false,
+  class_attempts int not null default 0,
   ai_class text null,
   ai_confident boolean not null default false,
   instantly_score numeric null,
@@ -51,6 +62,9 @@ create table if not exists public.outreach_reply_threads (
   resolved_email_id text null,
   excluded_at timestamptz null,
   exclude_error text not null default '',
+  exclude_attempts int not null default 0,
+  exclude_tried_at timestamptz null,
+  excluded_earlier_at timestamptz null,
   digest_sent_at timestamptz null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -71,3 +85,6 @@ revoke all on public.outreach_reply_threads from anon, authenticated;
 
 alter table public.outreach_sources add column if not exists digest_sent_on date null;
 alter table public.outreach_sources add column if not exists triage_synced jsonb not null default '{}';
+alter table public.outreach_sources add column if not exists triage_started_at timestamptz null;
+
+alter table public.outreach_exclusions add column if not exists email_only boolean not null default false;

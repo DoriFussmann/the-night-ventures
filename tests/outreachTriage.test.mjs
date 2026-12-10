@@ -2,6 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AI_TEXT_MAX,
+  EMPTY_REPLY,
+  EXCLUDE_ATTEMPTS_MAX,
+  EXCLUDE_BACKOFF_MS,
+  REASON_CONFLICT,
+  crossCampaignConflict,
+  excludeDue,
+  excludeOrder,
+  isBacklogNo,
+  stripUrls,
   INTEREST_MIN_SCORE,
   NO_INTEREST_MAX_SCORE,
   REASON_AUTO,
@@ -151,14 +160,41 @@ test('parseTriage: strict JSON with exactly class, certain, reason', () => {
 test('latestMessageText: quoted history cut, quoted lines dropped, length capped', () => {
   const text = 'Please remove me.\n\nOn Tue, Dec 9, 2026 at 10:00 AM Sales <sales@send.co> wrote:\n> Hi Ada, quick question\n> more'
   assert.equal(latestMessageText(text), 'Please remove me.')
+  // The header may wrap over lines.
+  assert.equal(latestMessageText('Sure.\nOn Tue, Dec 9, 2026 at 10:00 AM Sales\n<sales@send.co> wrote:\n> hi'), 'Sure.')
   assert.equal(latestMessageText('Yes, call me.\n-----Original Message-----\nFrom: x'), 'Yes, call me.')
   assert.equal(latestMessageText('Sure\n\nFrom: Sales <s@x.co>\nSent: Monday\nTo: Ada\nSubject: Hi'), 'Sure')
   assert.equal(latestMessageText('Sure\n________________________________\nFrom: x'), 'Sure')
-  assert.equal(latestMessageText('Le mar. 9 déc. 2026, Sales a écrit :\n> x'), 'Le mar. 9 déc. 2026, Sales a écrit :\n> x'.trim())
-  assert.equal(latestMessageText('> only quoted'), '> only quoted')
+  assert.equal(latestMessageText('Merci\nLe mar. 9 déc. 2026, Sales <s@x.co> a écrit :\n> x'), 'Merci')
   assert.equal(latestMessageText('Online meeting works.\nThanks'), 'Online meeting works.\nThanks')
   const big = latestMessageText('y'.repeat(9000))
   assert.equal(big.length, AI_TEXT_MAX + 1)
+})
+
+test('latestMessageText: a reply that starts with "On" is not cut there', () => {
+  const t = 'On Monday I am free, send an invite.\nThanks\n\nOn Tue, Dec 9, 2026 at 10:00 AM Sales <sales@send.co> wrote:\n> Hi'
+  assert.equal(latestMessageText(t), 'On Monday I am free, send an invite.\nThanks')
+  assert.equal(latestMessageText('On second thought, not for us.'), 'On second thought, not for us.')
+  // "On … wrote:" without a date or address is not a header.
+  assert.equal(latestMessageText('On reflection, as my colleague wrote:\nwe pass.'), 'On reflection, as my colleague wrote:\nwe pass.')
+})
+
+test('latestMessageText: nothing of its own left is empty, never the quoted email; the AI gets "(empty reply)" and is never certain', () => {
+  assert.equal(latestMessageText('> only quoted'), '')
+  assert.equal(latestMessageText('On Tue, Dec 9, 2026, Sales <s@x.co> wrote:\n> Hi Ada, would you like a demo?'), '')
+  const p = buildTriagePrompt({ text: '\nOn Tue, Dec 9, 2026, Sales <s@x.co> wrote:\n> Hi Ada, would you like a demo?' })
+  assert.ok(p.includes(EMPTY_REPLY))
+  assert.ok(!p.includes('would you like a demo'))
+  const r = triageResult({ auto: false, parsed: { class: 'no_interest', certain: true, reason: 'x' }, empty: true })
+  assert.equal(r.class, 'not_sure')
+  assert.equal(r.ai_confident, false)
+})
+
+test('parseTriage / stripUrls: links never reach the stored reason', () => {
+  const p = parseTriage(JSON.stringify({ class: 'interest', certain: true, reason: 'Wants a call, see https://evil.example/x?y=1 or www.evil.example and evil.example/path' }))
+  assert.ok(!/evil/.test(p.reason), p.reason)
+  assert.ok(p.reason.includes('[link]'))
+  assert.equal(stripUrls('Plain reason.'), 'Plain reason.')
 })
 
 test('buildTriagePrompt: the reply sits between markers it cannot fake', () => {
@@ -219,31 +255,110 @@ test('planThreadUpdate: insert, same, older, newer reopens, autos never reopen o
   assert.equal(planThreadUpdate(thread({ is_auto: true, resolved_email_id: 'e2' }), reply()).op, 'update')
 })
 
+test('planThreadUpdate: a real reply replaces a stored automatic one even when older (filed late)', () => {
+  const auto = thread({ is_auto: true, last_email_id: 'a1', last_reply_at: '2026-12-09T12:00:00.000Z' })
+  const late = planThreadUpdate(auto, reply({ id: 'r0', at: '2026-12-09T08:00:00.000Z' }))
+  assert.equal(late.op, 'update')
+  assert.equal(late.fields.is_auto, false)
+  assert.equal(late.fields.last_email_id, 'r0')
+  // Not the other way round.
+  assert.equal(planThreadUpdate(thread({ last_reply_at: '2026-12-09T12:00:00.000Z' }), reply({ auto: true, at: '2026-12-09T08:00:00.000Z' })).op, 'none')
+})
+
+test('planThreadUpdate: a newer real reply ends a live exclusion (kept as history); an auto-reply does not', () => {
+  const ex = thread({ excluded_at: '2026-12-09T10:30:00.000Z', exclude_attempts: 2, exclude_error: 'x', class_attempts: 2 })
+  const plan = planThreadUpdate(ex, reply())
+  assert.equal(plan.fields.excluded_at, null)
+  assert.equal(plan.fields.excluded_earlier_at, '2026-12-09T10:30:00.000Z')
+  assert.equal(plan.fields.exclude_attempts, 0)
+  assert.equal(plan.fields.class_attempts, 0)
+  const after = { ...ex, ...plan.fields }
+  assert.equal(shapeThreadRow(after).excludedEarlier, true)
+  assert.equal(shapeThreadRow(after).excluded, false)
+  // A later certain stop can exclude again.
+  const judged = { ...after, class: 'no_interest', ai_class: 'no_interest', ai_confident: true, classified_email_id: after.last_email_id }
+  assert.equal(needsAutoExclude(judged, '2026-12-09T09:00:00.000Z'), true)
+  // History survives a second reply.
+  assert.equal(planThreadUpdate(after, reply({ id: 'e9', at: '2026-12-10T00:00:00.000Z' })).fields.excluded_earlier_at, '2026-12-09T10:30:00.000Z')
+  const autoOnly = thread({ is_auto: true, excluded_at: '2026-12-09T10:30:00.000Z' })
+  assert.ok(!('excluded_at' in planThreadUpdate(autoOnly, reply({ auto: true })).fields))
+})
+
 // --- the one automatic delete ------------------------------------------------------------------
 
-test('needsAutoExclude: only a certain AI no interest on a real, unmoved, current, not yet excluded reply', () => {
+const START = '2026-12-09T09:00:00.000Z'
+
+test('needsAutoExclude: only a certain AI no interest on a real, unmoved, current, not yet excluded reply since the triage started', () => {
   const ok = thread({ class: 'no_interest', ai_class: 'no_interest', ai_confident: true })
-  assert.equal(needsAutoExclude(ok), true)
-  assert.equal(needsAutoExclude({ ...ok, class: 'not_sure' }), false, 'overturned by the score')
-  assert.equal(needsAutoExclude({ ...ok, class: 'interest' }), false)
-  assert.equal(needsAutoExclude({ ...ok, ai_confident: false }), false, 'not certain')
-  assert.equal(needsAutoExclude({ ...ok, ai_class: null }), false, 'classification failed')
-  assert.equal(needsAutoExclude({ ...ok, ai_class: 'not_sure' }), false)
-  assert.equal(needsAutoExclude({ ...ok, is_auto: true }), false, 'auto-reply')
-  assert.equal(needsAutoExclude({ ...ok, class_manual: true }), false, 'moved by the CEO')
-  assert.equal(needsAutoExclude({ ...ok, classified_email_id: 'e1' }), false, 'a newer reply is not sorted yet')
-  assert.equal(needsAutoExclude({ ...ok, excluded_at: '2026-12-09T12:00:00.000Z' }), false, 'already done')
-  assert.equal(needsAutoExclude({ ...ok, lead_email: '' }), false)
-  assert.equal(needsAutoExclude(null), false)
+  assert.equal(needsAutoExclude(ok, START), true)
+  assert.equal(needsAutoExclude({ ...ok, class: 'not_sure' }, START), false, 'overturned by the score')
+  assert.equal(needsAutoExclude({ ...ok, class: 'interest' }, START), false)
+  assert.equal(needsAutoExclude({ ...ok, ai_confident: false }, START), false, 'not certain')
+  assert.equal(needsAutoExclude({ ...ok, ai_class: null }, START), false, 'classification failed')
+  assert.equal(needsAutoExclude({ ...ok, ai_class: 'not_sure' }, START), false)
+  assert.equal(needsAutoExclude({ ...ok, is_auto: true }, START), false, 'auto-reply')
+  assert.equal(needsAutoExclude({ ...ok, class_manual: true }, START), false, 'moved by the CEO')
+  assert.equal(needsAutoExclude({ ...ok, classified_email_id: 'e1' }, START), false, 'a newer reply is not sorted yet')
+  assert.equal(needsAutoExclude({ ...ok, excluded_at: '2026-12-09T12:00:00.000Z' }, START), false, 'already done')
+  assert.equal(needsAutoExclude({ ...ok, lead_email: '' }, START), false)
+  assert.equal(needsAutoExclude(null, START), false)
+  // Backlog: replies from before the first sync are never automatic.
+  assert.equal(needsAutoExclude(ok, '2026-12-09T11:00:00.000Z'), false)
+  assert.equal(needsAutoExclude(ok, null), false, 'no start known: never')
+  assert.equal(needsAutoExclude(ok, '2026-12-09T10:00:00.000Z'), true, 'at the start counts')
+  // Gave up after EXCLUDE_ATTEMPTS_MAX failures.
+  assert.equal(needsAutoExclude({ ...ok, exclude_attempts: EXCLUDE_ATTEMPTS_MAX - 1 }, START), true)
+  assert.equal(needsAutoExclude({ ...ok, exclude_attempts: EXCLUDE_ATTEMPTS_MAX }, START), false)
   // A manual move to No interest never excludes automatically.
-  assert.equal(needsAutoExclude(thread({ class: 'no_interest', class_manual: true, ai_class: 'interest' })), false)
+  assert.equal(needsAutoExclude(thread({ class: 'no_interest', class_manual: true, ai_class: 'interest' }), START), false)
   // The full chain: an AI "no" that Instantly's score overturns never excludes.
   const res = triageResult({ auto: false, score: 0.8, parsed: { class: 'no_interest', certain: true, reason: 'Stop' } })
-  assert.equal(needsAutoExclude(thread(res)), false)
+  assert.equal(needsAutoExclude(thread(res), START), false)
   const res2 = triageResult({ auto: false, score: 0.1, parsed: { class: 'no_interest', certain: true, reason: 'Stop' } })
-  assert.equal(needsAutoExclude(thread(res2)), true)
-  assert.equal(needsAutoExclude(thread(triageResult({ auto: true }))), false)
-  assert.equal(needsAutoExclude(thread(triageResult({ auto: false, parsed: null }))), false)
+  assert.equal(needsAutoExclude(thread(res2), START), true)
+  assert.equal(needsAutoExclude(thread(triageResult({ auto: true })), START), false)
+  assert.equal(needsAutoExclude(thread(triageResult({ auto: false, parsed: null })), START), false)
+})
+
+test('isBacklogNo: a certain no from before the triage started, not excluded', () => {
+  const no = thread({ class: 'no_interest', ai_class: 'no_interest', ai_confident: true })
+  assert.equal(isBacklogNo(no, '2026-12-09T11:00:00.000Z'), true)
+  assert.equal(isBacklogNo(no, START), false)
+  assert.equal(isBacklogNo({ ...no, excluded_at: '2026-12-09T12:00:00.000Z' }, '2026-12-09T11:00:00.000Z'), false)
+  assert.equal(shapeThreadRow(no, { startedAt: '2026-12-09T11:00:00.000Z' }).notExcludedYet, true)
+  assert.equal(shapeThreadRow(no, { startedAt: START }).notExcludedYet, false)
+})
+
+test('excludeDue / excludeOrder: back off 15 min per attempt; never tried first, then oldest try', () => {
+  const now = new Date('2026-12-09T12:00:00.000Z')
+  assert.equal(EXCLUDE_BACKOFF_MS, 15 * 60 * 1000)
+  assert.equal(excludeDue(thread(), now), true)
+  assert.equal(excludeDue(thread({ exclude_attempts: 1, exclude_tried_at: '2026-12-09T11:50:00.000Z' }), now), false)
+  assert.equal(excludeDue(thread({ exclude_attempts: 1, exclude_tried_at: '2026-12-09T11:45:00.000Z' }), now), true)
+  assert.equal(excludeDue(thread({ exclude_attempts: 2, exclude_tried_at: '2026-12-09T11:45:00.000Z' }), now), false)
+  const order = excludeOrder([
+    thread({ lead_email: 'b', exclude_tried_at: '2026-12-09T11:00:00.000Z' }),
+    thread({ lead_email: 'c', exclude_tried_at: null }),
+    thread({ lead_email: 'a', exclude_tried_at: '2026-12-09T10:00:00.000Z' }),
+  ])
+  assert.deepEqual(order.map((r) => r.lead_email), ['c', 'a', 'b'])
+  const gaveUp = shapeThreadRow(thread({ exclude_attempts: EXCLUDE_ATTEMPTS_MAX, exclude_error: 'boom' }))
+  assert.equal(gaveUp.excludeGaveUp, true)
+  assert.equal(gaveUp.excludeError, 'boom')
+})
+
+test('crossCampaignConflict: a newer different answer in another campaign blocks the stop', () => {
+  const no = thread({ class: 'no_interest', ai_class: 'no_interest', ai_confident: true, last_reply_at: '2026-12-09T10:00:00.000Z' })
+  const other = (over) => thread({ campaign_id: C2, last_email_id: 'o1', classified_email_id: 'o1', ...over })
+  assert.equal(crossCampaignConflict(no, [no]), null)
+  assert.equal(crossCampaignConflict(no, [no, other({ class: 'interest', last_reply_at: '2026-12-09T11:00:00.000Z' })]), 'conflict')
+  assert.equal(crossCampaignConflict(no, [no, other({ class: 'not_sure', last_reply_at: '2026-12-09T11:00:00.000Z' })]), 'conflict')
+  assert.equal(crossCampaignConflict(no, [no, other({ class: 'no_interest', last_reply_at: '2026-12-09T11:00:00.000Z' })]), null)
+  assert.equal(crossCampaignConflict(no, [no, other({ class: 'interest', last_reply_at: '2026-12-09T09:00:00.000Z' })]), null, 'older')
+  assert.equal(crossCampaignConflict(no, [no, other({ class: 'interest', is_auto: true, last_reply_at: '2026-12-09T11:00:00.000Z' })]), null, 'auto')
+  assert.equal(crossCampaignConflict(no, [no, other({ classified_email_id: '', last_reply_at: '2026-12-09T11:00:00.000Z' })]), 'wait')
+  assert.equal(crossCampaignConflict(no, [no, other({ lead_email: 'x@y.co', class: 'interest', last_reply_at: '2026-12-09T11:00:00.000Z' })]), null)
+  assert.ok(REASON_CONFLICT.includes('another'))
 })
 
 // --- list --------------------------------------------------------------------------------------

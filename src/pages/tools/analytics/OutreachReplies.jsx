@@ -5,7 +5,15 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorLine, Loading } from "@/components/SectionBlocks";
-import { applyOutreachExclusions, getOutreachTriage, moveOutreachThread, openOutreachThread, resolveOutreachThread, saveOutreachAlerts } from "./api";
+import {
+  applyOutreachExclusions,
+  excludeOutreachThreads,
+  getOutreachTriage,
+  moveOutreachThread,
+  openOutreachThread,
+  resolveOutreachThread,
+  saveOutreachAlerts,
+} from "./api";
 import { fmtDate, fmtNum } from "./format";
 import { Pill } from "./parts";
 import { ApplyResult } from "./OutreachControls";
@@ -50,7 +58,10 @@ function stopLine(stop) {
   return `Instantly stops the sequence when someone replies: ${word}${v === true ? auto : ""}.`;
 }
 
-function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove }) {
+/** The CEO may exclude this address by hand: an older certain "no", or automatic exclusion failed. */
+const canExcludeByHand = (r) => !r.excluded && !r.resolved && (r.notExcludedYet || r.excludeGaveUp || Boolean(r.excludeError));
+
+function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove, onExclude }) {
   return (
     <li className="flex items-start gap-1 px-1 py-1">
       <button
@@ -58,7 +69,8 @@ function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove }) {
         onClick={() => onOpen(row)}
         className="flex min-w-0 flex-1 items-start gap-2 rounded px-1 py-1 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${row.unread ? "bg-sky-600" : "bg-transparent"}`} aria-label={row.unread ? "Unread" : undefined} />
+        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${row.unread ? "bg-sky-600" : "bg-transparent"}`} aria-hidden="true" />
+        {row.unread ? <span className="sr-only">Unread.</span> : null}
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="flex flex-wrap items-baseline gap-x-2">
             <span className={`truncate ${row.unread ? "font-semibold" : "font-medium"}`}>{row.name ? `${row.name} · ${row.lead}` : row.lead}</span>
@@ -71,12 +83,23 @@ function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove }) {
             {campaignName ? <span>· {campaignName}</span> : null}
             {row.auto ? <Pill>Auto-reply</Pill> : null}
             {row.manual ? <Pill>Moved by you</Pill> : null}
-            {row.excluded ? <Pill tone="warn">Excluded automatically</Pill> : null}
-            {row.excludeError ? <Pill tone="bad">Exclude failed</Pill> : null}
+            {row.excluded ? <Pill tone="warn">Excluded</Pill> : null}
+            {row.excludedEarlier ? <Pill>Excluded earlier</Pill> : null}
+            {row.notExcludedYet ? <Pill tone="warn">Not excluded yet</Pill> : null}
+            {row.excludeError ? (
+              <span title={row.excludeError}>
+                <Pill tone="bad">{row.excludeGaveUp ? "Exclude failed — stopped retrying" : "Exclude failed — will retry"}</Pill>
+              </span>
+            ) : null}
           </span>
         </span>
       </button>
       <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
+        {canExcludeByHand(row) ? (
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onExclude([row])}>
+            Exclude this address
+          </Button>
+        ) : null}
         <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onResolve(row, !row.resolved)}>
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : row.resolved ? "Reopen" : "Resolved"}
         </Button>
@@ -164,6 +187,7 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
   }
 
   const autoExcluded = Boolean(row?.excluded);
+  // Exclusions on this page are per campaign; the Replies exclusion is of the address everywhere.
   const alreadyExcluded = Boolean(data?.excluded || excluded || autoExcluded);
 
   return (
@@ -222,7 +246,7 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
               </Button>
               {alreadyExcluded ? (
                 <Button type="button" size="sm" variant="ghost" disabled>
-                  {autoExcluded && !excluded ? "Excluded automatically" : "Already excluded"}
+                  {autoExcluded && !excluded ? "Address excluded" : "Already excluded"}
                   {data.excludedBy && data.excludedBy !== data.lead ? ` (as ${data.excludedBy})` : ""}
                 </Button>
               ) : confirming ? (
@@ -248,7 +272,16 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
                 from Controls.
               </p>
             ) : null}
-            {row?.excludeError ? <p className="text-xs text-destructive">Automatic exclusion failed (retried on the next sync): {row.excludeError}</p> : null}
+            {row?.excludeError ? (
+              <p className="text-xs text-destructive">
+                Excluding this address failed{row.excludeGaveUp ? " and is no longer retried automatically" : " (retried automatically later)"}: {row.excludeError}
+              </p>
+            ) : null}
+            {row?.notExcludedYet ? (
+              <p className="text-xs text-muted-foreground">
+                A clear &quot;stop&quot; from before sorting started: not excluded automatically. Use &quot;Exclude this address&quot; in the list.
+              </p>
+            ) : null}
             {excludeError ? <ErrorLine>{excludeError}</ErrorLine> : null}
             <ExcludeResult result={excluded} />
           </div>
@@ -281,6 +314,8 @@ export default function OutreachReplies({ companyId, campaigns }) {
     return out;
   }, [campaigns, info]);
   const multi = (campaigns || []).length > 1;
+  // Setup's campaigns changed: load again.
+  const campaignKey = (campaigns || []).map((c) => c.id).join(",");
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -292,13 +327,21 @@ export default function OutreachReplies({ companyId, campaigns }) {
       const g = res.groups || {};
       setRows([...(g.interest || []), ...(g.not_sure || []), ...(g.no_interest || []), ...(g.resolved || [])]);
       setOlderResolved(Math.max(0, (res.counts?.resolved || 0) - (g.resolved || []).length));
-      setInfo({ pending: res.pending || 0, stop: res.stop, syncError: res.syncError || "", truncated: Boolean(res.truncated), campaigns: res.campaigns || [] });
+      setInfo({
+        pending: res.pending || 0,
+        stop: res.stop,
+        syncError: res.syncError || "",
+        truncated: Boolean(res.truncated),
+        campaigns: res.campaigns || [],
+        noAiKey: Boolean(res.noAiKey),
+      });
     } catch (err) {
       if (id === requestId.current) setError(err?.message || "Could not load replies");
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [companyId]);
+    // campaignKey: reload when Setup's campaigns change.
+  }, [companyId, campaignKey]);
 
   useEffect(() => {
     load();
@@ -317,6 +360,47 @@ export default function OutreachReplies({ companyId, campaigns }) {
       replaceRow(res.row);
     } catch (err) {
       setActionError(err?.message || "Could not change it");
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  const [excludeReport, setExcludeReport] = useState("");
+  async function excludeRows(list) {
+    if (!list.length) return;
+    setBusyKey(list.length === 1 ? rowKey(list[0]) : "all");
+    setActionError("");
+    setExcludeReport("");
+    let excluded = 0;
+    let failed = 0;
+    let left = 0;
+    try {
+      for (let i = 0; i < list.length; i += 50) {
+        const batch = list.slice(i, i + 50);
+        const res = await excludeOutreachThreads(
+          companyId,
+          batch.map((r) => ({ campaignId: r.campaignId, leadEmail: r.lead }))
+        );
+        for (const r of res.results || []) if (r.row) replaceRow(r.row);
+        excluded += res.excluded || 0;
+        failed += res.failed || 0;
+        left += res.left || 0;
+        if (res.left) {
+          left += list.length - i - batch.length;
+          break;
+        }
+      }
+      setExcludeReport(
+        [
+          `${fmtNum(excluded)} address${excluded === 1 ? "" : "es"} excluded`,
+          failed ? `${fmtNum(failed)} failed (see the red tags)` : "",
+          left ? `${fmtNum(left)} not reached in time: click again` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      );
+    } catch (err) {
+      setActionError(err?.message || "Could not exclude");
     } finally {
       setBusyKey("");
     }
@@ -354,15 +438,15 @@ export default function OutreachReplies({ companyId, campaigns }) {
           aria-expanded={panelOpen}
           className="min-w-0 flex-1 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          <span role="heading" aria-level={2} className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${panelOpen ? "rotate-90" : ""}`} />
             Replies
             {unread > 0 ? <Pill tone="strong">{fmtNum(unread)} unread</Pill> : null}
             {loading && !rows.length ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
-          </h2>
-          <p className="pl-[22px] text-xs text-muted-foreground">
+          </span>
+          <span className="block pl-[22px] text-xs text-muted-foreground">
             {`${fmtNum(counts.interest)} interest · ${fmtNum(counts.not_sure)} not sure · ${fmtNum(counts.no_interest)} no interest · ${fmtNum(counts.resolved)} resolved`}
-          </p>
+          </span>
         </button>
         {panelOpen ? (
           <Button type="button" size="sm" variant="outline" onClick={load} disabled={loading}>
@@ -374,6 +458,8 @@ export default function OutreachReplies({ companyId, campaigns }) {
       <div className={`space-y-3 px-4 py-4 ${panelOpen ? "" : "hidden"}`}>
         {error ? <ErrorLine>{error}</ErrorLine> : null}
         {actionError ? <ErrorLine>{actionError}</ErrorLine> : null}
+        {excludeReport ? <p className="text-xs">{excludeReport}.</p> : null}
+        {info?.noAiKey ? <p className="text-xs text-amber-700 dark:text-amber-300">Sorting is off: no AI key configured.</p> : null}
         {info?.syncError ? <p className="text-xs text-amber-700 dark:text-amber-300">Instantly could not be read in full just now: {info.syncError}</p> : null}
         {pending > 0 ? (
           <p className="text-xs text-muted-foreground">
@@ -397,9 +483,31 @@ export default function OutreachReplies({ companyId, campaigns }) {
                   <span>{g.label}</span>
                   <span className="tabular-nums text-muted-foreground">{fmtNum(counts[g.key])}</span>
                   {g.key !== "resolved" && list.some((r) => r.unread) ? (
-                    <span className="ml-1 h-2 w-2 rounded-full bg-sky-600" aria-label="Has unread replies" />
+                    <>
+                      <span className="ml-1 h-2 w-2 rounded-full bg-sky-600" aria-hidden="true" />
+                      <span className="sr-only">Has unread replies.</span>
+                    </>
                   ) : null}
                 </button>
+                {isOpen && g.key === "no_interest" && list.some((r) => r.notExcludedYet) ? (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+                    <span>
+                      Clear &quot;stop&quot; replies from before sorting started are not excluded automatically. Each address is excluded only as that
+                      address, from every campaign here.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      disabled={Boolean(busyKey)}
+                      onClick={() => excludeRows(list.filter((r) => r.notExcludedYet))}
+                    >
+                      {busyKey === "all" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                      Exclude all {fmtNum(list.filter((r) => r.notExcludedYet).length)}
+                    </Button>
+                  </div>
+                ) : null}
                 {isOpen ? (
                   list.length ? (
                     <ul className="divide-y divide-border border-t border-border">
@@ -408,10 +516,11 @@ export default function OutreachReplies({ companyId, campaigns }) {
                           key={rowKey(r)}
                           row={r}
                           campaignName={multi ? names[r.campaignId] : ""}
-                          busy={busyKey === rowKey(r)}
+                          busy={busyKey === rowKey(r) || busyKey === "all"}
                           onOpen={setOpen}
                           onResolve={resolve}
                           onMove={move}
+                          onExclude={excludeRows}
                         />
                       ))}
                       {g.key === "resolved" && olderResolved > 0 ? (
@@ -430,8 +539,9 @@ export default function OutreachReplies({ companyId, campaigns }) {
         <div className="space-y-0.5 text-[11px] text-muted-foreground">
           {info?.stop ? <p>{stopLine(info.stop)}</p> : null}
           <p>
-            One row per person and campaign, with their latest reply. Sorted by AI: only a clear yes is Interest and only a clear request to stop is No
-            interest; everything else is Not sure. A clear request to stop excludes the person from every campaign here automatically. A new reply
+            One row per address and campaign, with their latest reply. Sorted by AI: only a clear yes is Interest and only a clear request to stop is No
+            interest; everything else is Not sure. A clear request to stop that arrives after sorting started excludes that address (only that
+            address) from every campaign here automatically, unless the same address answered differently in another campaign since. A new reply
             reopens a resolved row; an automatic reply does not. Answer in Instantly&apos;s unibox.
           </p>
         </div>
