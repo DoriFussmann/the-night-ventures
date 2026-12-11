@@ -259,7 +259,7 @@ function Holding({ companyId, data, onSaved }) {
       setRefresh(null);
       const res = await refreshOutreachLeads(companyId, data.campaignId);
       setRefresh(res);
-      await onSaved({ changed: Boolean(res.moved || res.running || res.heldBackDeleted) });
+      await onSaved({ changed: Boolean(res.moved || res.running || res.heldBackDeleted || res.contactedDeleted) });
     });
 
   const r = refresh;
@@ -292,7 +292,11 @@ function Holding({ companyId, data, onSaved }) {
         </Button>
         {!data.holding ? <span className="text-xs text-muted-foreground">Create a holding list first.</span> : null}
       </div>
-      {r ? (
+      {r && r.syncing ? (
+        <p className="text-xs text-muted-foreground">
+          {`Still reading who is already in your campaigns (${fmtNum(r.syncRead)} so far). Nothing was moved yet; press Refresh leads again.`}
+        </p>
+      ) : r ? (
         <div className="space-y-1 text-xs">
           <p>
             {r.found
@@ -308,11 +312,23 @@ function Holding({ companyId, data, onSaved }) {
               : "The holding list is empty."}
           </p>
           {r.skippedDuplicates ? <p className="text-muted-foreground">{fmtNum(r.skippedDuplicates)} were already in the campaign.</p> : null}
+          {r.contactedCount ? (
+            <p className="text-muted-foreground">
+              {fmtNum(r.contactedCount)} skipped: already in one of this company&apos;s campaigns
+              {r.contactedDeleted < r.contactedCount
+                ? ` (${fmtNum(r.contactedDeleted)} deleted from the holding list; the rest stay there and are skipped again next time)`
+                : "; deleted from the holding list"}
+              .
+            </p>
+          ) : null}
           {r.heldBackCount ? (
             <p className="text-muted-foreground">
               Held-back people were deleted from the holding list
               {r.heldBackDeleteFailed ? ` (${fmtNum(r.heldBackDeleteFailed)} could not be; they stay there and are skipped again next time)` : ""}.
             </p>
+          ) : null}
+          {r.pendingCount ? (
+            <p className="text-muted-foreground">{fmtNum(r.pendingCount)} left alone: an earlier move is still being finished by Instantly.</p>
           ) : null}
           {r.remaining ? <p className="text-muted-foreground">More leads are waiting; refresh again to move the next batch.</p> : null}
           {r.error ? <ErrorLine>{`${fmtNum(r.notMoved)} not moved: ${r.error}`}</ErrorLine> : null}
