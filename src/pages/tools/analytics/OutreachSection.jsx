@@ -9,6 +9,7 @@ import { getOutreach, listCalEventTypes, listOutreachCampaigns, removeOutreachSo
 import { fmtDate, fmtDay, fmtNum, fmtPct } from "./format";
 import { DataTable, Delta, Pill, Segmented } from "./parts";
 import OutreachControls from "./OutreachControls";
+import OutreachDnc from "./OutreachDnc";
 import OutreachReplies, { ReplyAlertsSetup } from "./OutreachReplies";
 import { labelEvery } from "../../../../lib/analytics/outreach.js";
 
@@ -670,6 +671,17 @@ export default function OutreachSection({ companyId }) {
 
       {/* One place in the tree whether or not the counts loaded, so it never mounts twice. */}
       {setup.configured ? replies : null}
+
+      {setup.configured ? (
+        <Section
+          title="Do Not Contact"
+          description="Everyone Refresh leads keeps out of this company's campaigns: people excluded, and people already contacted."
+          collapsible
+          defaultOpen={false}
+        >
+          <OutreachDnc companyId={companyId} campaignNames={campaignNames} />
+        </Section>
+      ) : null}
 
       {setup.configured && data ? (
         <div className={dim} aria-busy={loading}>

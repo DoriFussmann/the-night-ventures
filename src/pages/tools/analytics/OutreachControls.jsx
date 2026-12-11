@@ -450,7 +450,7 @@ function Exclusions({ companyId, data, onSaved }) {
   return (
     <div className="space-y-3">
       <SubHead title="Exclude people">
-        Excluded people are deleted from the campaign and the holding list, and never sent this campaign again. {fmtNum(data.exclusions)} excluded so far.
+        Excluded people are deleted from the campaign and the holding list, and never sent any of this company&apos;s campaigns again. {fmtNum(data.exclusions)} excluded in this campaign; the full list is under Do Not Contact.
       </SubHead>
       <p className="text-xs text-muted-foreground">
         Letting someone back in only takes them off this list: they can be sent this campaign again the next time Lead Finder brings them in.
