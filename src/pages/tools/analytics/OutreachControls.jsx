@@ -259,7 +259,7 @@ function Holding({ companyId, data, onSaved }) {
       setRefresh(null);
       const res = await refreshOutreachLeads(companyId, data.campaignId);
       setRefresh(res);
-      await onSaved({ changed: Boolean(res.moved || res.running || res.heldBackDeleted) });
+      await onSaved({ changed: Boolean(res.moved || res.running || res.heldBackDeleted || res.contactedDeleted) });
     });
 
   const r = refresh;
@@ -308,6 +308,15 @@ function Holding({ companyId, data, onSaved }) {
               : "The holding list is empty."}
           </p>
           {r.skippedDuplicates ? <p className="text-muted-foreground">{fmtNum(r.skippedDuplicates)} were already in the campaign.</p> : null}
+          {r.contactedCount ? (
+            <p className="text-muted-foreground">
+              {fmtNum(r.contactedCount)} skipped: already contacted in one of this company&apos;s campaigns
+              {r.contactedDeleted < r.contactedCount
+                ? ` (${fmtNum(r.contactedDeleted)} deleted from the holding list; the rest stay there and are skipped again next time)`
+                : "; deleted from the holding list"}
+              .
+            </p>
+          ) : null}
           {r.heldBackCount ? (
             <p className="text-muted-foreground">
               Held-back people were deleted from the holding list

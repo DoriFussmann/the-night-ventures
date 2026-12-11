@@ -391,3 +391,18 @@ test('mergeExclusionRow: a saved row is never blanked or downgraded', () => {
   // No saved row: the new values.
   assert.deepEqual(mergeExclusionRow(null, blank, { emailOnly: true }), { ...blank, email_only: true, created_by: null })
 })
+
+test('splitContacted keeps out addresses already contacted, by address only, case-insensitive', async () => {
+  const { splitContacted, leadEmails } = await import('../lib/analytics/outreachControls.js')
+  const leads = [
+    { id: '1', email: 'Ada@Startup.io', first_name: 'Ada' },
+    { id: '2', email: 'bob@startup.io', first_name: 'Bob' },
+    { id: '3', email: '' },
+    { email: 'noid@x.io' },
+  ]
+  const { fresh, already } = splitContacted(leads, new Set(['ada@startup.io']))
+  assert.deepEqual(already.map((l) => l.id), ['1'])
+  assert.deepEqual(fresh.map((l) => l.id), ['2'])
+  assert.deepEqual(splitContacted(leads, null).fresh.map((l) => l.id), ['1', '2'])
+  assert.deepEqual(leadEmails([{ email: 'A@x.io' }, { email: 'a@x.io' }, { email: '' }, { email: 'nope' }]), ['a@x.io'])
+})
