@@ -195,7 +195,7 @@ function Contacted({ companyId, total, campaignNames }) {
   );
 }
 
-export default function OutreachDnc({ companyId, campaignNames = {} }) {
+export default function OutreachDnc({ companyId, campaignNames = {}, version = 0 }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -212,7 +212,7 @@ export default function OutreachDnc({ companyId, campaignNames = {} }) {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
 
   if (!data && loading) return <Loading />;
   return (
@@ -247,7 +247,7 @@ export default function OutreachDnc({ companyId, campaignNames = {} }) {
             <p className="text-xs text-muted-foreground">
               Already in one of this company&apos;s campaigns, so Refresh leads never moves them in again (by email address).
             </p>
-            <Contacted companyId={companyId} total={data.contactedCount} campaignNames={campaignNames} />
+            <Contacted key={version} companyId={companyId} total={data.contactedCount} campaignNames={campaignNames} />
           </>
         )
       ) : null}
