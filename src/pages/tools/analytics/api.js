@@ -179,3 +179,17 @@ export function moveOutreachThread(companyId, campaignId, leadEmail, cls) {
 export function saveOutreachAlerts(companyId, email) {
   return post("analytics.outreach.alerts.save", { companyId, email });
 }
+
+// --- Outreach Do Not Contact (read only) ---------------------------------------
+
+export function getOutreachDnc(companyId) {
+  return post("analytics.outreach.dnc", { companyId });
+}
+
+export function getOutreachContacted(companyId, q = "", page = 0) {
+  return post("analytics.outreach.dnc.contacted", { companyId, q, page });
+}
+
+export function getOutreachContactedAll(companyId) {
+  return post("analytics.outreach.dnc.contactedAll", { companyId });
+}
