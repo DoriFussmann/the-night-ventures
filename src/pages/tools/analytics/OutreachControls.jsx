@@ -415,6 +415,7 @@ function ExcludeEmails({ companyId, data, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [applied, setApplied] = useState(null);
+  const [done, setDone] = useState([]);
   const [error, setError] = useState("");
   const parsed = useMemo(() => parseEmailList(text), [text]);
 
@@ -422,20 +423,25 @@ function ExcludeEmails({ companyId, data, onSaved }) {
     setBusy(true);
     setError("");
     setApplied(null);
+    setDone([]);
     const reports = [];
+    const sent = [];
     try {
       const batches = [];
       for (let i = 0; i < parsed.valid.length; i += 20) batches.push(parsed.valid.slice(i, i + 20));
       for (let i = 0; i < batches.length; i += 1) {
         setProgress(`${fmtNum(Math.min((i + 1) * 20, parsed.valid.length))} of ${fmtNum(parsed.valid.length)}…`);
         reports.push(await applyOutreachExclusions(companyId, data.campaignId, { exclude: batches[i].map((email) => ({ email })), restore: [], recheck: [] }));
+        sent.push(...batches[i]);
       }
+      setDone(sent);
       const merged = mergeReports(reports);
       setApplied(merged);
       setText("");
       await onSaved({ changed: Boolean(merged.deleted) });
     } catch (err) {
       if (reports.length) setApplied(mergeReports(reports));
+      setDone(sent);
       setError(`${err?.message || "Could not exclude"}${reports.length ? ` (the first ${fmtNum(reports.length * 20)} were done)` : ""}`);
     } finally {
       setBusy(false);
@@ -472,7 +478,16 @@ function ExcludeEmails({ companyId, data, onSaved }) {
               .join(" · ")}
         </span>
       </div>
-      <ApplyResult applied={applied} />
+      {done.length ? (
+        <div className="space-y-1 rounded-md border border-border bg-muted/30 p-2 text-xs">
+          <p className="font-medium">
+            {fmtNum(done.length)} excluded{applied?.deleted ? `; ${fmtNum(applied.deleted)} found in the campaign or holding list and deleted there` : "; none of them is in the campaign or holding list right now"}
+            . They stay excluded and are listed under Do Not Contact → Excluded by you.
+          </p>
+          <p className="break-all font-mono text-muted-foreground">{done.join(", ")}</p>
+        </div>
+      ) : null}
+      {applied?.errors?.length || applied?.lookupFailed ? <ApplyResult applied={applied} /> : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
     </div>
   );

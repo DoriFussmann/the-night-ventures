@@ -590,6 +590,7 @@ export default function OutreachSection({ companyId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [dncVersion, setDncVersion] = useState(0);
   const controlsChanged = useRef(false);
   const requestId = useRef(0);
 
@@ -679,7 +680,7 @@ export default function OutreachSection({ companyId }) {
           collapsible
           defaultOpen={false}
         >
-          <OutreachDnc companyId={companyId} campaignNames={campaignNames} />
+          <OutreachDnc companyId={companyId} campaignNames={campaignNames} version={dncVersion} />
         </Section>
       ) : null}
 
@@ -727,6 +728,8 @@ export default function OutreachSection({ companyId }) {
           }}
           onOpenChange={(next) => {
             setControlsOpen(next);
+            // Exclusions may have changed: the Do Not Contact list reads again.
+            if (!next) setDncVersion((v) => v + 1);
             // Something was changed in Instantly: show the view as it is now.
             if (!next && controlsChanged.current) {
               controlsChanged.current = false;
