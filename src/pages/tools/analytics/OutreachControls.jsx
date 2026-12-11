@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,8 @@ import {
   searchOutreachLeads,
 } from "./api";
 import { fmtNum } from "./format";
-import { Pill } from "./parts";
+import { Pill, Segmented } from "./parts";
+import { parseEmailList } from "../../../../lib/analytics/outreachControls.js";
 
 // Analytics → Outreach → Controls: which inboxes send a campaign, and who is kept out
 // of it. Unlike the rest of the Outreach view, these change things in Instantly.
@@ -382,8 +383,104 @@ export function ApplyResult({ applied }) {
   );
 }
 
+const SEARCH_BY = [
+  { value: "first", label: "First name" },
+  { value: "last", label: "Last name" },
+  { value: "email", label: "Email" },
+  { value: "company", label: "Company" },
+];
+const PLACEHOLDER = {
+  first: "First name (at least 2 letters)",
+  last: "Last name (at least 2 letters)",
+  email: "Email or part of it, e.g. @acme.com",
+  company: "Company name",
+};
+const NONE_FOUND = { first: "that first name", last: "that last name", email: "that email", company: "that company" };
+
+/** Sum of several Apply reports (the server takes 20 addresses a call). */
+function mergeReports(list) {
+  const out = { notRestored: [], errors: [] };
+  for (const r of list) {
+    for (const [k, v] of Object.entries(r || {})) {
+      if (typeof v === "number") out[k] = (out[k] || 0) + v;
+      else if (Array.isArray(v)) out[k] = [...(out[k] || []), ...v].slice(0, k === "errors" ? 3 : 50);
+      else if (typeof v === "boolean") out[k] = Boolean(out[k] || v);
+    }
+  }
+  return out;
+}
+
+function ExcludeEmails({ companyId, data, onSaved }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [applied, setApplied] = useState(null);
+  const [error, setError] = useState("");
+  const parsed = useMemo(() => parseEmailList(text), [text]);
+
+  async function run() {
+    setBusy(true);
+    setError("");
+    setApplied(null);
+    const reports = [];
+    try {
+      const batches = [];
+      for (let i = 0; i < parsed.valid.length; i += 20) batches.push(parsed.valid.slice(i, i + 20));
+      for (let i = 0; i < batches.length; i += 1) {
+        setProgress(`${fmtNum(Math.min((i + 1) * 20, parsed.valid.length))} of ${fmtNum(parsed.valid.length)}…`);
+        reports.push(await applyOutreachExclusions(companyId, data.campaignId, { exclude: batches[i].map((email) => ({ email })), restore: [], recheck: [] }));
+      }
+      const merged = mergeReports(reports);
+      setApplied(merged);
+      setText("");
+      await onSaved({ changed: Boolean(merged.deleted) });
+    } catch (err) {
+      if (reports.length) setApplied(mergeReports(reports));
+      setError(`${err?.message || "Could not exclude"}${reports.length ? ` (the first ${fmtNum(reports.length * 20)} were done)` : ""}`);
+    } finally {
+      setBusy(false);
+      setProgress("");
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <SubHead title="Exclude by email">
+        Paste addresses (one per line, or separated by commas). Each is saved as excluded, whether or not it is in Instantly today, so Refresh leads keeps
+        it out of every one of this company&apos;s campaigns; if it is in the campaign or holding list now, it is deleted there.
+      </SubHead>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={busy}
+        rows={4}
+        placeholder={"jane@acme.com\nbob@startup.io, ceo@example.com"}
+        className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" onClick={run} disabled={busy || !parsed.valid.length}>
+          {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+          {parsed.valid.length ? `Exclude ${fmtNum(parsed.valid.length)} address${parsed.valid.length === 1 ? "" : "es"}` : "Exclude"}
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          {progress ||
+            [
+              parsed.invalid.length ? `Not an email, skipped: ${parsed.invalid.join(", ")}` : "",
+              parsed.over ? `${fmtNum(parsed.over)} over the 500 limit, skipped: paste them next` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+        </span>
+      </div>
+      <ApplyResult applied={applied} />
+      {error ? <ErrorLine>{error}</ErrorLine> : null}
+    </div>
+  );
+}
+
 function Exclusions({ companyId, data, onSaved }) {
   const [name, setName] = useState("");
+  const [by, setBy] = useState("first");
   const [found, setFound] = useState(null);
   const [ticked, setTicked] = useState({});
   // Email-only exclusions (from Replies) the user chose to turn into person exclusions.
@@ -405,7 +502,7 @@ function Exclusions({ companyId, data, onSaved }) {
     setBusy("search");
     setError("");
     try {
-      show(await searchOutreachLeads(companyId, data.campaignId, name.trim()));
+      show(await searchOutreachLeads(companyId, data.campaignId, name.trim(), by));
     } catch (err) {
       setError(err?.message || "Search failed");
     } finally {
@@ -432,7 +529,7 @@ function Exclusions({ companyId, data, onSaved }) {
       });
       setApplied(res);
       await onSaved({ changed: Boolean(res.deleted) });
-      show(await searchOutreachLeads(companyId, data.campaignId, name.trim()));
+      show(await searchOutreachLeads(companyId, data.campaignId, name.trim(), by));
     } catch (err) {
       setError(err?.message || "Could not apply");
     } finally {
@@ -455,8 +552,23 @@ function Exclusions({ companyId, data, onSaved }) {
       <p className="text-xs text-muted-foreground">
         Letting someone back in only takes them off this list: they can be sent this campaign again the next time Lead Finder brings them in.
       </p>
-      <form className="flex gap-2" onSubmit={search}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="First name (at least 2 letters)" disabled={Boolean(busy)} />
+      <form className="flex flex-wrap gap-2" onSubmit={search}>
+        <Segmented
+          label="Search by"
+          value={by}
+          onChange={(v) => {
+            setBy(v);
+            setFound(null);
+          }}
+          options={SEARCH_BY}
+        />
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={PLACEHOLDER[by]}
+          disabled={Boolean(busy)}
+          className="min-w-[12rem] flex-1"
+        />
         <Button type="submit" size="sm" variant="outline" disabled={Boolean(busy) || name.trim().length < 2}>
           {busy === "search" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Search className="mr-1.5 h-3.5 w-3.5" />}
           Find
@@ -520,10 +632,10 @@ function Exclusions({ companyId, data, onSaved }) {
             </table>
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">Nobody with that first name in the campaign{found.hasHolding ? " or its holding list" : ""}.</p>
+          <p className="text-xs text-muted-foreground">Nobody with {NONE_FOUND[by]} in the campaign{found.hasHolding ? " or its holding list" : ""}.</p>
         )
       ) : null}
-      {found?.truncated ? <p className="text-xs text-muted-foreground">Many matches: only the first few hundred were checked. Type more of the name to narrow it.</p> : null}
+      {found?.truncated ? <p className="text-xs text-muted-foreground">Many matches: only the first few hundred were checked. Type more to narrow it.</p> : null}
       {found ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" onClick={apply} disabled={Boolean(busy) || !summary.length}>
@@ -617,6 +729,9 @@ export default function OutreachControls({ companyId, open, onOpenChange, onChan
             </div>
             <div className="border-t border-border pt-4">
               <Exclusions key={data.campaignId} companyId={companyId} data={data} onSaved={reload} />
+            </div>
+            <div className="border-t border-border pt-4">
+              <ExcludeEmails key={`emails-${data.campaignId}`} companyId={companyId} data={data} onSaved={reload} />
             </div>
           </div>
         ) : null}

@@ -406,3 +406,21 @@ test('splitContacted keeps out addresses already contacted, by address only, cas
   assert.deepEqual(splitContacted(leads, null).fresh.map((l) => l.id), ['1', '2'])
   assert.deepEqual(leadEmails([{ email: 'A@x.io' }, { email: 'a@x.io' }, { email: '' }, { email: 'nope' }]), ['a@x.io'])
 })
+
+test('filterLeads searches one field; parseEmailList cleans pasted addresses', async () => {
+  const { filterLeads, parseEmailList } = await import('../lib/analytics/outreachControls.js')
+  const leads = [
+    { id: '1', email: 'ada@engines.io', first_name: 'Ada', last_name: 'Lovelace', company_name: 'Analytical Engines' },
+    { id: '2', email: 'bob@acme.com', first_name: 'Bob', last_name: 'Adams', company_name: 'Acme' },
+  ]
+  assert.deepEqual(filterLeads(leads, 'first', 'ad').map((l) => l.id), ['1'])
+  assert.deepEqual(filterLeads(leads, 'last', 'ad').map((l) => l.id), ['2'])
+  assert.deepEqual(filterLeads(leads, 'email', '@acme').map((l) => l.id), ['2'])
+  assert.deepEqual(filterLeads(leads, 'company', 'ENGINE').map((l) => l.id), ['1'])
+  assert.deepEqual(filterLeads(leads, 'company', 'a'), [])
+  assert.deepEqual(filterLeads(leads, 'nonsense', 'bo').map((l) => l.id), ['2'])
+  const p = parseEmailList('Jane@Acme.com\nbob@x.io, "Ceo" <ceo@y.co>; mailto:a@b.cd jane@acme.com nope')
+  assert.deepEqual(p.valid, ['jane@acme.com', 'bob@x.io', 'ceo@y.co', 'a@b.cd'])
+  assert.ok(p.invalid.includes('nope'))
+  assert.equal(parseEmailList('a@b.co c@d.co', 1).over, 1)
+})
