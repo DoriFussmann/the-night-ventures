@@ -131,8 +131,9 @@ export function createOutreachHolding(companyId, campaignId) {
   return post("analytics.outreach.controls.setHolding", { companyId, campaignId });
 }
 
-export function searchOutreachLeads(companyId, campaignId, firstName) {
-  return post("analytics.outreach.leads.search", { companyId, campaignId, firstName });
+/** by: "first" | "last" | "email" | "company". */
+export function searchOutreachLeads(companyId, campaignId, q, by = "first") {
+  return post("analytics.outreach.leads.search", { companyId, campaignId, q, by });
 }
 
 /**
