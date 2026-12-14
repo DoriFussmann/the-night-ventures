@@ -97,12 +97,15 @@ function PillarTile({ title, badge, list, promptsByGroup, maxPrompts, open, onTo
           <span className="truncate">{title}</span>
           {badge}
         </h2>
-        <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-          {plural(list.length, "group")} · {plural(pillarPrompts.length, "prompt")}
-        </span>
+        <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{plural(list.length, "article")}</span>
       </div>
-      <TierBar counts={counts} total={pillarPrompts.length} max={maxPrompts} />
-      <p className="truncate text-xs text-muted-foreground">{list.length ? statusLine(list) : "No groups yet"}</p>
+      <p className="mt-1 truncate text-xs text-muted-foreground">{list.length ? statusLine(list) : "No articles yet"}</p>
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <TierBar counts={counts} total={pillarPrompts.length} max={maxPrompts} />
+        </div>
+        <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{plural(pillarPrompts.length, "prompt")}</span>
+      </div>
     </button>
   );
 }
@@ -311,15 +314,15 @@ export default function ContentMapTab({ companyId, data, onChanged }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label="Personas" value={personas.length} />
         <Tile label="Prompts" value={prompts.length} />
-        <Tile label="Groups (articles)" value={groups.length} />
+        <Tile label="Articles (prompt groups)" value={groups.length} />
         <Tile label="Pillars" value={pillars.length} />
       </div>
       <p className="text-sm text-muted-foreground">
-        {pillars.length} pillars · {groups.length} prompt groups ({statusLine(groups)}). One prompt group is one article.
+        {groups.length} articles in {plural(pillars.length, "pillar")}: {statusLine(groups)}. Each article is one prompt group; its prompts are the buyer questions it answers.
       </p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-          <span>Prompts by intent:</span>
+          <span>{prompts.length} prompts by intent:</span>
           {TIERS.map((t) => (
             <span key={t.key} className="flex items-center gap-1">
               <span className={`h-2.5 w-2.5 rounded-sm ${t.color}`} />
