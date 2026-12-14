@@ -67,49 +67,57 @@ function Tile({ label, value }) {
 }
 
 function TierBar({ counts, total, max }) {
-  if (!total) return <div className="my-2 h-2.5" />;
+  if (!total) return <div className="my-1.5 h-2" />;
   return (
-    <div className="my-2 flex gap-0.5" style={{ width: `${Math.max(4, Math.round((total / max) * 100))}%` }}>
+    <div className="my-1.5 flex gap-0.5" style={{ width: `${Math.max(4, Math.round((total / max) * 100))}%` }}>
       {TIERS.filter((t) => counts[t.key] > 0).map((t) => (
-        <span key={t.key} title={`${t.key} ${counts[t.key]}`} className={`h-2.5 rounded-sm ${t.color}`} style={{ flex: counts[t.key] }} />
+        <span key={t.key} title={`${t.key} ${counts[t.key]}`} className={`h-2 rounded-sm ${t.color}`} style={{ flex: counts[t.key] }} />
       ))}
     </div>
   );
 }
 
-/** One pillar: a summary row that opens to its prompt groups. */
-function PillarSection({ title, badge, list, promptsByGroup, maxPrompts, open, onToggle, children }) {
+/** One pillar as a short tile: name, size, intent bar, status. Click to open its prompt groups below the grid. */
+function PillarTile({ title, badge, list, promptsByGroup, maxPrompts, open, onToggle }) {
   const pillarPrompts = list.flatMap((g) => promptsByGroup.get(g.id) || []);
   const counts = tierCounts(pillarPrompts);
   const mix = TIERS.filter((t) => counts[t.key] > 0).map((t) => `${t.key} ${counts[t.key]}`).join(" · ");
-  const examples = [...list]
-    .map((g) => ({ name: g.name, n: (promptsByGroup.get(g.id) || []).length }))
-    .sort((a, b) => b.n - a.n)
-    .slice(0, 2);
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <section className="border-t border-border">
-      <button type="button" className="w-full py-3.5 text-left hover:bg-muted/30" aria-expanded={open} onClick={onToggle}>
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="flex items-center gap-1.5 text-[15px] font-medium text-foreground">
-            <Chevron className="h-4 w-4 shrink-0 self-center text-muted-foreground" />
-            {title}
-            {badge}
-          </h2>
-          <span className="whitespace-nowrap text-xs text-muted-foreground">
-            {plural(list.length, "group")} · {plural(pillarPrompts.length, "prompt")}
-          </span>
-        </div>
-        <div className="pl-[22px]">
-          <TierBar counts={counts} total={pillarPrompts.length} max={maxPrompts} />
-          {mix ? <p className="text-xs text-muted-foreground">{mix}</p> : null}
-          {list.length ? <p className="mt-1.5 text-xs text-muted-foreground">Status: {statusLine(list)}</p> : null}
-          {!open && examples.length ? (
-            <p className="mt-0.5 text-xs text-muted-foreground/80">e.g. {examples.map((e) => `${e.name} (${e.n})`).join(" · ")}</p>
-          ) : null}
-        </div>
-      </button>
-      {open ? <div className="space-y-2 pb-4 pl-[22px]">{children}</div> : null}
+    <button
+      type="button"
+      className={`rounded-lg border px-3 py-2.5 text-left hover:bg-muted/40 ${open ? "border-foreground/40 bg-muted/40" : "border-border bg-card"}`}
+      aria-expanded={open}
+      title={mix ? `Prompts by intent: ${mix}` : undefined}
+      onClick={onToggle}
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="flex min-w-0 items-center gap-1 text-sm font-medium text-foreground">
+          <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">{title}</span>
+          {badge}
+        </h2>
+        <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+          {plural(list.length, "group")} · {plural(pillarPrompts.length, "prompt")}
+        </span>
+      </div>
+      <TierBar counts={counts} total={pillarPrompts.length} max={maxPrompts} />
+      <p className="truncate text-xs text-muted-foreground">{list.length ? statusLine(list) : "No groups yet"}</p>
+    </button>
+  );
+}
+
+/** The prompt groups of an opened pillar, full width under the tiles. */
+function PillarDetail({ title, onClose, children }) {
+  return (
+    <section className="rounded-lg border border-border p-3">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h3 className="text-[15px] font-medium text-foreground">{title}</h3>
+        <Button type="button" variant="ghost" size="sm" className="h-7 text-muted-foreground" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+      <div className="space-y-2">{children}</div>
     </section>
   );
 }
@@ -263,7 +271,6 @@ export default function ContentMapTab({ companyId, data, onChanged }) {
       return next;
     });
 
-  const summary = (status) => groups.filter((g) => g.status === status).length;
   const unassigned = groups.filter((g) => !g.pillar_id);
   const promptCount = (list) => list.reduce((n, g) => n + (promptsByGroup.get(g.id) || []).length, 0);
   const maxPrompts = Math.max(1, ...pillars.map((p) => promptCount(groups.filter((g) => g.pillar_id === p.id))), promptCount(unassigned));
@@ -308,8 +315,7 @@ export default function ContentMapTab({ companyId, data, onChanged }) {
         <Tile label="Pillars" value={pillars.length} />
       </div>
       <p className="text-sm text-muted-foreground">
-        {pillars.length} pillars · {groups.length} prompt groups ({summary("live")} live, {summary("new")} new, {summary("money")} money pages). One
-        prompt group is one article.
+        {pillars.length} pillars · {groups.length} prompt groups ({statusLine(groups)}). One prompt group is one article.
       </p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
@@ -334,47 +340,51 @@ export default function ContentMapTab({ companyId, data, onChanged }) {
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      <div>
-        {pillars.map((pillar) => {
-          const list = groups.filter((g) => g.pillar_id === pillar.id);
-          return (
-            <PillarSection
-              key={pillar.id}
-              title={pillar.name}
-              badge={pillar.is_new ? <span className="ml-1 text-[10px] uppercase tracking-wider text-emerald-700">New pillar</span> : null}
-              list={list}
-              promptsByGroup={promptsByGroup}
-              maxPrompts={maxPrompts}
-              open={openIds.has(pillar.id)}
-              onToggle={() => toggle(pillar.id)}
-            >
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <TopicNameInput pillar={pillar} onChanged={onChanged} onError={setError} />
-                {pillar.hub_path || "no hub page yet"}
-                {pillar.pillar_article_slug ? ` · pillar article: ${pillar.pillar_article_slug}` : ""}
-              </div>
-              {cards(list)}
-              <Button type="button" variant="ghost" size="sm" onClick={() => addGroup(pillar)}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> Add prompt group
-              </Button>
-            </PillarSection>
-          );
-        })}
-
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {pillars.map((pillar) => (
+          <PillarTile
+            key={pillar.id}
+            title={pillar.name}
+            badge={pillar.is_new ? <span className="ml-1 shrink-0 text-[10px] uppercase tracking-wider text-emerald-700">New</span> : null}
+            list={groups.filter((g) => g.pillar_id === pillar.id)}
+            promptsByGroup={promptsByGroup}
+            maxPrompts={maxPrompts}
+            open={openIds.has(pillar.id)}
+            onToggle={() => toggle(pillar.id)}
+          />
+        ))}
         {unassigned.length ? (
-          <PillarSection
+          <PillarTile
             title="Groups without a pillar"
             list={unassigned}
             promptsByGroup={promptsByGroup}
             maxPrompts={maxPrompts}
             open={openIds.has("none")}
             onToggle={() => toggle("none")}
-          >
-            {cards(unassigned)}
-          </PillarSection>
+          />
         ) : null}
-        <div className="border-t border-border" />
       </div>
+
+      {pillars
+        .filter((pillar) => openIds.has(pillar.id))
+        .map((pillar) => (
+          <PillarDetail key={pillar.id} title={pillar.name} onClose={() => toggle(pillar.id)}>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <TopicNameInput pillar={pillar} onChanged={onChanged} onError={setError} />
+              {pillar.hub_path || "no hub page yet"}
+              {pillar.pillar_article_slug ? ` · pillar article: ${pillar.pillar_article_slug}` : ""}
+            </div>
+            {cards(groups.filter((g) => g.pillar_id === pillar.id))}
+            <Button type="button" variant="ghost" size="sm" onClick={() => addGroup(pillar)}>
+              <Plus className="mr-1 h-3.5 w-3.5" /> Add prompt group
+            </Button>
+          </PillarDetail>
+        ))}
+      {unassigned.length && openIds.has("none") ? (
+        <PillarDetail title="Groups without a pillar" onClose={() => toggle("none")}>
+          {cards(unassigned)}
+        </PillarDetail>
+      ) : null}
 
       <Button type="button" variant="outline" size="sm" onClick={addPillar}>
         <Plus className="mr-1 h-3.5 w-3.5" /> Add pillar
