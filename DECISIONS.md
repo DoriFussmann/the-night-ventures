@@ -225,3 +225,10 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Next focus (CEO):** the link from the searches ChatGPT ran in a Fan-Out to articles, pillar keywords and the Content Map. A new Fan-Out may add a prompt group and should be able to propose a pillar.
 - **Content Map layout (CEO ask, #163 and the units PR):** pillars as short tiles, three a row, no "e.g." line; articles and prompts counted separately (status adds up to articles, the intent bar to prompts).
 - **Ideas raised, not decided:** the Content Map as a board by stage; refreshing a group's status when its article is published instead of when AEO Generation is opened (touches the publish cron: needs a CEO yes); an all-companies pipeline strip.
+
+## 2026-12-16 · Scheduled articles refused as "second pillar" (CEO: fix, merge, catch up)
+- **Found:** Rupert's "Placement Agent for Series A" (Dec 15) and 7 earlier articles (1 Rupert, 6 No Black Swan) were refused by the daily publisher's keyword-overlap check. Cause: AEO Generation saved drafts with no supporting keyword, and a "comprehensive" article with none counts as a pillar article.
+- **Decision (Claude):** fix at the source (the draft is saved with its target keyword as supporting keyword unless its group is a pillar) and fill the same value on the 39 unpublished AEO drafts of supporting groups. Rejected: loosening the overlap check (a real second pillar article must still be refused); changing published rows (their site files would disagree).
+- **Data changes (CEO yes):** Rupert: `investor-email-writing-service` and `placement-agent-series-a` back to scheduled with attempts 0. No Black Swan: its 11 open items re-dated one per working day from Dec 16 to Dec 31 (Christmas skipped), failed ones back to scheduled.
+- **Not done:** publishing Rupert's late articles at once. Claude cannot call publish-now (it needs a signed-in user) or the cron (it needs `CRON_SECRET`); the daily run sends one per day unless the CEO presses publish now on each.
+- **Idea raised, not decided:** a catch-up rule in the daily publisher (late items go out the same day, beyond one per site), and an alert when an item fails.

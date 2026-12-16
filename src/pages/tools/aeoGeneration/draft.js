@@ -4,6 +4,7 @@ import { saveGeneratedArticles } from "../articleGeneration/saveGeneratedArticle
 import { HERO_TIMEOUT_MS, makeHero, withTimeout } from "../articleGeneration/sceneHero";
 import { groupStats } from "../../../../lib/aeo/nextUp.js";
 import { slugCandidates, slugify } from "../../../../lib/aeo/slug.js";
+import { supportingKeywordFor } from "../../../../lib/aeo/supportingKeyword.js";
 import { aeoScheduleSlug, ctaAngleFor, planPublishDays, planPushToTop, searchIntentFor } from "../../../../lib/aeo/schedule.js";
 import { OPEN_SCHEDULE_STATUSES, normalizeSettings, publishMoment, takenDays, todayIn } from "../../../../lib/publish-schedule/plan.js";
 import { browserTimezone } from "../articlesAutomation/publishSchedule";
@@ -158,6 +159,8 @@ export async function generateDraft({ companyId, brief, group, pillar, prompts, 
     supabase,
     companyId,
     pillarKeyword: pillar.topic_name,
+    // Without one, a "comprehensive" draft reads as a second pillar article and the publisher refuses it.
+    supportingKeyword: supportingKeywordFor({ group, targetKeyword: spec.targetKeyword, title: data.frontmatter?.title || brief.title }),
     source: group.page_type === "pillar" ? "pillar" : "cluster",
     articles: [
       {
