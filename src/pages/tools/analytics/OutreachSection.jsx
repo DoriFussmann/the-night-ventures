@@ -118,6 +118,60 @@ function Cards({ data }) {
   );
 }
 
+/** One decimal under ten days, whole days from there. */
+function fmtDays(days) {
+  if (days == null) return "—";
+  const n = days < 10 ? Math.floor(days * 10) / 10 : Math.floor(days);
+  return `${fmtNum(n)} ${n === 1 ? "sending day" : "sending days"}`;
+}
+
+/**
+ * Leads not yet contacted against the emails planned per day. Always counted from the
+ * campaigns' start, whatever range is shown. Nothing is done about it here: leads are
+ * added by hand (Lead Finder → the holding list → Controls → Refresh leads).
+ */
+function LeadsLeft({ data }) {
+  if (data.runwayError) return <ErrorLine>Leads left could not be read: {data.runwayError}</ErrorLine>;
+  const r = data.runway;
+  if (!r) return null;
+  const rows = r.campaigns.filter((c) => c.found);
+  if (!rows.length) return null;
+  const line = (c) => {
+    if (!c.sending) return `${c.status}: not sending`;
+    if (c.perDay == null) return "emails per day not known";
+    if (c.left === 0) return "none left to contact";
+    const plan =
+      c.inboxLimit != null && c.inboxLimit === c.perDay
+        ? `${fmtNum(c.perDay)} a day (${fmtNum(c.inboxes)} inboxes)`
+        : `${fmtNum(c.perDay)} a day`;
+    return `${plan} · ${fmtDays(c.days)}${c.lastDay ? ` · lasts through ${fmtDay(c.lastDay)}` : ""}`;
+  };
+  return (
+    <div className={`rounded-md border px-3 py-2 ${r.alert ? "border-destructive bg-destructive/5" : "border-border"}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-xs text-muted-foreground">Leads left</p>
+        <p className="text-base font-semibold tabular-nums">{fmtNum(r.left)}</p>
+        {r.alert ? <Pill tone="bad">Add leads</Pill> : r.days != null ? <Pill tone="good">Enough</Pill> : null}
+        {rows.length === 1 ? <p className="min-w-0 text-[11px] text-muted-foreground">{line(rows[0])}</p> : null}
+      </div>
+      {rows.length > 1 ? (
+        <ul className="mt-1 space-y-0.5">
+          {rows.map((c) => (
+            <li key={c.id} className={`text-[11px] ${c.alert ? "font-medium text-destructive" : "text-muted-foreground"}`}>
+              {c.name || c.id}: {fmtNum(c.left)} left · {line(c)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        {r.alert ? `${r.alertDays} sending days or fewer. ` : ""}
+        Not yet contacted, since the start. Leads waiting in a holding list are not counted until Refresh leads moves them in.
+        {rows.some((c) => c.followUps) ? " Follow-ups share the daily limit, so it lasts longer than shown." : ""}
+      </p>
+    </div>
+  );
+}
+
 /** A number over a bar, only on the points labelEvery keeps (so labels never overlap). */
 function BarLabel({ x, y, width, value, index, show }) {
   if (!show(index) || !value) return null;
@@ -662,6 +716,9 @@ export default function OutreachSection({ companyId }) {
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
               <Cards data={data} />
+              <div className="mt-3">
+                <LeadsLeft data={data} />
+              </div>
             </div>
             <div className="min-w-0">
               <DailyPanel data={data} />
