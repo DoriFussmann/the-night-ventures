@@ -232,3 +232,8 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Data changes (CEO yes):** Rupert: `investor-email-writing-service` and `placement-agent-series-a` back to scheduled with attempts 0. No Black Swan: its 11 open items re-dated one per working day from Dec 16 to Dec 31 (Christmas skipped), failed ones back to scheduled.
 - **Not done:** publishing Rupert's late articles at once. Claude cannot call publish-now (it needs a signed-in user) or the cron (it needs `CRON_SECRET`); the daily run sends one per day unless the CEO presses publish now on each.
 - **Idea raised, not decided:** a catch-up rule in the daily publisher (late items go out the same day, beyond one per site), and an alert when an item fails.
+
+## 2026-12-16 · Outreach: Leads left
+- **Asked (CEO):** see how many leads are ready in Instantly against the emails planned per day, with a warning 3 days before running dry. In The Night Ventures, not Rupert. Nothing automated: a tile only; the CEO refills by hand.
+- **Decided (Claude):** leads left = total − contacted, all time, whatever range is shown; planned per day = the lowest known of the campaign limit, its cap on new leads and the inboxes' sum; days are sending days from the campaign's schedule; a Completed campaign with nothing left alerts (it is what running dry looks like), a paused one does not.
+- **Rejected:** a line in the 5pm summary email (CEO: tile only); counting the holding list (needs every page of the list read on each load).
