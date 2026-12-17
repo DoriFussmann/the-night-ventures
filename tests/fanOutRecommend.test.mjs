@@ -241,12 +241,12 @@ test('the monitor of the #1 rung is written by the app, with the winning pages',
   assert.ok(m.why.startsWith('Rupert leads in 1 persona (Cost: 15 of 15)'))
 })
 
-test('the entries a pass keeps without making them: from an incomplete diagnosis, or a rung with a reason left unclear', () => {
+test('the entries a pass keeps without making them: from an incomplete diagnosis, or whose own reason was left unclear', () => {
   const readings = [
     { id: 'r1', analysis: { kind: 'diagnosis', incomplete: true, rungs: {} } },
     { id: 'r2', analysis: { kind: 'diagnosis', rungs: { cited: { reasons: [{ key: 'A', verdict: 'yes' }, { key: 'B', verdict: 'unclear' }] }, retrieved: { reasons: [{ key: 'A', verdict: 'no' }] } } } },
   ]
-  const e = (result_id, rung, situation_id = 's1') => ({ situation_id, result_id, rung, prompt_id: 'p', line: 'x' })
+  const e = (result_id, rung, situation_id = 's1', reason = 'B') => ({ situation_id, result_id, rung, reason, prompt_id: 'p', line: 'x' })
   const existing = [
     { key: 'k1', status: 'open', evidence: [e('r1', 'not_retrieved')] },
     { key: 'k2', status: 'open', evidence: [e('r2', 'cited')] },
@@ -254,6 +254,7 @@ test('the entries a pass keeps without making them: from an incomplete diagnosis
     { key: 'k4', status: 'open', evidence: [e('r1', 'not_retrieved', 's2')] }, // another Scenario's
     { key: 'k5', status: 'done', evidence: [e('r1', 'not_retrieved')] },
     { key: 'k6', status: 'open', evidence: [{ situation_id: 's1', result_id: 'r1', line: 'old rule, no rung' }] },
+    { key: 'k7', status: 'open', evidence: [e('r2', 'cited', 's1', 'A')] }, // its own reason A is settled; B being unclear does not keep it
   ]
   assert.deepEqual(keptKeys(existing, readings, 's1'), ['k1', 'k2'])
 })
