@@ -64,7 +64,7 @@ function Quotes({ label, quotes }) {
 function Unread({ pages }) {
   const bad = (pages || []).filter((p) => !p.ok);
   if (!bad.length) return null;
-  return <span className="block text-amber-800">Could not be read: {bad.map((p) => `${p.domain} (${p.error})`).join("; ")}</span>;
+  return <span className="block text-amber-800">Could not be read: {bad.map((p) => `${p.url || p.domain} (${p.error})`).join("; ")}</span>;
 }
 
 /** Where the company is the brand named most: what works, to be repeated elsewhere. */
@@ -682,7 +682,7 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
           {wins.map((w) => (
             <Line key={w.situation_id} label={`What works in ${w.code}`}>
               <ul className="space-y-0.5">{(w.pages || []).map((p) => <li key={p.url || p.domain}>{p.url ? link(p) : p.domain} <span className="text-muted-foreground">· cited in {p.answers} of {w.answers} answers</span></li>)}</ul>
-              {(w.searches || []).length > 0 && <ul className="mt-1 space-y-0.5">{w.searches.slice(0, 4).map((t) => <li key={t.query}><span className="font-mono text-[11px]">{t.query}</span> <span className="text-muted-foreground">· you named in {t.named} of the {t.answers} answers where it ran</span></li>)}</ul>}
+              {(w.searches || []).length > 0 && <ul className="mt-1 space-y-0.5">{w.searches.slice(0, 4).map((t) => <li key={t.query}><span className="font-mono text-[11px]">{t.query}</span> {Number(t.answers) > 0 && t.named != null && <span className="text-muted-foreground">· you named in {t.named} of the {t.answers} answers where it ran</span>}</li>)}</ul>}
               {(w.reasons || []).length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4">{w.reasons.map((l) => <li key={l.lesson}>{l.lesson} {aiChip}</li>)}</ul>}
             </Line>
           ))}

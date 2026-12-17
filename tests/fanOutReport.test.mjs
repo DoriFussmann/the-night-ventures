@@ -53,7 +53,7 @@ test('the report covers steps 1 to 6 with the numbers the page shows', () => {
   assert.ok(md.includes('  - **RivalCo:** 4 of 4 answers. Its own page is cited. https://rivalco.com/outreach Why (AI estimate): Its page offers the service in the first line.'))
   assert.ok(md.includes('  - A page of the company was retrieved, not a source: 3 of 3 (most often https://heyrupert.com/articles/a/)'))
   assert.ok(md.includes('- **What you need to have (AI estimate):**\n  - A page that offers outreach as a service') && md.includes('- **From what already works:** no lesson from the prompts you win fits this one.'))
-  assert.ok(md.includes('  - New commercial page: A page for investor outreach (done)') && md.includes('- **Pages that could not be read:** heyrupert.com (the site answered 403)'))
+  assert.ok(md.includes('  - New commercial page: A page for investor outreach (done)') && md.includes('- **Pages that could not be read:** https://heyrupert.com/articles/a/ (the site answered 403)'))
   // Named most: what works. No companies: nothing to do.
   assert.ok(md.includes('#### With context 1: You are named most') && md.includes('- **What works (AI estimate):** The home page says what the prompt asks for.\n  - States the service in the first line. Home page.'))
   assert.ok(md.includes('#### Bare ask 2: No companies recommended') && md.includes('ChatGPT named a company in 0 of 4 answers'))

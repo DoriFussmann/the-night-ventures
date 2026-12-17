@@ -57,7 +57,7 @@ function stubFetch({ aiFails = false, onAi = null } = {}) {
       const ids = [...prompt.matchAll(/^(c\d+) · /gm)].map((m) => m[1])
       const text = ids.length
         ? JSON.stringify({ actions: ids.map((id) => ({ id, keep: true, title: `Action ${id}`, what: 'Add a table of providers near the top.', points: ['A table: provider, price, fit'], why: 'In 15 of 15 answers.' })) })
-        : JSON.stringify({ reasons: keys.map((k) => ({ key: k, verdict: 'no', why: 'Not shown.' })) })
+        : JSON.stringify({ reasons: keys.map((k) => (k === 'S' ? { key: 'S', verdict: 'yes', why: 'It is about the service.', page: SUBJECT.url } : { key: k, verdict: 'no', why: 'Not shown.' })) })
       return reply(200, { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 4000, output_tokens: 500 } })
     }
     if (u.includes('dataforseo.com')) {

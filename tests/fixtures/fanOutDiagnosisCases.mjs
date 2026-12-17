@@ -1,6 +1,8 @@
 // Answers shaped like real captures, for the tests of the ladder, the diagnosis and the recommendations.
 // One persona ("Cost", three writing styles, 15 answers); the company is Rupert (heyrupert.com).
 import { promptResults } from '../../lib/fan-out/results.js'
+
+const list = (v) => (Array.isArray(v) ? v : [])
 import { appReasons, diagnosisRecord, finishRung, parseDiagnose, personaContext, personaSummary, rungFacts, rungQuotes } from '../../lib/fan-out/diagnosis.js'
 
 export const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
@@ -40,15 +42,23 @@ export const personaOf = (runs, brands = BRANDS, options = {}) => promptResults(
  * The diagnosis of the persona, made the way the handler makes it, with no network: the pages read are given
  * (`texts`: url -> text; a url missing is "could not be read"), the checks too, and the AI's reply per rung.
  */
-export function diagnoseSync(runs, { brands = BRANDS, inventory = [], checks = {}, texts = {}, rendered = [], signals = null, replies = {}, lessons = [], ignored = [], gates = [] } = {}) {
+export function diagnoseSync(runs, { brands = BRANDS, inventory = [], checks = {}, texts = {}, rendered = [], signals = null, replies = {}, lessons = [], ignored = [], gates = [], subject = {} } = {}) {
   const result = personaOf(runs, brands, { ignored, gates })
   const ctx = personaContext(result, runs, brands, { ignored, inventory })
   const rungs = {}
   for (const k of ctx.ladder.active) {
     const facts = rungFacts(ctx, k)
     const read = facts.pages.map((p) => (texts[p.url] ? { ...p, ok: true, text: texts[p.url], rendered: rendered.includes(p.url) } : { ...p, ok: false, text: '', error: 'not read' }))
-    const reply = typeof replies[k] === 'function' ? replies[k](facts) : replies[k]
-    const ai = reply ? parseDiagnose(typeof reply === 'string' ? reply : JSON.stringify(reply), { rung: k, quotes: rungQuotes(facts), pagesRead: read }) : null
+    let reply = typeof replies[k] === 'function' ? replies[k](facts) : replies[k]
+    // "On the subject" (S) is the AI's. Unless a test says otherwise (`subject[rung]`: the pages it names, [] for none,
+    // null for no answer), the AI is taken to agree with the app's word overlap.
+    if (['not_retrieved', 'retrieved'].includes(k) && subject[k] !== null && !(reply && typeof reply === 'object' && list(reply.reasons).some((x) => x.key === 'S'))) {
+      const pages = subject[k] !== undefined ? subject[k] : k === 'not_retrieved' ? [...new Set(facts.subject.filter((x) => x.page).map((x) => x.page.url))] : [facts.page?.onSubject ? facts.page.url : '', facts.subjectOwn?.url || ''].filter(Boolean)
+      const searchesOf = (page) => (k === 'not_retrieved' ? facts.subject.filter((x) => x.page?.url === page).map((x) => ({ text: x.query })) : [])
+      const s = pages.length ? pages.map((page) => ({ key: 'S', verdict: 'yes', why: 'On the subject.', page, items: searchesOf(page) })) : [{ key: 'S', verdict: 'no', why: 'No candidate is on the subject.', page: '' }]
+      reply = typeof reply === 'string' ? reply : { ...(reply || {}), reasons: [...s, ...list(reply?.reasons)] }
+    }
+    const ai = reply ? parseDiagnose(typeof reply === 'string' ? reply : JSON.stringify(reply), { rung: k, quotes: rungQuotes(facts), pagesRead: read, facts }) : null
     const app = appReasons(ctx, facts, { checks, pagesRead: read, signals, ai })
     rungs[k] = finishRung(facts, app, ai, { lessons: k === 'top' ? lessons : [], pagesRead: read })
   }
