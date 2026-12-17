@@ -63,7 +63,7 @@ test('a rung is active from a third of the answers: 4 of 15 is not, 5 and 6 are;
 test('a persona gets a diagnosis, current while its ladder and its answer to "should we be named" stay the same', () => {
   const runs = fifteen(() => ({ answer: NOT_NAMED, searches: [SERVICES_Q], cited: [ARTICLE] }))
   const d = diagnoseSync(runs, { inventory: [ARTICLE] })
-  assert.equal(READING_VERSION, 5)
+  assert.equal(READING_VERSION, 6)
   assert.equal(readingKind(d.result), 'diagnosis')
   assert.equal(readingCurrent(d.row, d.result), true)
   // A label added later changes the ladder: out of date.
@@ -169,7 +169,7 @@ test('retrieved C: the home page came back and nothing of ours is on the subject
   assert.equal(one(y, 'E').verdict, 'no')
   assert.equal(one(y, 'F').issue, 'unreadable')
   // The AI reasons of the rung are "unclear" when there was no reading.
-  assert.deepEqual(y.reasons.filter((r) => r.by === 'ai').map((r) => [r.key, r.verdict]), [['A', 'unclear'], ['B', 'unclear'], ['D', 'unclear']])
+  assert.deepEqual(y.reasons.filter((r) => r.by === 'ai' && r.key !== 'S').map((r) => [r.key, r.verdict]), [['A', 'unclear'], ['B', 'unclear'], ['D', 'unclear']])
 })
 
 test('cited C: on a list-like page we only wrote (the AI says how we appear; the app checks it is a list)', () => {
@@ -237,7 +237,7 @@ test('the reply of the AI reading: only open AI reasons, quotes checked word for
     { key: 'D', verdict: 'yes', why: 'x', quote: 'words that are nowhere', page: 'https://elsewhere.example/' },
   ] })
   const p = parseDiagnose(reply, { rung: 'retrieved', quotes: rungQuotes(facts), pagesRead: read })
-  assert.deepEqual(p.reasons.map((r) => [r.key, r.verdict]), [['A', 'yes'], ['D', 'unclear'], ['B', 'unclear']])
+  assert.deepEqual(p.reasons.map((r) => [r.key, r.verdict]), [['A', 'yes'], ['D', 'unclear'], ['S', 'unclear'], ['B', 'unclear']])
   assert.equal(p.reasons[0].page, LIST.url)
   assert.deepEqual(p.reasons[0].items.map((i) => i.text), ['a table of providers with price'])
   assert.equal(p.reasons[1].page, '')
@@ -272,4 +272,28 @@ test('winning pages: our pages cited in answers on the top or recommended rung, 
   assert.deepEqual([...w].sort(), ['heyrupert.com/articles/best-investor-outreach-services', 'heyrupert.com/pricing'])
   assert.equal(winningPages([{ runs: [rec] }], [OPENVC]).size, 0)
   assert.equal(OWN.is_own, true)
+})
+
+test('missing evidence is "unclear": a verdict whose why says so, and a rung with no quotes for either side is not asked', () => {
+  const listed = fifteen(() => ({ answer: 'OpenVC is a database. Rupert runs outreach.', searches: [SERVICES_Q], cited: [ARTICLE], labels: label('own', 'listed', '') }))
+  const ctx = personaContext(personaOf(listed), listed, BRANDS, { inventory: [ARTICLE] })
+  const facts = rungFacts(ctx, 'listed')
+  assert.deepEqual(facts.quotes, [])
+  // Nothing to compare: A/B is "unclear" by the app, and not in the request.
+  const request = buildDiagnosePrompt({ company: 'Rupert', result: personaOf(listed), facts, pagesRead: [] })
+  assert.ok(!request.includes("- AB · Don't stand out"))
+  const x = diagnoseSync(listed, { inventory: [ARTICLE] }).rungs.listed
+  const ab = x.reasons.find((r) => r.key === 'AB')
+  assert.equal(ab.verdict, 'unclear')
+  assert.match(ab.why, /nothing to compare/)
+  // A "no" that says the quotes are missing becomes "unclear".
+  const rec = fifteen(() => ({ answer: 'OpenVC is the pick. Rupert is also recommended.', searches: [SERVICES_Q], labels: label('own', 'recommended', 'Rupert is also recommended') }))
+  const rctx = personaContext(personaOf(rec), rec, BRANDS, {})
+  const rf = rungFacts(rctx, 'recommended')
+  const p = parseDiagnose(JSON.stringify({ reasons: [{ key: 'AB', verdict: 'no', why: 'No ChatGPT quotes about the #1 exist on this rung to compare against.' }, { key: 'C', verdict: 'no', why: 'The quote is not conditional.' }] }), { rung: 'recommended', quotes: rungQuotes(rf), facts: rf })
+  assert.deepEqual(p.reasons.map((r) => [r.key, r.verdict]), [['AB', 'unclear'], ['C', 'no']])
+  assert.ok(DEFAULT_SETTINGS.prompt_diagnose.includes('Missing evidence means "unclear", never "no"'))
+  // A real finding that mentions missing evidence on a page stays a finding.
+  const kept = parseDiagnose(JSON.stringify({ reasons: [{ key: 'AB', verdict: 'yes', why: 'Our page gives no evidence of results; the cited pages list case studies.' }, { key: 'C', verdict: 'no', why: 'Another page could not be read, but this quote is plain.' }] }), { rung: 'recommended', quotes: rungQuotes(rf), facts: rf })
+  assert.deepEqual(kept.reasons.map((r) => [r.key, r.verdict]), [['AB', 'yes'], ['C', 'no']])
 })

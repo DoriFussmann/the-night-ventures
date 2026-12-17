@@ -67,15 +67,17 @@ test('retrieved: A and D modify the page; B a new page (old page untouched); C t
     ['retrieved.D', 'change_core_page', pageKey('change_core_page', SERVICES.url)],
     ['retrieved.E', 'off_site', pageKey('off_site', LIST.url)],
     ['retrieved.E', 'off_site', pageKey('off_site', LIST2.url)],
-    ['retrieved.E', 'new_article', themeKey('new_article', SERVICES_Q)],
     ['retrieved.F', 'technical_fix', fixKey(SERVICES.url, 'needs_js')],
   ])
-  assert.equal(cs[5].spec.optional, true)
   assert.deepEqual(cs[3].spec.names, ['OpenVC', 'Foundersuite'])
-  // Merged with the non-optional new article of B, the article is not optional.
-  const merged = prepareCandidates(cs).find((x) => x.key === themeKey('new_article', SERVICES_Q))
+  // One rung, one theme, one new page: the optional neutral page of E is merged into B's, which is not optional.
+  const merged = cs.find((x) => x.key === themeKey('new_article', SERVICES_Q))
   assert.equal(merged.spec.optional, undefined)
   assert.deepEqual(merged.rules, ['retrieved.B', 'retrieved.E'])
+  assert.equal(merged.evidence.length, 2)
+  // Alone, E's neutral page stays optional.
+  const onlyE = recs(diagnoseSync(runs, { inventory: [SERVICES], texts })).find((x) => x.rules[0] === 'retrieved.E' && x.type === 'new_article')
+  assert.equal(onlyE.spec.optional, true)
   // C: the home page came back and nothing of ours is on the subject.
   const home = fifteen(() => ({ answer: NOT_NAMED, searches: [SERVICES_Q], found: [HOME], cited: [{ url: 'https://openvc.app/', domain: 'openvc.app' }] }))
   const c = recs(diagnoseSync(home, { inventory: [HOME] }), { inventory: [HOME] }).filter((x) => x.rules[0] === 'retrieved.C')
@@ -266,4 +268,78 @@ test('neutral sources (retrieved E) look at every page cited in the rung\'s answ
   const runs = fifteen((i) => ({ answer: NOT_NAMED, searches: [SERVICES_Q], found: [SERVICES], cited: i === 0 ? [...others, brandPage] : others }))
   const e = diagnoseSync(runs, { inventory: [SERVICES] }).rungs.retrieved.reasons.find((x) => x.key === 'E')
   assert.equal(e.verdict, 'no')
+})
+
+/* ---------- live fixes (F003, 2026-12-17) ---------- */
+
+test('on the subject is the AI\'s (S): a long search the page answers is not "wrong page" because the words differ', () => {
+  const LONG = 'fixed fee startup fundraising advisory services track record pre-seed seed founders investor introductions'
+  const GUIDE = { url: 'https://heyrupert.com/articles/startup-fundraising-consultant/', domain: 'heyrupert.com', title: 'Hiring a Startup Fundraising Consultant' }
+  const runs = fifteen(() => ({ answer: NOT_NAMED, searches: [LONG], found: [GUIDE, LIST], cited: [LIST] }))
+  // Word overlap alone says the guide is off the subject; the AI says it is on it: C is "no".
+  const on = diagnoseSync(runs, { inventory: [GUIDE], subject: { retrieved: [GUIDE.url] }, replies: { retrieved: reply([{ key: 'B', verdict: 'no', why: 'It is about hiring a fundraising consultant.' }]) } }).rungs.retrieved
+  assert.equal(on.reasons.find((x) => x.key === 'C').verdict, 'no')
+  // The AI did not say: C is unclear, never "yes" from word overlap.
+  assert.equal(diagnoseSync(runs, { inventory: [GUIDE], subject: { retrieved: null } }).rungs.retrieved.reasons.find((x) => x.key === 'C').verdict, 'unclear')
+  // The AI says no page is on the subject but does not call the retrieved page irrelevant (B): still not settled.
+  const split = diagnoseSync(runs, { inventory: [GUIDE], subject: { retrieved: [] }, replies: { retrieved: reply([{ key: 'B', verdict: 'no', why: 'On the subject.' }]) } }).rungs.retrieved
+  assert.equal(split.reasons.find((x) => x.key === 'C').verdict, 'unclear')
+  // Both agree it is off the subject: C is "yes".
+  const off = diagnoseSync(runs, { inventory: [GUIDE], subject: { retrieved: [] }, replies: { retrieved: reply([yes('B')]) } }).rungs.retrieved
+  assert.equal(off.reasons.find((x) => x.key === 'C').verdict, 'yes')
+  // Not retrieved A: the same; the candidates read are the best matches by shared words, any score.
+  const nr = fifteen(() => ({ answer: NOT_NAMED, searches: [LONG], found: [LIST] }))
+  const silent = diagnoseSync(nr, { inventory: [GUIDE, CASES], subject: { not_retrieved: null } }).rungs.not_retrieved
+  assert.equal(silent.reasons.find((x) => x.key === 'A').verdict, 'unclear')
+  assert.deepEqual(silent.facts.candidates.map((c) => c.url), [GUIDE.url])
+  const named = diagnoseSync(nr, { inventory: [GUIDE, CASES], subject: { not_retrieved: [GUIDE.url] } }).rungs.not_retrieved
+  assert.equal(named.reasons.find((x) => x.key === 'A').verdict, 'no')
+})
+
+test('one rung, one theme: two reasons that each create a page make one, a core page where the cited pages are providers\' own', () => {
+  const WIN = { url: 'https://heyrupert.com/articles/startup-fundraising-consultant/', domain: 'heyrupert.com', title: 'Hiring a Startup Fundraising Consultant' }
+  const providers = [{ url: 'https://openvc.app/pricing', domain: 'openvc.app' }, { url: 'https://www.foundersuite.com/pricing', domain: 'www.foundersuite.com' }]
+  const runs = fifteen(() => ({ answer: NOT_NAMED, searches: [SERVICES_Q], found: [WIN], cited: providers }))
+  // D: the answer is buried, the page is winning -> a new page; C: no page on the subject -> a core page.
+  const d = diagnoseSync(runs, { inventory: [WIN], subject: { retrieved: [] }, replies: { retrieved: reply([yes('B'), yes('D', { items: [{ text: 'the fee in the first line' }] })]) } })
+  const cs = recs(d, { inventory: [WIN], risk: { traffic: CONNECTED, winning: new Set(['heyrupert.com/articles/startup-fundraising-consultant']) } })
+  const creates = cs.filter((c) => ['new_article', 'add_core_page'].includes(c.type))
+  assert.equal(creates.length, 1)
+  assert.deepEqual([creates[0].type, creates[0].key], ['add_core_page', themeKey('add_core_page', SERVICES_Q)])
+  assert.deepEqual(creates[0].rules, ['retrieved.B', 'retrieved.C', 'retrieved.D'])
+  assert.ok(creates[0].notes.some((n) => n.includes('What to put first')))
+})
+
+test('a page of the company already on the subject is added to before anything is created', () => {
+  const WIN = { url: 'https://heyrupert.com/articles/startup-fundraising-consultant/', domain: 'heyrupert.com', title: 'Hiring a Startup Fundraising Consultant' }
+  // The searches ask for case studies, as F003's do: the case studies page is a candidate the AI judges.
+  const runs = fifteen(() => ({ answer: NOT_NAMED, searches: ['startup fundraising consultant fixed fee case studies successful raises'], found: [WIN, LIST], cited: [LIST] }))
+  const winning = new Set(['heyrupert.com/articles/startup-fundraising-consultant'])
+  // The retrieved page is winning; the AI says the case studies are on the subject too: D is added there, not to a new page.
+  const d = diagnoseSync(runs, { inventory: [WIN, CASES], subject: { retrieved: [WIN.url, CASES.url] }, replies: { retrieved: reply([yes('D', { items: [{ text: 'results first' }] })]) } })
+  const dd = recs(d, { inventory: [WIN, CASES], risk: { traffic: CONNECTED, winning } }).find((c) => c.rules[0] === 'retrieved.D')
+  assert.deepEqual([dd.type, dd.key], ['change_core_page', pageKey('change_core_page', CASES.url)])
+  assert.ok(dd.ruleText.includes('is on the same subject'))
+  // B: the retrieved page is off the subject, the case studies are on it: add to them rather than create.
+  const b = diagnoseSync(runs, { inventory: [WIN, CASES], subject: { retrieved: [CASES.url] }, replies: { retrieved: reply([yes('B')]) } })
+  const bb = recs(b, { inventory: [WIN, CASES] }).find((c) => c.rules[0] === 'retrieved.B')
+  assert.deepEqual([bb.type, bb.key], ['change_core_page', pageKey('change_core_page', CASES.url)])
+  // The page on the subject is itself winning: a new page after all.
+  const none = recs(d, { inventory: [WIN, CASES], risk: { traffic: CONNECTED, winning: new Set([...winning, 'heyrupert.com/case-studies']) } }).find((c) => c.rules[0] === 'retrieved.D')
+  assert.equal(none.type, 'new_article')
+})
+
+test('the monitor carries the searches where you are named most, with their counts, and the report says them', async () => {
+  const { actionsSection } = await import('../lib/fan-out/report.js')
+  const top = fifteen((i) => ({ answer: 'Rupert is my top recommendation. OpenVC is another.', searches: [SERVICES_Q], cited: [ARTICLE], labels: i < 12 ? label('own', 'recommended', 'Rupert is my top recommendation') : {} }))
+  const cands = prepareCandidates(recs(diagnoseSync(top)))
+  const [m] = finalizeActions(cands, [], { company: 'Rupert' })
+  assert.deepEqual(m.spec.wins[0].searches, [{ query: SERVICES_Q, kind: 'options', answers: 15, named: 15 }])
+  const md = actionsSection([{ ...m, id: 'a1', status: 'open', evidence: m.evidence }], { id: SIT.id })
+  assert.ok(md.includes(`Searches where you are named most: \`${SERVICES_Q}\` (named in 15 of 15)`), md)
+  assert.ok(!md.includes('undefined'))
+  // An entry saved before the counts were kept shows the search alone.
+  const old = { ...m, id: 'a2', status: 'open', spec: { ...m.spec, wins: [{ ...m.spec.wins[0], searches: [{ query: SERVICES_Q }] }] } }
+  const md2 = actionsSection([old], { id: SIT.id })
+  assert.ok(md2.includes(`Searches where you are named most: \`${SERVICES_Q}\``) && !md2.includes('undefined'))
 })

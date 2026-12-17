@@ -262,3 +262,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **A kind the database refuses is skipped and reported** (before migration 109), not a failed pass.
 - **A merge never makes a To Do entry optional.**
 - Winning pages are the company's pages cited in answers labeled "recommended" for it (the rungs recommended and #1 are exactly those), so the company-wide read needs no answer text.
+
+## 2026-12-17 · Fan-Out diagnosis: fixes from the first live pass (F003)
+- **"On the subject" is judged by the AI (reason S), in the same diagnose call**, on the candidates (the retrieved page and the 3 best inventory matches by shared words, any score). Word overlap only picks the candidates. Why: long ChatGPT searches share few words with a page that answers them; the app called the hiring-a-fundraising-consultant guide "wrong page" while the AI said it was on the subject. Retrieved C is "yes" only when the AI also says the retrieved page is irrelevant (B).
+- **One rung, one theme, one new page**, of the kind the cited pages call for; and an existing page on the subject is added to before anything is created (low-risk rule still applies).
+- **Missing evidence is "unclear"**: reasons with no quotes to compare are not sent to the AI; a "no" that says the evidence is missing is turned into "unclear".
+- Report fixes: the monitor's searches carry their counts (old entries show the search alone); unreadable pages show their address.

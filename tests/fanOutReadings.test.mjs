@@ -84,7 +84,7 @@ test('which reading a result gets, and when a saved one is still current', () =>
   assert.deepEqual([{ verdict: 'first', own: { x: 5 }, runs: 10 }, { verdict: 'first', own: { x: 1 }, runs: 10 }, { verdict: 'behind' }, { verdict: 'behind', close: true }, { verdict: 'none' }].map(readingKind), ['works', '', 'gap', '', ''])
   // A diagnosis is current in this version, on the same ladder and with the same answer to "should we be named".
   const row = (extra = {}) => ({ verdict: 'behind', v: READING_VERSION, analysis: { kind: 'diagnosis', v: READING_VERSION, ladder: ladder.counts, gate: '', ...extra } })
-  assert.equal(READING_VERSION, 5)
+  assert.equal(READING_VERSION, 6)
   assert.equal(readingCurrent(row(), p('behind')), true)
   assert.equal(readingCurrent({ ...row({ v: 4 }), v: 4 }, p('behind')), false)
   assert.equal(readingCurrent(row({ ladder: { ...ladder.counts, listed: 8, unlabeled: 1 } }), p('behind')), false)
