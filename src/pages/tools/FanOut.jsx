@@ -779,16 +779,18 @@ export default function FanOut() {
         // Already read: a saved reading made for the kind of result the prompt has now.
         const now = Object.fromEntries(run.prompts.map((p) => [p.promptId, p]));
         const have = new Set(again ? [] : (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === runId && readingCurrent(r, now[r.prompt_id])).map((r) => r.prompt_id));
-        // Where the company wins is read first (its lessons are offered where others are named more), then named,
-        // behind, then where it should have been named.
-        const rank = { works: 0, behind: 1, absent: 2, gap: 3, "": 4 };
+        // Earlier-format prompts: where the company wins first (its lessons are offered where others are named more).
+        // Personas: each is diagnosed rung by rung; the cost of the pass is carried from one to the next (its budget).
+        const rank = { works: 0, diagnosis: 1, gap: 3, "": 4 };
         const todo = [...run.prompts].sort((a, b) => rank[readingKind(a)] - rank[readingKind(b)]).filter((p) => !have.has(p.promptId));
         let n = 0;
+        let pass = 0;
         for (const p of todo) {
           n += 1;
-          if (readingKind(p)) setAnalysis(`Reading the pages ChatGPT cited for ${p.label} (${n} of ${todo.length})…`);
+          if (readingKind(p)) setAnalysis(`${readingKind(p) === "diagnosis" ? "Diagnosing" : "Reading the pages ChatGPT cited for"} ${p.label} (${n} of ${todo.length})…`);
           // One that fails does not stop the others; it can be read again from its own button.
-          await analyzePrompt(companyId, runId, p.promptId).catch(() => null);
+          const out = await analyzePrompt(companyId, runId, p.promptId, pass).catch(() => null);
+          if (out?.passCost != null) pass = out.passCost;
         }
         setAnalysis("Writing the takeaway…");
         await writeTakeaway(companyId, runId);
@@ -823,15 +825,47 @@ export default function FanOut() {
   });
 
   /* Step 6: the actions of this Scenario, worked out from the readings of its latest Run. */
+  /*
+   * One pass: every persona whose diagnosis is missing or out of date is diagnosed (checks, pages, the AI reading of
+   * each active rung), then the recommendations are worked out and worded. Nothing is captured again: this is also how
+   * an existing Scenario is regenerated. The cost of the pass is carried from call to call (its budget) and shown.
+   */
   const workActions = async () => {
-    setActionsWork({ progress: `Working out the actions of ${situation.code}: reading your pages and wording the actions…`, missing: [], note: "" });
+    let pass = 0;
+    const failed = [];
+    const money = (x) => `$${Number(x || 0).toFixed(2)}`;
+    const say = (progress) => setActionsWork({ progress, missing: [], note: "" });
+    say(`Working out the actions of ${situation.code}: checking which personas need a diagnosis…`);
     try {
-      const out = await writeActions(companyId, situation.id);
-      if (out.missing?.length) return setActionsWork({ progress: "", missing: out.missing, note: "" });
+      const fresh = await refreshScore(situation.id);
+      const run = fresh?.runs?.[fresh.runs.length - 1];
+      if (run && run.status !== "running") {
+        const saved = (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === run.id);
+        const todo = run.prompts.filter((p) => p.persona && readingKind(p) && !saved.some((r) => r.prompt_id === p.promptId && readingCurrent(r, p)));
+        for (const [i, p] of todo.entries()) {
+          say(`Diagnosing ${p.label} (${i + 1} of ${todo.length}): checks, pages and the AI reading. Cost so far ${money(pass)}.`);
+          try {
+            const out = await analyzePrompt(companyId, run.id, p.promptId, pass);
+            if (out?.passCost != null) pass = out.passCost;
+          } catch {
+            failed.push(p.label);
+          }
+        }
+      }
+      say(`Working out the recommendations and wording them. Cost so far ${money(pass)}.`);
+      const out = await writeActions(companyId, situation.id, pass);
+      await open(situation.id);
+      if (out.missing?.length) return setActionsWork({ progress: "", missing: out.missing, note: failed.length ? `The diagnosis failed for ${failed.join(", ")}. Try again.` : "" });
+      if (out.passCost != null) pass = out.passCost;
       if (out.actions) setActions(out.actions);
-      setActionsWork({ progress: "", missing: [], note: [out.partial ? `These actions are from a Run that was stopped: ${out.partial.answers} of ${out.partial.of} answers.` : "", out.unworded || ""].filter(Boolean).join(" ") });
+      setActionsWork({ progress: "", missing: [], note: [
+        `This pass cost ${money(pass)} (budget ${money(out.budget || 10)}).`,
+        out.over ? "It reached its budget: what was left out is marked unclear, and makes no recommendation." : "",
+        out.partial ? `These actions are from a Run that was stopped: ${out.partial.answers} of ${out.partial.of} answers.` : "",
+        out.unworded || "",
+      ].filter(Boolean).join(" ") });
     } catch (err) {
-      setActionsWork({ progress: "", missing: [], note: "" });
+      setActionsWork({ progress: "", missing: [], note: pass ? `This pass cost ${money(pass)} before it stopped.` : "" });
       throw err;
     }
   };
@@ -1358,7 +1392,7 @@ export default function FanOut() {
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 
-              <Panel {...panel("push")} busy={Boolean(actionsWork.progress)} did="What follows from the readings, in seven kinds, in the order of work: your cited pages first, what works last. The app picks each action by fixed rules; the AI words it. One list per company: the same action reached from several personas or Scenarios is one entry.">
+              <Panel {...panel("push")} busy={Boolean(actionsWork.progress)} did="What follows from the diagnosis: each reason found on an active rung of a persona makes one recommendation, a page is only added to when it is safe to, and work for your SEO agency is marked as such. The app picks each one by fixed rules; the AI words it. One list per company: the same action reached from several personas or Scenarios is one entry.">
                 <ActionsBlock
                   actions={actions}
                   situations={situations}

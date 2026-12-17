@@ -222,3 +222,13 @@ test('content helpers: what a cited page is; the pillar of a search', () => {
   assert.equal(pickPillar(SERVICES_Q, pillars).code, 'P2')
   assert.equal(pickPillar('weather today', pillars), null)
 })
+
+test('the monitor of the #1 rung is written by the app, with the winning pages', () => {
+  const top = fifteen(() => ({ answer: 'Rupert is my top recommendation. OpenVC is another.', searches: [SERVICES_Q], cited: [ARTICLE], labels: label('own', 'recommended', 'Rupert is my top recommendation') }))
+  const cands = prepareCandidates(recs(diagnoseSync(top)))
+  const [m] = finalizeActions(cands, [], { company: 'Rupert' })
+  assert.equal(m.type, 'monitor')
+  assert.equal(m.title, 'Keep what works')
+  assert.ok(m.what.includes(ARTICLE.url))
+  assert.ok(m.why.startsWith('Rupert leads in 1 persona (Cost: 15 of 15)'))
+})

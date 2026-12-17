@@ -9,7 +9,6 @@ import {
   companySearches,
   dropLine,
   kindOfResult,
-  leadSearchRecord,
   pagesToRead,
   parseBehind,
   promptResult,
@@ -20,7 +19,6 @@ import {
   rollup,
   searchDrops,
   searchViews,
-  whyWeWin,
 } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
@@ -101,29 +99,6 @@ test('which reading a result gets, and when a saved one is still current', () =>
   assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 3 }, { verdict: 'behind', close: false }), true)
   assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 4 }, { verdict: 'behind', close: false }), true)
   assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, { verdict: 'behind', close: false }), false)
-})
-
-test('why you win: pages cited, searches, quotes and reservations counted over the personas that lead, the reasons merged', () => {
-  const { runs, results } = f003()
-  const searches = leadSearchRecord(results, runs, brands)
-  assert.equal(searches.n, 75) // the answers of the five personas that lead, not Quality's
-  const lessons = [{ lesson: 'States the fee on the pricing page.', evidence: 'Pricing page.' }, { lesson: 'Names the service in the first line.', evidence: 'Home page.' }, { lesson: 'Says who it is for.', evidence: 'Home page.' }]
-  const saved = results.filter((r) => r.outcome === 'leads').map((r, i) => ({ prompt_id: r.promptId, analysis: { outcome: 'leads', v: 4, lessons: i === 4 ? [{ lesson: 'States the fee on the pricing page.', evidence: 'Pricing.' }, { lesson: 'Lists its steps.', evidence: 'Home.' }] : lessons } }))
-  // A reading of the persona that does not lead is not taken.
-  saved.push({ prompt_id: results[5].promptId, analysis: { lessons: [{ lesson: 'Not from a win.' }] } })
-  const w = whyWeWin(results, saved, { searches })
-  assert.deepEqual([w.personas.length, w.answers, w.read], [5, 75, 5])
-  assert.deepEqual(w.pages.map((p) => [p.url, p.answers, p.personas]), [[PRICING.url, 75, 5], [HOME.url, 25, 5]])
-  assert.deepEqual(w.searches.map((t) => [t.query, t.named, t.answers]), [['investor outreach service pricing', 50, 50], ['seed fundraising outreach help', 25, 25]])
-  assert.deepEqual(w.quotes, [WIN])
-  assert.deepEqual(w.reservations, [])
-  assert.deepEqual(w.reasons.map((l) => [l.lesson, l.personas]), [['States the fee on the pricing page.', 5], ['Names the service in the first line.', 4], ['Says who it is for.', 4], ['Lists its steps.', 1]])
-  assert.ok(w.reasons[0].labels.includes('New to this') && !w.reasons.some((l) => l.lesson === 'Not from a win.'))
-  // No reading yet: the counts are there, the reasons are not.
-  assert.deepEqual([whyWeWin(results, []).reasons, whyWeWin(results, []).read, whyWeWin(results, []).searches], [[], 0, []])
-  // No persona leads, or no own brand: no block.
-  assert.equal(whyWeWin(results.filter((r) => r.outcome !== 'leads')), null)
-  assert.equal(whyWeWin(promptResults(f003().prompts, runs, [RIVAL])), null)
 })
 
 test('where the company drops: the searches where it is named in a smaller share of the answers, as counts', () => {

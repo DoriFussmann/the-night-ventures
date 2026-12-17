@@ -43,10 +43,11 @@ export const labelRun = (companyId, scenarioRunId) => post("label", companyId, {
 /** The score of every Run of a Scenario, calculated now from the stored answers and today's brand list. */
 export const loadScore = (companyId, situationId) => post("score", companyId, { situationId });
 /** Reads one result (a persona, or a prompt of an earlier format): the cited pages are read, then the AI's estimate of why and what to do. Its actions go to the company's list. */
-export const analyzePrompt = (companyId, scenarioRunId, promptId) => post("analyze", companyId, { scenarioRunId, promptId });
+/** Reads one result: a persona is diagnosed rung by rung. `passCost`: what the pass of "Work out the actions" has cost so far (its budget). */
+export const analyzePrompt = (companyId, scenarioRunId, promptId, passCost = 0) => post("analyze", companyId, { scenarioRunId, promptId, passCost });
 export const writeTakeaway = (companyId, scenarioRunId) => post("takeaway", companyId, { scenarioRunId });
 /** Works out the actions of one Scenario from the readings of its latest Run. Answers `missing` (persona names) when a reading is needed first. */
-export const writeActions = (companyId, situationId) => post("actions", companyId, { situationId });
+export const writeActions = (companyId, situationId, passCost = 0) => post("actions", companyId, { situationId, passCost });
 /** Done, Decided, Dismiss or Reopen. Reopening where an open entry with the same key exists merges into it (`merged`, `message`). Answers the company's list. */
 export const setActionStatus = (companyId, actionId, status) => post("action_status", companyId, { actionId, status });
 /** An action "write a new article" as a draft brief in AEO Generation (asked twice, the same brief). Answers the brief and the company's list. */
