@@ -63,7 +63,7 @@ test('a rung is active from a third of the answers: 4 of 15 is not, 5 and 6 are;
 test('a persona gets a diagnosis, current while its ladder and its answer to "should we be named" stay the same', () => {
   const runs = fifteen(() => ({ answer: NOT_NAMED, searches: [SERVICES_Q], cited: [ARTICLE] }))
   const d = diagnoseSync(runs, { inventory: [ARTICLE] })
-  assert.equal(READING_VERSION, 5)
+  assert.equal(READING_VERSION, 6)
   assert.equal(readingKind(d.result), 'diagnosis')
   assert.equal(readingCurrent(d.row, d.result), true)
   // A label added later changes the ladder: out of date.
@@ -293,4 +293,7 @@ test('missing evidence is "unclear": a verdict whose why says so, and a rung wit
   const p = parseDiagnose(JSON.stringify({ reasons: [{ key: 'AB', verdict: 'no', why: 'No ChatGPT quotes about the #1 exist on this rung to compare against.' }, { key: 'C', verdict: 'no', why: 'The quote is not conditional.' }] }), { rung: 'recommended', quotes: rungQuotes(rf), facts: rf })
   assert.deepEqual(p.reasons.map((r) => [r.key, r.verdict]), [['AB', 'unclear'], ['C', 'no']])
   assert.ok(DEFAULT_SETTINGS.prompt_diagnose.includes('Missing evidence means "unclear", never "no"'))
+  // A real finding that mentions missing evidence on a page stays a finding.
+  const kept = parseDiagnose(JSON.stringify({ reasons: [{ key: 'AB', verdict: 'yes', why: 'Our page gives no evidence of results; the cited pages list case studies.' }, { key: 'C', verdict: 'no', why: 'Another page could not be read, but this quote is plain.' }] }), { rung: 'recommended', quotes: rungQuotes(rf), facts: rf })
+  assert.deepEqual(kept.reasons.map((r) => [r.key, r.verdict]), [['AB', 'yes'], ['C', 'no']])
 })

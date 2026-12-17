@@ -1,6 +1,6 @@
 // Answers shaped like real captures, for the tests of the ladder, the diagnosis and the recommendations.
 // One persona ("Cost", three writing styles, 15 answers); the company is Rupert (heyrupert.com).
-import { promptResults } from '../../lib/fan-out/results.js'
+import { READING_VERSION, promptResults } from '../../lib/fan-out/results.js'
 
 const list = (v) => (Array.isArray(v) ? v : [])
 import { appReasons, diagnosisRecord, finishRung, parseDiagnose, personaContext, personaSummary, rungFacts, rungQuotes } from '../../lib/fan-out/diagnosis.js'
@@ -64,5 +64,5 @@ export function diagnoseSync(runs, { brands = BRANDS, inventory = [], checks = {
   }
   const summary = personaSummary(result, runs, brands, { ignored })
   const analysis = { ...diagnosisRecord({ result, summary, rungs, outcome: result.outcome, gate: result.gate }), lessons }
-  return { result, ctx, rungs, row: { id: 'res-cost', prompt_id: result.promptId, scenario_run_id: 'run-1', verdict: result.verdict, v: 5, analysis } }
+  return { result, ctx, rungs, row: { id: 'res-cost', prompt_id: result.promptId, scenario_run_id: 'run-1', verdict: result.verdict, v: READING_VERSION, analysis } }
 }
