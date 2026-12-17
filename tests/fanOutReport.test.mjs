@@ -89,22 +89,27 @@ test('the report of a new-format Scenario shows the Situation and Intent, the si
   assert.ok(md.includes('| Situation | A founder emailed investors for three weeks and got no reply. |') && md.includes('| Intent | Comparison: "Who are the providers? Which ones should I look at?" |'))
   assert.ok(md.includes('## 2. Personas') && md.includes('### By experience') && md.includes('### By priority') && md.includes('- **Cost** (Watches the budget. Wants to know what it costs before anything else.) The cost founder.'))
   assert.ok(md.includes('18 prompts, frozen 2026-11-29') && md.includes('### New to this\n\n**Polished**\n\n> new polished: who runs investor outreach?'))
-  // The old sentence by kind of result (with its close calls) is gone for personas: the outcomes replace it.
-  assert.ok(md.includes('### Results by persona') && md.includes('6 personas. By outcome: You lead 5') && !md.includes('close call') && !md.includes('clearly named more'))
-  // "Why you win here", over the five personas that lead, before the personas.
-  assert.ok(md.includes('#### Why you win here') && md.includes('The 5 personas where you lead: New to this (9 of 15)') && md.includes('- **Why these pages fit (AI estimate):** not read yet.'))
-  assert.ok(md.indexOf('#### Why you win here') < md.indexOf('#### New to this · By experience'))
-  assert.ok(md.includes('#### Cost · By priority: Should have been named · page not retrieved') && md.includes('> **Rough:** cost rough: who runs investor outreach?') && md.includes('- **You were named, by wording:** Polished 0 of 5 · Everyday 0 of 5 · Rough 0 of 5'))
-  // The outcome of each persona, the split, the question "should you have been named", and the searches.
-  assert.ok(md.includes('By outcome: You lead 5 · Should have been named 1 (not retrieved 1).'))
-  assert.ok(md.includes('- **Outcome:** Should have been named · page not retrieved: Rupert is named in 0 of 15 answers. In the 15 answers that do not name you: page not retrieved 15 · retrieved, not a source 0 · cited, not named 0'))
+  // Personas are read by their ladder: no sentence by kind of result, no close calls, no outcomes.
+  assert.ok(md.includes('### Results by persona') && md.includes('6 personas. Each answer sits on one rung of the ladder') && !md.includes('close call') && !md.includes('clearly named more') && !md.includes('By outcome'))
+  // Each persona: headed by its ladder, with its summary table, the ladder with the active rungs, and "not diagnosed yet".
+  assert.ok(md.includes('#### New to this · By experience: Not retrieved 6 · #1 9'))
+  assert.ok(md.includes('| Persona | Mentioned | Recommended | Listed | Qualified | First named | Retrieved | Cited | Top rival |') && md.includes('| New to this (By experience) | 9 of 15 (60%) | – | – | – | 9 | 0 of 15, 0 pages | 0 of 15, 0 pages | RivalCo (6) |'))
+  assert.ok(md.includes('Not retrieved 6 (active) · Recommended, #1 9 (active)'))
+  assert.ok(md.includes('#### Cost · By priority: Not retrieved 15') && md.includes('> **Rough:** cost rough: who runs investor outreach?') && md.includes('- **You were named, by wording:** Polished 0 of 5 · Everyday 0 of 5 · Rough 0 of 5'))
   assert.ok(md.includes('- **Should Rupert have been named here?** Not answered, so it counts as yes.'))
-  assert.ok(md.includes('#### New to this · By experience: You lead') && md.includes('- **Outcome:** You lead: Rupert is named in 9 of 15 answers, and no other company is named in more.'))
+  assert.ok(md.includes('- *Not diagnosed yet.*'))
   assert.ok(md.includes('| Search | Kind | Answers | Page retrieved | Page cited | You named |') && md.includes('| `investor outreach agency \\| pricing` | Asks for options | 15 | 0 of 15 | 0 of 15 | 0 of 15 |'))
   assert.ok(md.includes('### What ChatGPT searched') && md.includes('| Asks for options | It is looking for candidates. | 90 of 90 | 0 of 90 |') && md.includes('Counted over the answers in which the search ran: a returned page is not tied to the one search that returned it.'))
   const gated = buildReport({ company: 'Rupert', situation: fresh, prompts: ps, run: applyGates(run, [{ persona: 'cost', verdict: 'not_ours', reason: 'We do not run outreach.', decided_at: '2026-11-30T09:00:00Z' }]), allRuns: [run], scenarioRuns: [], results: [], actions: [] })
-  assert.ok(gated.includes('#### Cost · By priority: Not ours') && gated.includes('- **Should Rupert have been named here?** No, this is not something Rupert offers (decided 2026-11-30). Reason: We do not run outreach.'))
-  assert.ok(gated.includes('By outcome: You lead 5 · Not ours 1.'))
+  assert.ok(gated.includes('- **Should Rupert have been named here?** No, this is not something Rupert offers (decided 2026-11-30). Reason: We do not run outreach.'))
+  // A saved diagnosis: the reasons of each active rung, and the recommendations made from them.
+  const cost = rs.find((r) => r.persona === 'cost')
+  const saved = { id: 'res-cost', prompt_id: cost.promptId, scenario_run_id: 'run9', v: 5, analysis: { kind: 'diagnosis', v: 5, ladder: cost.ladder.counts, active: ['not_retrieved'], gate: '', summary: null, rungs: { not_retrieved: { answers: 15, active: true, facts: { searches: [{ query: 'investor outreach agency | pricing', wordings: [], kind: 'options', answers: 15 }] }, reasons: [{ key: 'A', label: 'Nothing on it', by: 'app', verdict: 'yes', why: '1 of 1 search has no page of Rupert on the subject.', items: [] }, { key: 'B', label: 'Not enough', by: 'ai', verdict: 'unclear', why: 'Not read.', items: [] }] } } } }
+  const action = { id: 'a1', key: 'new_article:theme:agency investor outreach pricing', type: 'new_article', status: 'open', title: 'What an outreach agency costs', what: 'Write it.', why: 'x', spec: { rung: 'not_retrieved', reason: 'A' }, evidence: [{ result_id: 'res-cost', situation_id: 's9', code: 'F009', prompt: 'Cost', rung: 'not_retrieved', reason: 'A', line: 'Not retrieved in 15 of 15 answers.' }] }
+  const diag = buildReport({ company: 'Rupert', situation: fresh, prompts: ps, run, allRuns: [run], scenarioRuns: [], results: [saved], actions: [action] })
+  assert.ok(diag.includes('##### Not retrieved: 15 of 15 answers') && diag.includes('| A · Nothing on it | Yes | 1 of 1 search has no page of Rupert on the subject. | the app |') && diag.includes('| B · Not enough | Unclear | Not read. | AI estimate |'))
+  assert.ok(diag.includes('Recommendations: What an outreach agency costs (Write a new article; open)'))
+  assert.ok(diag.includes('F009 · Cost · Not retrieved · Not retrieved in 15 of 15 answers.'))
   // Every answer is of one prompt type: no split by type.
   assert.ok(!md.includes('By prompt type') && !md.includes('| Medium |'))
   assert.ok(!md.includes('Direction'))
