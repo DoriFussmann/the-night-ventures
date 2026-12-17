@@ -9,7 +9,6 @@ import {
   companySearches,
   dropLine,
   kindOfResult,
-  leadSearchRecord,
   pagesToRead,
   parseBehind,
   promptResult,
@@ -20,7 +19,6 @@ import {
   rollup,
   searchDrops,
   searchViews,
-  whyWeWin,
 } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
@@ -65,10 +63,10 @@ function f003() {
   return { prompts, runs, results: promptResults(prompts, runs, brands) }
 }
 
-test('a persona is never a close call: what was one is "named, behind" and gets the new reading; earlier prompts keep it', () => {
+test('a persona is never a close call: what was one is "named, behind" and gets its diagnosis; earlier prompts keep it', () => {
   const { results } = f003()
   const q = results.find((r) => r.persona === 'quality')
-  assert.deepEqual([q.outcome, q.own.x, q.above[0].runs, q.lead, q.close, kindOfResult(q), readingKind(q)], ['behind', 9, 10, 1, false, 'gap', 'behind'])
+  assert.deepEqual([q.outcome, q.own.x, q.above[0].runs, q.lead, q.close, kindOfResult(q), readingKind(q)], ['behind', 9, 10, 1, false, 'gap', 'diagnosis'])
   assert.deepEqual(results.map((r) => r.outcome), ['leads', 'leads', 'leads', 'leads', 'leads', 'behind'])
   assert.equal(rollup(results).close, 0)
   // The same counts on one prompt of an earlier format: still a close call, nothing read.
@@ -77,51 +75,30 @@ test('a persona is never a close call: what was one is "named, behind" and gets 
 })
 
 test('which reading a result gets, and when a saved one is still current', () => {
-  const p = (outcome, extra = {}) => ({ persona: 'cost', outcome, verdict: outcome === 'leads' ? 'first' : outcome === 'none' ? 'none' : 'behind', own: { x: 6 }, runs: 15, ...extra })
-  assert.deepEqual(['leads', 'behind', 'not_retrieved', 'retrieved', 'cited', 'not_ours', 'none'].map((o) => readingKind(p(o))), ['works', 'behind', 'absent', 'absent', 'absent', '', ''])
-  // Should have been named, with the company named most but in too few answers: the same reading.
-  assert.equal(readingKind(p('not_retrieved', { verdict: 'first', own: { x: 2 } })), 'absent')
+  const ladder = { counts: { none: 0, memory: 0, not_retrieved: 6, retrieved: 0, cited: 0, qualified: 0, listed: 9, recommended: 0, top: 0, unlabeled: 0 }, active: ['not_retrieved', 'listed'] }
+  const p = (outcome, extra = {}) => ({ persona: 'cost', outcome, verdict: outcome === 'leads' ? 'first' : outcome === 'none' ? 'none' : 'behind', own: { x: 6 }, runs: 15, ladder, gate: null, ...extra })
+  // Every persona of a tracked company gets the diagnosis by rung, except "no companies named" and "not ours".
+  assert.deepEqual(['leads', 'behind', 'not_retrieved', 'retrieved', 'cited', 'not_ours', 'none'].map((o) => readingKind(p(o))), ['diagnosis', 'diagnosis', 'diagnosis', 'diagnosis', 'diagnosis', '', ''])
+  assert.equal(readingKind(p('leads', { own: null })), '')
   // Earlier format, by kind of result.
   assert.deepEqual([{ verdict: 'first', own: { x: 5 }, runs: 10 }, { verdict: 'first', own: { x: 1 }, runs: 10 }, { verdict: 'behind' }, { verdict: 'behind', close: true }, { verdict: 'none' }].map(readingKind), ['works', '', 'gap', '', ''])
-  // A persona's reading is current for the outcome it was made for, in this version.
-  const row = (outcome, v = READING_VERSION, verdict = 'behind') => ({ verdict, v, analysis: { outcome, v } })
-  assert.equal(READING_VERSION, 4)
-  assert.equal(readingCurrent(row('behind'), p('behind')), true)
-  assert.equal(readingCurrent(row('behind', 3), p('behind')), false) // read the earlier way
-  assert.equal(readingCurrent({ verdict: 'behind', close: true, v: null, analysis: {} }, p('behind')), false) // a close call then: nothing was read
-  assert.equal(readingCurrent(row('not_retrieved'), p('not_ours')), false) // the user answered "not ours" since
-  assert.equal(readingCurrent(row('leads', 4, 'first'), p('leads')), true)
-  assert.equal(readingCurrent({ verdict: 'behind', v: 3, analysis: { v: 3 } }, p('cited')), false) // a gap reading saved before outcomes: out of date since stage 2b
-  // Nothing is read where no companies are named: a row saved then counts, with or without its outcome.
+  // A diagnosis is current in this version, on the same ladder and with the same answer to "should we be named".
+  const row = (extra = {}) => ({ verdict: 'behind', v: READING_VERSION, analysis: { kind: 'diagnosis', v: READING_VERSION, ladder: ladder.counts, gate: '', ...extra } })
+  assert.equal(READING_VERSION, 5)
+  assert.equal(readingCurrent(row(), p('behind')), true)
+  assert.equal(readingCurrent({ ...row({ v: 4 }), v: 4 }, p('behind')), false)
+  assert.equal(readingCurrent(row({ ladder: { ...ladder.counts, listed: 8, unlabeled: 1 } }), p('behind')), false)
+  assert.equal(readingCurrent(row({ gate: 'not_ours' }), p('behind')), false)
+  assert.equal(readingCurrent({ verdict: 'behind', v: 4, analysis: { outcome: 'behind', kind: 'behind', v: 4 } }, p('behind')), false) // a reading of the outcomes model
+  assert.equal(readingCurrent({ verdict: 'behind', v: 4, analysis: { outcome: 'cited', kind: 'absent', v: 4 } }, p('cited')), false)
+  // Nothing is read where no companies are named, or "not ours": a row saved for that outcome counts.
   assert.equal(readingCurrent({ verdict: 'none', analysis: {} }, p('none')), true)
-  assert.equal(readingCurrent({ verdict: 'none', analysis: { outcome: 'none' } }, p('none')), true)
+  assert.equal(readingCurrent({ verdict: 'behind', analysis: { outcome: 'not_ours' } }, p('not_ours')), true)
+  assert.equal(readingCurrent({ verdict: 'behind', analysis: { outcome: 'cited' } }, p('not_ours')), false)
   // Earlier-format readings are untouched by the new version: version 3 still counts.
   assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 3 }, { verdict: 'behind', close: false }), true)
   assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 4 }, { verdict: 'behind', close: false }), true)
   assert.equal(readingCurrent({ verdict: 'behind', close: null, v: 2 }, { verdict: 'behind', close: false }), false)
-})
-
-test('why you win: pages cited, searches, quotes and reservations counted over the personas that lead, the reasons merged', () => {
-  const { runs, results } = f003()
-  const searches = leadSearchRecord(results, runs, brands)
-  assert.equal(searches.n, 75) // the answers of the five personas that lead, not Quality's
-  const lessons = [{ lesson: 'States the fee on the pricing page.', evidence: 'Pricing page.' }, { lesson: 'Names the service in the first line.', evidence: 'Home page.' }, { lesson: 'Says who it is for.', evidence: 'Home page.' }]
-  const saved = results.filter((r) => r.outcome === 'leads').map((r, i) => ({ prompt_id: r.promptId, analysis: { outcome: 'leads', v: 4, lessons: i === 4 ? [{ lesson: 'States the fee on the pricing page.', evidence: 'Pricing.' }, { lesson: 'Lists its steps.', evidence: 'Home.' }] : lessons } }))
-  // A reading of the persona that does not lead is not taken.
-  saved.push({ prompt_id: results[5].promptId, analysis: { lessons: [{ lesson: 'Not from a win.' }] } })
-  const w = whyWeWin(results, saved, { searches })
-  assert.deepEqual([w.personas.length, w.answers, w.read], [5, 75, 5])
-  assert.deepEqual(w.pages.map((p) => [p.url, p.answers, p.personas]), [[PRICING.url, 75, 5], [HOME.url, 25, 5]])
-  assert.deepEqual(w.searches.map((t) => [t.query, t.named, t.answers]), [['investor outreach service pricing', 50, 50], ['seed fundraising outreach help', 25, 25]])
-  assert.deepEqual(w.quotes, [WIN])
-  assert.deepEqual(w.reservations, [])
-  assert.deepEqual(w.reasons.map((l) => [l.lesson, l.personas]), [['States the fee on the pricing page.', 5], ['Names the service in the first line.', 4], ['Says who it is for.', 4], ['Lists its steps.', 1]])
-  assert.ok(w.reasons[0].labels.includes('New to this') && !w.reasons.some((l) => l.lesson === 'Not from a win.'))
-  // No reading yet: the counts are there, the reasons are not.
-  assert.deepEqual([whyWeWin(results, []).reasons, whyWeWin(results, []).read, whyWeWin(results, []).searches], [[], 0, []])
-  // No persona leads, or no own brand: no block.
-  assert.equal(whyWeWin(results.filter((r) => r.outcome !== 'leads')), null)
-  assert.equal(whyWeWin(promptResults(f003().prompts, runs, [RIVAL])), null)
 })
 
 test('where the company drops: the searches where it is named in a smaller share of the answers, as counts', () => {
@@ -156,10 +133,8 @@ test('the reading of "named, behind" is built on the leaders, their words, the c
   // At most two leaders.
   const three = behindFacts({ promptId: 'z', above: ['A', 'B', 'C'].map((x) => ({ name: `${x}Co`, key: x, runs: 9, first: 0 })) }, [], brands)
   assert.equal(three.leaders.length, 2)
-  // Pages read: the leader's cited pages and the company's own cited pages, within the limit.
-  const read = pagesToRead({ ...q, above: [{ ...q.above[0], pages: [{ ...RIVAL_HOME, runs: 10 }, { ...RIVAL_ABOUT, runs: 3 }] }] }, 6)
-  assert.deepEqual(read.map((p) => [p.url, p.role]), [[RIVAL_HOME.url, 'rival'], [RIVAL_ABOUT.url, 'rival'], [HOME.url, 'own_works']])
-  assert.equal(pagesToRead({ ...q, above: [{ ...q.above[0], pages: [{ ...RIVAL_HOME, runs: 10 }, { ...RIVAL_ABOUT, runs: 3 }] }] }, 2).map((p) => p.role).join(), 'rival,own_works')
+  // A persona's pages are picked by the diagnosis, rung by rung: none here.
+  assert.deepEqual(pagesToRead({ ...q, above: [{ ...q.above[0], pages: [{ ...RIVAL_HOME, runs: 10 }, { ...RIVAL_ABOUT, runs: 3 }] }] }, 6), [])
   const req = buildBehindPrompt({ result: q, facts, how: [{ name: 'RivalCo', how: 'own_page', pages: [{ ...RIVAL_HOME, runs: 10 }] }], pagesRead: [{ ...RIVAL_HOME, ok: true, text: 'RivalCo helps founders.', role: 'rival', brand: 'RivalCo', runs: 10 }] })
   assert.ok(!/\{[a-z0-9_]+\}/.test(req), 'no unfilled field')
   assert.ok(req.includes('Rupert was named in 9 of the 15 answers') && req.includes('- RivalCo: named in 10 of 15 answers (first in 10). Its own page is cited: https://rivalco.com/.'))
@@ -226,14 +201,13 @@ test('what ChatGPT searched across Scenarios: one record, each search with the S
   assert.deepEqual(searchViews({ themes: [{ query: 'a', answers: 10, retrieved: 2 }, { query: 'b', answers: 2, retrieved: 2 }, { query: 'c', answers: 4, retrieved: 4 }] }).back.map((t) => t.query), ['c', 'b', 'a'])
 })
 
-test('a gap reading saved for a persona, before or with outcomes, is out of date: the persona gets the reading of its outcome', () => {
-  const p = (outcome, verdict = 'behind') => ({ persona: 'cost', outcome, verdict, runs: 15, own: { x: 1 } })
+test('a gap reading saved for a persona, before or with outcomes, is out of date: the persona gets its diagnosis', () => {
+  const p = (outcome, verdict = 'behind') => ({ persona: 'cost', outcome, verdict, runs: 15, own: { x: 1 }, ladder: { counts: {} } })
   const old = { verdict: 'behind', close: false, v: 3, analysis: { v: 3, fits: [] } }
   assert.equal(readingCurrent(old, p('not_retrieved')), false)
-  // Saved by stage 2a with its outcome: still a gap reading, so out of date too.
   assert.equal(readingCurrent({ verdict: 'behind', close: false, v: 4, analysis: { outcome: 'not_retrieved', v: 4, rivals: [], need: [] } }, p('not_retrieved')), false)
   assert.equal(readingCurrent({ ...old, close: true }, p('retrieved')), false)
-  assert.equal(readingCurrent(old, p('behind')), false) // now named, behind: it gets the new reading
+  assert.equal(readingCurrent(old, p('behind')), false)
   assert.equal(readingCurrent(old, p('not_ours')), false)
 })
 

@@ -237,3 +237,28 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Asked (CEO):** see how many leads are ready in Instantly against the emails planned per day, with a warning 3 days before running dry. In The Night Ventures, not Rupert. Nothing automated: a tile only; the CEO refills by hand.
 - **Decided (Claude):** leads left = total − contacted, all time, whatever range is shown; planned per day = the lowest known of the campaign limit, its cap on new leads and the inboxes' sum; days are sending days from the campaign's schedule; a Completed campaign with nothing left alerts (it is what running dry looks like), a paused one does not.
 - **Rejected:** a line in the 5pm summary email (CEO: tile only); counting the holding list (needs every page of the list read on each load).
+
+## 2026-12-17 · Fan-Out: diagnosis by rung and recommendations (CEO: the ladder, the reasons, the mapping, low-risk rule, $10 budget; Claude: the rest)
+- **CEO decided** (spec `docs/fan-out-diagnosis-spec.md`): one rung per answer (#1 = named first); a rung is diagnosed from a third of the answers; the reasons of each rung and how each is told apart; the table from reason to recommendation; the low-risk rule (only additions; never a winning page or one with Google traffic: a new page instead); "recommended, not #1" is optional, shown to the CEO; $10 per Scenario per pass, all costs included; work the system cannot do (ranking, technical fixes) is written as a brief for the SEO agency.
+- **Claude decided, while building:**
+  - The rung primitives live in their own module (`ladder.js`) so `results.js` can count the ladder of every persona without an import cycle with `diagnosis.js`.
+  - One `prompt_diagnose` call per persona and active rung for every rung except #1 (which uses `prompt_works` for its lessons). For "recommended, not #1" the facts are `behindFacts` with the #1 as leader, as the spec says, but the request is `prompt_diagnose` (A/B and C in one call) rather than `prompt_behind` plus a second call. `buildBehindPrompt` / `parseBehind` / `prompt_behind` are kept, unused.
+  - The home page is never "the page on the subject" of a search (otherwise its title made "wrong page" and "nothing on it" almost never true).
+  - "Ranks low" = not in the top 10 on Google nor on Bing; "ranks" = top 10 on either (the "not indexed" case of F).
+  - "Listed C" and "recommended C" settle the whole rung: no recommendation from its other reasons.
+  - A searched-by-name rival whose comparison page is a winning or high-traffic page gets no action (a second comparison page would compete with it).
+  - The order of work: cited, qualified, listed, then technical fixes and retrieved, then not retrieved; the optional work and the monitor last.
+  - The checks run inside each persona's diagnosis (cached on the Run), not as a separate step: the page then drives one pass as diagnoses, then recommendations, and `passCost` carries the budget across the calls.
+  - A diagnosis never takes evidence off the company's list (`clearActions` only for earlier-format readings): the recommendations step owns the list.
+  - Optional recommendations get their own board column, shown only when one exists; moving one to To Do or WIP sets `spec.accepted`, kept across merges.
+- **Removed:** the readings by outcome ("should have been named" `prompt_absent` and its functions, "why you win here" block, outcome lines on the persona card) and the rules A to G (`scenarioCandidates`). The outcomes stay for the % Named chart, the comparison and the takeaway.
+- **Not applied:** migration 109 (needs applying before the two new kinds can be written; the code runs without it).
+
+## 2026-12-17 · Fan-Out diagnosis: review fixes (Claude, from the independent review)
+- **A failed AI reading saves nothing** (the earlier diagnosis stays, a plain error). A skip for the budget or the monthly cap saves the diagnosis as `incomplete`: not current (done again next pass), but step 6 uses what it settled, and open entries from an incomplete persona or a rung with an "unclear" reason are kept, never taken off. Rejected: saving "unclear" as a current diagnosis (it silently removed To Do and accepted Optional entries and was never retried).
+- **The pass budget lives on the server** (`fo_scenario_runs.checks.pass`), reserved before each paid call and settled after; the page only sends the pass id. Rejected: trusting the page's running total (a failed request lost the spend).
+- **Rank checks and browser loads count against the shared monthly cap**: recorded by month in `summary_usage.paid_by_month`, added by `monthSpend`. No migration.
+- **The low-risk rule fails closed**: no Google data = not modified. **"Never crawled" needs connected Bing and bot data**, else unclear.
+- **A kind the database refuses is skipped and reported** (before migration 109), not a failed pass.
+- **A merge never makes a To Do entry optional.**
+- Winning pages are the company's pages cited in answers labeled "recommended" for it (the rungs recommended and #1 are exactly those), so the company-wide read needs no answer text.

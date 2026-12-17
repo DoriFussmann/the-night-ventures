@@ -12,10 +12,10 @@ const PROMPTS = [
   ["prompt_prompts", "The prompts of one persona in three styles (asked six times, once per persona)", "{situation} {additional_comments} {persona_name} {persona} {intent} {intent_must} {intent_must_not} {styles} {sentences} {words}"],
   ["prompt_review", "Check before freezing (sees the prompts and the Intent)", "{intent} {intent_must} {intent_must_not} {prompts}"],
   ["prompt_labels", "Mention labels (Recommended / Listed / Qualified)", "{answers}"],
-  ["prompt_works", "Results: what works, where the company is named most", "{runs} {named} {prompt} {pair} {searches} {quotes} {pages} {known}"],
-  ["prompt_behind", "Results: who is ahead where the company is named and behind, and what ChatGPT says about each (no actions)", "{runs} {company} {named} {prompt} {pair} {leaders} {leader_quotes} {own_quotes} {drops} {pages}"],
-  ["prompt_absent", "Results: where the company should have been named: who was named instead and how, the pages used, its own pages (no actions)", "{runs} {company} {named} {missed} {prompt} {pair} {outcome} {searches} {winners} {winner_quotes} {lists} {own_pages} {outcome_facts} {not_offered} {pages}"],
-  ["prompt_actions", "Actions: words the actions of one Scenario that the app worked out from its readings (one call per Scenario)", "{company} {scenario} {count} {candidates} {own_pages} {not_offered} {types}"],
+  ["prompt_works", "Results: what works, where the company is named most (and the lessons of the #1 rung)", "{runs} {named} {prompt} {pair} {searches} {quotes} {pages} {known}"],
+  ["prompt_behind", "Results: who is ahead and what ChatGPT says about each (kept; the diagnosis by rung does not send it)", "{runs} {company} {named} {prompt} {pair} {leaders} {leader_quotes} {own_quotes} {drops} {pages}"],
+  ["prompt_diagnose", "Diagnosis: the reasons of one rung of a persona that compare texts (one call per persona and active rung)", "{company} {persona} {prompt} {rung} {facts} {quotes} {pages} {reasons} {extra}"],
+  ["prompt_actions", "Actions: words the recommendations of one Scenario that the app worked out from the diagnosis (one call per 4)", "{company} {scenario} {count} {candidates} {own_pages} {not_offered} {types}"],
   ["prompt_brief", "Actions: the brief of a new article, sent to AEO Generation (one call per article)", "{company} {action} {searches} {questions} {cited_pages} {own_page} {pillars} {types}"],
   ["prompt_gap", "Results (earlier Scenarios): why others are named more, what the company needs, and the actions", "{company} {runs} {named} {missed} {prompt} {pair} {rivals} {own_voice} {funnel} {searches} {pages} {ruling} {wins} {open_actions}"],
   ["prompt_takeaway", "The three-sentence takeaway", "{facts}"],
@@ -105,6 +105,13 @@ export default function FanOutSettingsCard({ cardClass = "" }) {
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Results</p>
             {row("Pages read per result", num("pages_per_prompt", 0, 8), "Per persona (or per prompt, for earlier Scenarios). The pages behind the brands named most, and your own. A page that needs a browser is loaded through the scraping service.")}
             {row("ChatGPT names companies when", <span className="text-foreground">3 of 10 answers</span>, "name at least one. Below that there is nothing to do.")}
+          </div>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Diagnosis and recommendations</p>
+            {row("A rung is diagnosed from", <span className="text-foreground">a third of the answers</span>, "5 of 15. A search counts from 3 answers.")}
+            {row("Do not modify a page with", num("lowrisk_clicks", 0, 100000), "Google clicks or more in 90 days (or a page cited where you are recommended): a new page is proposed instead.")}
+            {row("… or with", num("lowrisk_impressions", 0, 10000000), "Google impressions or more in 90 days.")}
+            {row("Budget of one pass, in dollars", num("pass_budget", 1, 50), "Rank checks, pages loaded through a browser and the AI, per Scenario and per pass of \"Work out the actions\". Past it, the rest is skipped and marked unclear.")}
           </div>
           <div className="space-y-3">
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">AI prompts <span className="normal-case tracking-normal">· the words in {"{braces}"} are filled in by the app and must stay</span></p>

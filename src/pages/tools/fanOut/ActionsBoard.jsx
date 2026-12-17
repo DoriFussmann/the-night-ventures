@@ -5,14 +5,19 @@ import { ACTION_KINDS, actionCodes, isNewAction } from "../../../../lib/fan-out/
 import { ACTION_TYPES } from "../../../../lib/fan-out/results.js";
 import { ActionEntry, EarlierRow } from "./Results";
 
-/** The four columns of the board. WIP is an open action with `wip_at` set. */
+/**
+ * The columns of the board. WIP is an open action with `wip_at` set. Optional: an open recommendation marked optional
+ * (on "recommended, not #1", or a neutral comparison page) that has not been taken on yet; moving it to To Do or WIP
+ * takes it on.
+ */
 export const COLUMNS = [
+  { key: "optional", label: "Optional", tone: "border-violet-300", dot: "bg-violet-500" },
   { key: "open", label: "To Do", tone: "border-border", dot: "bg-foreground/40" },
   { key: "wip", label: "WIP", tone: "border-sky-300", dot: "bg-sky-600" },
   { key: "done", label: "Done", tone: "border-emerald-300", dot: "bg-emerald-600" },
   { key: "dismissed", label: "Dismissed", tone: "border-border", dot: "bg-muted-foreground/40" },
 ];
-export const columnOf = (a) => (a.status === "done" ? "done" : a.status === "dismissed" ? "dismissed" : a.wip_at ? "wip" : "open");
+export const columnOf = (a) => (a.status === "done" ? "done" : a.status === "dismissed" ? "dismissed" : a.wip_at ? "wip" : a.spec?.optional && !a.spec?.accepted ? "optional" : "open");
 const SHORT = 8; // Done and Dismissed show this many until "Show all"
 
 const kindLabel = (a) => (isNewAction(a) ? ACTION_KINDS[a.type]?.label : ACTION_TYPES[a.type]?.label) || a.type;
@@ -22,7 +27,7 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "
 /** Order inside a column: To Do in the order of work, WIP by when it started, Done and Dismissed newest first. */
 function sortColumn(key, rows) {
   const work = (a, b) => (a.spec?.order ?? 99) - (b.spec?.order ?? 99) || (b.evidence || []).length - (a.evidence || []).length || time(a.created_at) - time(b.created_at);
-  if (key === "open") return [...rows].sort(work);
+  if (key === "open" || key === "optional") return [...rows].sort(work);
   if (key === "wip") return [...rows].sort((a, b) => time(a.wip_at) - time(b.wip_at));
   if (key === "done") return [...rows].sort((a, b) => time(b.done_at || b.updated_at) - time(a.done_at || a.updated_at));
   return [...rows].sort((a, b) => time(b.updated_at) - time(a.updated_at));
@@ -31,7 +36,7 @@ function sortColumn(key, rows) {
 function Card({ a, working, onOpen, onMove, dragging, setDragging }) {
   const col = columnOf(a);
   const codes = actionCodes(a);
-  const blocked = (key) => key === "done" && a.type === "monitor";
+  const blocked = (key) => (key === "done" && a.type === "monitor") || (key === "optional" && !a.spec?.optional);
   return (
     <li
       draggable={!working}
@@ -49,6 +54,8 @@ function Card({ a, working, onOpen, onMove, dragging, setDragging }) {
       <div className="flex flex-wrap items-center gap-1 px-2.5 pb-2 pt-1.5">
         {codes.map((c) => <span key={c} className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground">{c}</span>)}
         {a.spec?.brief?.id && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">Brief made</span>}
+        {a.spec?.optional && !a.spec?.accepted && <span className="rounded border border-violet-300 bg-violet-50 px-1 py-px text-[10px] text-violet-900">Optional</span>}
+        {["technical_fix", "agency_seo"].includes(a.type) && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">SEO agency</span>}
         {col === "done" && a.done_at && <span className="text-[10px] text-emerald-800">{day(a.done_at)}</span>}
         <label className="ml-auto">
           <span className="sr-only">Move to</span>
@@ -58,7 +65,7 @@ function Card({ a, working, onOpen, onMove, dragging, setDragging }) {
             disabled={working}
             onChange={(e) => onMove(a, e.target.value)}
           >
-            {COLUMNS.map((c) => <option key={c.key} value={c.key} disabled={blocked(c.key)}>{c.label}</option>)}
+            {COLUMNS.filter((c) => c.key !== "optional" || a.spec?.optional).map((c) => <option key={c.key} value={c.key} disabled={blocked(c.key)}>{c.label}</option>)}
           </select>
         </label>
       </div>
@@ -86,10 +93,13 @@ export default function ActionsBoard({ actions, situations = [], scope = "", wor
   const visible = filter ? actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === filter)) : actions;
   const byCol = Object.fromEntries(COLUMNS.map((c) => [c.key, sortColumn(c.key, visible.filter((a) => columnOf(a) === c.key))]));
   const live = shown ? actions.find((a) => a.id === shown.id) || null : null; // gone (merged away): the dialog closes
+  // The Optional column is shown only when some action is optional.
+  const hasOptional = actions.some((a) => a.spec?.optional);
 
   const move = (a, key) => {
     if (!a || columnOf(a) === key) return;
     if (key === "done" && a.type === "monitor") return;
+    if (key === "optional" && !a.spec?.optional) return;
     onChange(a.id, { status: key });
   };
   const drop = (e, key) => {
@@ -112,8 +122,8 @@ export default function ActionsBoard({ actions, situations = [], scope = "", wor
       {!actions.length ? (
         <p className="text-xs text-muted-foreground">No action yet. Actions are worked out in step 6 of a Scenario, from the readings of its latest Run.</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {COLUMNS.map((c) => {
+        <div className={`grid gap-3 sm:grid-cols-2 ${hasOptional ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
+          {COLUMNS.filter((c) => c.key !== "optional" || hasOptional).map((c) => {
             const rows = byCol[c.key];
             const cut = (c.key === "done" || c.key === "dismissed") && !all[c.key] ? rows.slice(0, SHORT) : rows;
             return (
@@ -149,11 +159,11 @@ export default function ActionsBoard({ actions, situations = [], scope = "", wor
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Move to">
                 <span className="mr-1 text-muted-foreground">Move to</span>
-                {COLUMNS.map((c) => (
+                {COLUMNS.filter((c) => c.key !== "optional" || live.spec?.optional).map((c) => (
                   <button
                     key={c.key}
                     type="button"
-                    disabled={working || columnOf(live) === c.key || (c.key === "done" && live.type === "monitor")}
+                    disabled={working || columnOf(live) === c.key || (c.key === "done" && live.type === "monitor") || (c.key === "optional" && !live.spec?.optional)}
                     aria-pressed={columnOf(live) === c.key}
                     onClick={() => move(live, c.key)}
                     className={`rounded border px-2 py-0.5 disabled:cursor-default ${columnOf(live) === c.key ? "border-foreground text-foreground" : "border-border text-muted-foreground hover:border-foreground hover:text-foreground disabled:opacity-50"}`}

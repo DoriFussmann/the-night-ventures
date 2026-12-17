@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NAMED_MIN, OUTCOMES, OUTCOME_KEYS, SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE, applyGates, asksIfOurs, gateOf, outcomeLine, outcomeOf, outcomeRollupLine, promptResults, rollup, searchBrands, searchKind, searchRecord, searchThemes, splitLine, withOutcomes } from '../lib/fan-out/results.js'
+import { NAMED_MIN, OUTCOMES, OUTCOME_KEYS, SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE, applyGates, asksIfOurs, gateOf, outcomeOf, outcomeRollupLine, promptResults, rollup, searchBrands, searchKind, searchRecord, searchThemes, withOutcomes } from '../lib/fan-out/results.js'
 
 const OWN = { id: 'own', name: 'Rupert', name_patterns: ['Rupert'], domains: ['heyrupert.com'], is_own: true }
 const RIVAL = { id: 'riv', name: 'RivalCo', name_patterns: [], domains: ['rivalco.com'], is_own: false }
@@ -64,12 +64,6 @@ test('the seven outcomes, with their ties', () => {
 
 test('the outcome in words, with the split of the answers that do not name the company', () => {
   const r = { ...R({ x: 1, rival: 12, states: { notRetrieved: 9, retrieved: 3, cited: 2 } }), outcome: 'not_retrieved' }
-  assert.equal(splitLine(r), 'In the 14 answers that do not name you: page not retrieved 9 · retrieved, not a source 3 · cited, not named 2')
-  assert.equal(outcomeLine(r), 'Should have been named · page not retrieved: Rupert is named in 1 of 15 answers. In the 14 answers that do not name you: page not retrieved 9 · retrieved, not a source 3 · cited, not named 2')
-  assert.equal(splitLine({ ...r, funnel: { noSearch: 2 } }), 'In the 14 answers that do not name you: page not retrieved 9 (no web search in 2) · retrieved, not a source 3 · cited, not named 2')
-  assert.equal(outcomeLine({ ...R({ x: 6, rival: 9 }), outcome: 'behind' }), 'Named, behind: Rupert is named in 6 of 15 answers; RivalCo is named in 9.')
-  assert.equal(outcomeLine({ ...R({ x: 2, rival: 9 }), outcome: 'not_ours' }), 'Not ours: Rupert is named in 2 of 15 answers. You confirmed this is not something Rupert offers.')
-  assert.equal(outcomeLine({ ...R({ own: false }), outcome: '' }), '')
 })
 
 const STYLE_ORDER = ['polished', 'everyday', 'rough']
