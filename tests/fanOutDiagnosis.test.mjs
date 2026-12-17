@@ -138,10 +138,17 @@ test('not retrieved F: ranks in the top 10 and never retrieved = not indexed; no
   const top = { serp: { [SERVICES_Q]: { google: { ok: true, ours: { position: 3 } }, bing: { ok: true, ours: null } } }, robots }
   assert.equal(one(diagnoseSync(runs, { inventory: [SERVICES], checks: top }).rungs.not_retrieved, 'F').issue, 'not_indexed')
   const low = { serp: { [SERVICES_Q]: { google: { ok: true, ours: null }, bing: { ok: true, ours: null } } }, robots }
-  const signals = { traffic: { gsc: {}, bing: {} }, hits: {} }
+  // The company's Bing data and bot hits are connected (rows for other pages): this page has none.
+  const signals = { traffic: { gsc: {}, bing: {}, rows: { gsc: 0, bing: 12 } }, hits: { '/pricing': { Bingbot: 4 } } }
   const f = one(diagnoseSync(runs, { inventory: [SERVICES], checks: low, signals }).rungs.not_retrieved, 'F')
   assert.equal(f.issue, 'never_crawled')
-  const seen = { traffic: { gsc: {}, bing: { 'heyrupert.com/investor-outreach-services': { clicks: 0, impressions: 30 } } }, hits: {} }
+  // Not connected (no Bing rows, or no bot hit at all): every page would look never crawled, so it is unclear.
+  for (const off of [{ traffic: { gsc: {}, bing: {}, rows: { gsc: 5, bing: 0 } }, hits: { '/pricing': { Bingbot: 4 } } }, { traffic: { gsc: {}, bing: {}, rows: { gsc: 0, bing: 12 } }, hits: {} }]) {
+    const u = one(diagnoseSync(runs, { inventory: [SERVICES], checks: low, signals: off }).rungs.not_retrieved, 'F')
+    assert.equal(u.verdict, 'unclear')
+    assert.ok(u.why.includes('not connected'))
+  }
+  const seen = { traffic: { gsc: {}, bing: { 'heyrupert.com/investor-outreach-services': { clicks: 0, impressions: 30 } }, rows: { gsc: 0, bing: 12 } }, hits: { '/pricing': { Bingbot: 4 } } }
   assert.equal(one(diagnoseSync(runs, { inventory: [SERVICES], checks: low, signals: seen }).rungs.not_retrieved, 'F').verdict, 'no')
   assert.equal(one(diagnoseSync(runs, { inventory: [SERVICES] }).rungs.not_retrieved, 'F').verdict, 'unclear')
 })

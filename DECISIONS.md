@@ -253,3 +253,12 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
   - Optional recommendations get their own board column, shown only when one exists; moving one to To Do or WIP sets `spec.accepted`, kept across merges.
 - **Removed:** the readings by outcome ("should have been named" `prompt_absent` and its functions, "why you win here" block, outcome lines on the persona card) and the rules A to G (`scenarioCandidates`). The outcomes stay for the % Named chart, the comparison and the takeaway.
 - **Not applied:** migration 109 (needs applying before the two new kinds can be written; the code runs without it).
+
+## 2026-12-17 · Fan-Out diagnosis: review fixes (Claude, from the independent review)
+- **A failed AI reading saves nothing** (the earlier diagnosis stays, a plain error). A skip for the budget or the monthly cap saves the diagnosis as `incomplete`: not current (done again next pass), but step 6 uses what it settled, and open entries from an incomplete persona or a rung with an "unclear" reason are kept, never taken off. Rejected: saving "unclear" as a current diagnosis (it silently removed To Do and accepted Optional entries and was never retried).
+- **The pass budget lives on the server** (`fo_scenario_runs.checks.pass`), reserved before each paid call and settled after; the page only sends the pass id. Rejected: trusting the page's running total (a failed request lost the spend).
+- **Rank checks and browser loads count against the shared monthly cap**: recorded by month in `summary_usage.paid_by_month`, added by `monthSpend`. No migration.
+- **The low-risk rule fails closed**: no Google data = not modified. **"Never crawled" needs connected Bing and bot data**, else unclear.
+- **A kind the database refuses is skipped and reported** (before migration 109), not a failed pass.
+- **A merge never makes a To Do entry optional.**
+- Winning pages are the company's pages cited in answers labeled "recommended" for it (the rungs recommended and #1 are exactly those), so the company-wide read needs no answer text.

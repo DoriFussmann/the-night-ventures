@@ -61,6 +61,7 @@ import {
   writePrompts,
   writeTakeaway,
   writeActions,
+  newPassId,
   setActionStatus,
   makeActionBrief,
 } from "./fanOut/api";
@@ -328,6 +329,7 @@ export default function FanOut() {
   const [actions, setActions] = useState([]); // the company's list of actions, from every Scenario
   const [analysis, setAnalysis] = useState("");
   const [actionsWork, setActionsWork] = useState({ progress: "", missing: [], note: "" }); // step 6: working out the actions
+  const passRef = useRef(null); // the pass the "Diagnose" buttons of step 5 belong to: { id, cost, runId }
   const [lastRun, setLastRun] = useState({}); // situation id -> when it was last run
   const [reminderDays, setReminderDays] = useState(30);
   const stopRef = useRef(false);
@@ -784,14 +786,17 @@ export default function FanOut() {
         const rank = { works: 0, diagnosis: 1, gap: 3, "": 4 };
         const todo = [...run.prompts].sort((a, b) => rank[readingKind(a)] - rank[readingKind(b)]).filter((p) => !have.has(p.promptId));
         let n = 0;
-        let pass = 0;
+        // One pass: the server holds every diagnosis of it to one budget.
+        const pass = { id: newPassId(), cost: 0 };
+        passRef.current = { ...pass, runId };
         for (const p of todo) {
           n += 1;
           if (readingKind(p)) setAnalysis(`${readingKind(p) === "diagnosis" ? "Diagnosing" : "Reading the pages ChatGPT cited for"} ${p.label} (${n} of ${todo.length})…`);
           // One that fails does not stop the others; it can be read again from its own button.
           const out = await analyzePrompt(companyId, runId, p.promptId, pass).catch(() => null);
-          if (out?.passCost != null) pass = out.passCost;
+          if (out?.passCost != null) pass.cost = out.passCost;
         }
+        passRef.current = { ...pass, runId };
         setAnalysis("Writing the takeaway…");
         await writeTakeaway(companyId, runId);
       }
@@ -816,7 +821,10 @@ export default function FanOut() {
     if (results.some((r) => r.prompt_id === promptId && r.scenario_run_id === scoredRun.id) && !window.confirm("This reads the pages again, as they are now. Open actions that came only from this result are replaced; done ones are kept. Go on?")) return;
     try {
       setAnalysis("Reading the pages ChatGPT cited…");
-      await analyzePrompt(companyId, scoredRun.id, promptId);
+      // The button continues the pass of this Run started in this page, or starts one: the budget holds either way.
+      if (passRef.current?.runId !== scoredRun.id) passRef.current = { id: newPassId(), cost: 0, runId: scoredRun.id };
+      const out = await analyzePrompt(companyId, scoredRun.id, promptId, passRef.current);
+      if (out?.passCost != null) passRef.current = { ...passRef.current, cost: out.passCost };
     } finally {
       setAnalysis("");
     }
@@ -831,6 +839,8 @@ export default function FanOut() {
    * an existing Scenario is regenerated. The cost of the pass is carried from call to call (its budget) and shown.
    */
   const workActions = async () => {
+    // A new pass: its id goes with every call, and the server holds them all to one budget.
+    const passObj = { id: newPassId(), cost: 0 };
     let pass = 0;
     const failed = [];
     const money = (x) => `$${Number(x || 0).toFixed(2)}`;
@@ -845,22 +855,23 @@ export default function FanOut() {
         for (const [i, p] of todo.entries()) {
           say(`Diagnosing ${p.label} (${i + 1} of ${todo.length}): checks, pages and the AI reading. Cost so far ${money(pass)}.`);
           try {
-            const out = await analyzePrompt(companyId, run.id, p.promptId, pass);
+            const out = await analyzePrompt(companyId, run.id, p.promptId, { ...passObj, cost: pass });
             if (out?.passCost != null) pass = out.passCost;
-          } catch {
-            failed.push(p.label);
+          } catch (err) {
+            failed.push(`${p.label}${err?.message ? ` (${err.message})` : ""}`);
           }
         }
       }
       say(`Working out the recommendations and wording them. Cost so far ${money(pass)}.`);
-      const out = await writeActions(companyId, situation.id, pass);
+      const out = await writeActions(companyId, situation.id, { ...passObj, cost: pass });
       await open(situation.id);
       if (out.missing?.length) return setActionsWork({ progress: "", missing: out.missing, note: failed.length ? `The diagnosis failed for ${failed.join(", ")}. Try again.` : "" });
       if (out.passCost != null) pass = out.passCost;
       if (out.actions) setActions(out.actions);
       setActionsWork({ progress: "", missing: [], note: [
         `This pass cost ${money(pass)} (budget ${money(out.budget || 10)}).`,
-        out.over ? "It reached its budget: what was left out is marked unclear, and makes no recommendation." : "",
+        out.over ? `Left out: ${out.overText || "some checks or readings (marked unclear; they make no recommendation)."}` : "",
+        failed.length ? `The diagnosis failed for ${failed.join(", ")}: its earlier diagnosis was kept.` : "",
         out.partial ? `These actions are from a Run that was stopped: ${out.partial.answers} of ${out.partial.of} answers.` : "",
         out.unworded || "",
       ].filter(Boolean).join(" ") });

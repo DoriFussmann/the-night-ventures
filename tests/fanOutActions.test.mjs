@@ -153,3 +153,15 @@ test('a merge keeps what the user did: the brief made, and an optional recommend
   assert.equal(newRow({ key: 'k', type: 'technical_fix', title: 'T', what: 'W', why: 'Y', points: ['a', 'b', 'c', 'd'], searches: [], target: { url: 'https://heyrupert.com/x' }, evidence: [], spec: { issue: 'robots' } }, { companyId: 'co', situationId: 's1' }).spec.points.length, 3)
   assert.equal(MONITOR_KEY, 'monitor:keep-what-works')
 })
+
+test('a merge never moves a To Do entry to Optional: it stays optional only if it already was', () => {
+  const ev = [{ situation_id: 's1', result_id: 'r', prompt_id: 'p', line: 'x' }]
+  const fresh = (key, optional) => ({ key, type: key.startsWith('off_site') ? 'off_site' : 'new_article', worded: true, title: 'T', what: 'W', why: 'Y', points: [], searches: [], target: {}, evidence: ev, spec: optional ? { optional: true } : {} })
+  for (const key of ['off_site:proof', 'new_article:theme:investor outreach pricing']) {
+    const todo = { id: 'a', key, type: fresh(key).type, status: 'open', evidence: ev, spec: {} }
+    assert.equal(mergeFresh(todo, fresh(key, true), 's1', 'now').spec.optional, undefined, key)
+    const opt = { ...todo, spec: { optional: true } }
+    assert.equal(mergeFresh(opt, fresh(key, true), 's1', 'now').spec.optional, true, key)
+    assert.equal(mergeFresh(opt, fresh(key, false), 's1', 'now').spec.optional, undefined, key)
+  }
+})

@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_PER_SCENARIO, MONITOR_KEY, PROOF_KEY, RULE_ORDER, altKey, buildActionsPrompt, finalizeActions, pageKey, parseActions, planActionWrites, prepareCandidates, themeKey, untrackedKey } from '../lib/fan-out/actions.js'
-import { PROOF_CORE_KEY, agencyKey, decisionKey, fixKey, pageFormat, pickPillar, recommendCandidates, riskOf } from '../lib/fan-out/recommend.js'
+import { PROOF_CORE_KEY, agencyKey, decisionKey, fixKey, keptKeys, pageFormat, pickPillar, recommendCandidates, riskOf } from '../lib/fan-out/recommend.js'
 import { ALT, ARTICLE, BRANDS, CASES, HOME, LIST, LIST2, PRICING, SERVICES, diagnoseSync, fifteen, label } from './fixtures/fanOutDiagnosisCases.mjs'
 
 const SIT = { id: 'sit-1', code: 'F010', title: 'Raising on a budget' }
 const NOT_NAMED = 'OpenVC is a free investor database. Foundersuite is a CRM for fundraising.'
 const SERVICES_Q = 'best investor outreach services for founders'
 const RAISE_Q = 'how to raise a seed round step by step'
-const recs = (d, { inventory = [], risk = {}, pillars = [] } = {}) => recommendCandidates({ situation: SIT, runId: 'run-1', results: [d.result], readings: [d.row], brands: BRANDS, inventory, risk, pillars, at: '2026-12-17' })
+/** Google data connected, with no traffic on any page: every page is low-risk unless it is winning. */
+const CONNECTED = { gsc: {}, bing: {}, rows: { gsc: 1, bing: 0 } }
+const recs = (d, { inventory = [], risk = { traffic: CONNECTED }, pillars = [] } = {}) => recommendCandidates({ situation: SIT, runId: 'run-1', results: [d.result], readings: [d.row], brands: BRANDS, inventory, risk, pillars, at: '2026-12-17' })
 const summary = (cs) => cs.map((c) => [c.rules[0], c.type, c.key])
 const reply = (reasons, more = {}) => ({ reasons, ...more })
 const yes = (key, extra = {}) => ({ key, verdict: 'yes', why: 'Shown by the pages.', ...extra })
@@ -149,12 +151,15 @@ test('listed: one line of difference by the persona\'s priority; nothing when no
 })
 
 test('the low-risk rule: a winning page or one with Google traffic is not modified; the action becomes a new page on the subject', () => {
-  assert.equal(riskOf(SERVICES.url).verdict, 'low')
+  assert.equal(riskOf(SERVICES.url, { traffic: CONNECTED }).verdict, 'low')
+  // It fails closed: no Google data at all (not readable, or no GSC row for the company) = not modified.
+  assert.equal(riskOf(SERVICES.url).verdict, 'unknown')
+  assert.equal(riskOf(SERVICES.url, { traffic: { gsc: {}, bing: {}, rows: { gsc: 0, bing: 9 } } }).verdict, 'unknown')
   assert.equal(riskOf(SERVICES.url, { winning: new Set(['heyrupert.com/investor-outreach-services']) }).verdict, 'high')
-  const traffic = { gsc: { 'heyrupert.com/investor-outreach-services': { clicks: 12, impressions: 50 } }, bing: {} }
+  const traffic = { gsc: { 'heyrupert.com/investor-outreach-services': { clicks: 12, impressions: 50 } }, bing: {}, rows: { gsc: 3, bing: 0 } }
   assert.deepEqual(riskOf(SERVICES.url, { traffic }), { winning: false, clicks: 12, impressions: 50, verdict: 'high' })
   assert.equal(riskOf(SERVICES.url, { traffic, clicks: 20 }).verdict, 'low')
-  assert.equal(riskOf(SERVICES.url, { traffic: { gsc: { 'heyrupert.com/investor-outreach-services': { clicks: 0, impressions: 200 } }, bing: {} } }).verdict, 'high')
+  assert.equal(riskOf(SERVICES.url, { traffic: { gsc: { 'heyrupert.com/investor-outreach-services': { clicks: 0, impressions: 200 } }, bing: {}, rows: { gsc: 1, bing: 0 } } }).verdict, 'high')
   const runs = fifteen(() => ({ answer: NOT_NAMED, searches: [SERVICES_Q], found: [SERVICES, LIST], cited: [LIST] }))
   const d = diagnoseSync(runs, { inventory: [SERVICES], replies: { retrieved: reply([yes('A', { items: [{ text: 'a comparison table' }] })]) } })
   const low = recs(d, { inventory: [SERVICES] })[0]
@@ -162,6 +167,9 @@ test('the low-risk rule: a winning page or one with Google traffic is not modifi
   const high = recs(d, { inventory: [SERVICES], risk: { traffic } })[0]
   assert.deepEqual([high.type, high.key, high.spec.modify, high.spec.instead_of], ['new_article', themeKey('new_article', SERVICES_Q), false, SERVICES.url])
   assert.equal(high.spec.risk.clicks, 12)
+  const unknown = recs(d, { inventory: [SERVICES], risk: { traffic: null } })[0]
+  assert.deepEqual([unknown.type, unknown.spec.risk.verdict], ['new_article', 'unknown'])
+  assert.ok(unknown.ruleText.includes('no Google data'))
 })
 
 test('no recommendation without its content: a "yes" with nothing to add is dropped', () => {
@@ -231,4 +239,30 @@ test('the monitor of the #1 rung is written by the app, with the winning pages',
   assert.equal(m.title, 'Keep what works')
   assert.ok(m.what.includes(ARTICLE.url))
   assert.ok(m.why.startsWith('Rupert leads in 1 persona (Cost: 15 of 15)'))
+})
+
+test('the entries a pass keeps without making them: from an incomplete diagnosis, or a rung with a reason left unclear', () => {
+  const readings = [
+    { id: 'r1', analysis: { kind: 'diagnosis', incomplete: true, rungs: {} } },
+    { id: 'r2', analysis: { kind: 'diagnosis', rungs: { cited: { reasons: [{ key: 'A', verdict: 'yes' }, { key: 'B', verdict: 'unclear' }] }, retrieved: { reasons: [{ key: 'A', verdict: 'no' }] } } } },
+  ]
+  const e = (result_id, rung, situation_id = 's1') => ({ situation_id, result_id, rung, prompt_id: 'p', line: 'x' })
+  const existing = [
+    { key: 'k1', status: 'open', evidence: [e('r1', 'not_retrieved')] },
+    { key: 'k2', status: 'open', evidence: [e('r2', 'cited')] },
+    { key: 'k3', status: 'open', evidence: [e('r2', 'retrieved')] }, // settled: taken off when no longer made
+    { key: 'k4', status: 'open', evidence: [e('r1', 'not_retrieved', 's2')] }, // another Scenario's
+    { key: 'k5', status: 'done', evidence: [e('r1', 'not_retrieved')] },
+    { key: 'k6', status: 'open', evidence: [{ situation_id: 's1', result_id: 'r1', line: 'old rule, no rung' }] },
+  ]
+  assert.deepEqual(keptKeys(existing, readings, 's1'), ['k1', 'k2'])
+})
+
+test('neutral sources (retrieved E) look at every page cited in the rung\'s answers, not the first six', () => {
+  const others = Array.from({ length: 7 }, (_, i) => ({ url: `https://list${i}.example/best`, domain: `list${i}.example` }))
+  const brandPage = { url: 'https://openvc.app/pricing', domain: 'openvc.app' }
+  // Seven lists cited in every answer; the brand's own page in only one: it is not among the top six.
+  const runs = fifteen((i) => ({ answer: NOT_NAMED, searches: [SERVICES_Q], found: [SERVICES], cited: i === 0 ? [...others, brandPage] : others }))
+  const e = diagnoseSync(runs, { inventory: [SERVICES] }).rungs.retrieved.reasons.find((x) => x.key === 'E')
+  assert.equal(e.verdict, 'no')
 })

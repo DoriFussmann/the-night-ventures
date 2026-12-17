@@ -297,7 +297,7 @@ function Diagnosis({ r, saved, actions }) {
         <>
           {RUNG_KEYS.filter((k) => a.rungs?.[k]?.active).map((k) => <RungBlock key={k} k={k} x={a.rungs[k]} runs={r.runs} recs={actionsOfRung(actions, saved.id, k)} />)}
           {!(a.active || []).length && <p className="text-xs text-muted-foreground">No rung holds a third of the answers: nothing to diagnose.</p>}
-          {a.over_budget && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">The pass reached its budget while this persona was diagnosed: some checks or readings were skipped and are marked unclear.</p>}
+          {(a.incomplete || a.over_budget) && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Something was skipped while this persona was diagnosed ({a.skipped?.cap ? "monthly cap reached" : "the pass reached its budget"}): it is marked unclear, and the next pass diagnoses this persona again.</p>}
           {a.cost > 0 && <p className="text-xs text-muted-foreground">This diagnosis cost ${Number(a.cost).toFixed(2)}.</p>}
         </>
       )}
@@ -671,7 +671,7 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
           {target && <Line label="The page">{link({ url: target, title: spec.target_title })}</Line>}
           {spec.issue && <Line label="The issue">{spec.issue_text || ISSUES[spec.issue] || spec.issue}</Line>}
           {spec.rank && <Line label="Rank check">Google {spec.rank.google ? `#${spec.rank.google.position}` : "not in the first 20"} · Bing {spec.rank.bing ? `#${spec.rank.bing.position}` : "not in the first 20"} <span className="text-muted-foreground">(US, English)</span></Line>}
-          {spec.risk && <Line label="Safe to change?">{spec.risk.verdict === "low" ? "Yes: only additions, nothing rewritten or removed." : `No: ${spec.risk.winning ? "it is cited where you are recommended" : "it has Google traffic"}, so a new page is proposed instead${spec.instead_of ? ` of changing ${spec.instead_of}` : ""}.`} <span className="text-muted-foreground">Google, 90 days: {spec.risk.clicks ?? "–"} clicks, {spec.risk.impressions ?? "–"} impressions.</span></Line>}
+          {spec.risk && <Line label="Safe to change?">{spec.risk.verdict === "low" ? "Yes: only additions, nothing rewritten or removed." : `No: ${spec.risk.winning ? "it is cited where you are recommended" : spec.risk.verdict === "unknown" ? "there is no Google data to show it is safe" : "it has Google traffic"}, so a new page is proposed instead${spec.instead_of ? ` of changing ${spec.instead_of}` : ""}.`} <span className="text-muted-foreground">Google, 90 days: {spec.risk.clicks ?? "–"} clicks, {spec.risk.impressions ?? "–"} impressions.</span></Line>}
           {spec.optional && !spec.accepted && <Line label="Optional">You decide: move it to To Do to take it on, or dismiss it.</Line>}
           {!target && spec.target_title && <Line label="Aimed at">{spec.target_title}</Line>}
           <AimedAt searches={spec.searches || a.searches || []} />
