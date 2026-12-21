@@ -268,3 +268,6 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **One rung, one theme, one new page**, of the kind the cited pages call for; and an existing page on the subject is added to before anything is created (low-risk rule still applies).
 - **Missing evidence is "unclear"**: reasons with no quotes to compare are not sent to the AI; a "no" that says the evidence is missing is turned into "unclear".
 - Report fixes: the monitor's searches carry their counts (old entries show the search alone); unreadable pages show their address.
+
+## 2026-12-21 · Outreach replies: the CEO's own Superhuman reminders (CEO request)
+- **Recognized by the exact sender address, before the AI**, labelled "Not a reply" and filed under Resolved. Why: the AI saw only the text (the CEO's own pitch) and guessed "competitor". Rejected: matching the wording (a real reply can quote it); the whole superhuman.com domain (a lead could work there); hiding them (Instantly may have stopped those leads' follow-ups, so they stay visible).

@@ -79,7 +79,7 @@ function ThreadRow({ row, campaignName, busy, onOpen, onResolve, onMove, onExclu
           <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
             <span className="tabular-nums">{fmtDate(row.at)}</span>
             {campaignName ? <span>· {campaignName}</span> : null}
-            {row.auto ? <Pill>Auto-reply</Pill> : null}
+            {row.notice ? <Pill>Not a reply</Pill> : row.auto ? <Pill>Auto-reply</Pill> : null}
             {row.manual ? <Pill>Moved by you</Pill> : null}
             {row.excluded ? <Pill tone="warn">Excluded</Pill> : null}
             {row.excludedEarlier ? <Pill>Excluded earlier</Pill> : null}
@@ -204,7 +204,8 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
 
         {row?.reason ? (
           <p className="text-xs text-muted-foreground">
-            {CLASS_LABEL[row.class] || ""}: {row.reason}
+            {row.notice ? "" : `${CLASS_LABEL[row.class] || ""}: `}
+            {row.reason}
           </p>
         ) : null}
         {error ? <ErrorLine>{error}</ErrorLine> : null}
@@ -551,7 +552,7 @@ export default function OutreachReplies({ companyId, campaigns }) {
             One row per address and campaign, with their latest reply. Sorted by AI: only a clear yes is Interest and only a clear request to stop is No
             interest; everything else is Not sure. A clear request to stop that arrives after sorting started excludes that address (only that
             address) from every campaign here automatically, unless the same address answered differently in another campaign since. A new reply
-            reopens a resolved row; an automatic reply does not. Answer in Instantly&apos;s unibox.
+            reopens a resolved row; an automatic reply does not. Reminders from your own Superhuman are not replies: they go straight to Resolved. Answer in Instantly&apos;s unibox.
           </p>
         </div>
       </div>

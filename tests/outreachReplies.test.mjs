@@ -10,6 +10,7 @@ import {
   clip,
   escapeHtml,
   htmlToText,
+  isToolNotice,
   keepReplies,
   nameOf,
   normalizeAlertEmail,
@@ -55,6 +56,7 @@ test('shapeReply: the row the list shows', () => {
     at: '2026-12-09T10:00:00.000Z',
     unread: true,
     auto: false,
+    notice: false,
     interest: 0.8,
   })
   const r2 = shapeReply(email({ is_unread: 0, is_auto_reply: 1, ai_interest_value: null, timestamp_created: null }))
@@ -229,4 +231,12 @@ test('nameOf: the display name of "Name <address>"', () => {
   assert.equal(nameOf('"Lovelace, Ada" <ada@acme.com>'), 'Lovelace, Ada')
   assert.equal(nameOf('ada@acme.com'), '')
   assert.equal(nameOf(''), '')
+})
+
+test('isToolNotice: the exact reminder addresses only', () => {
+  assert.equal(isToolNotice({ from_address_email: 'Reminder <Reminder@Superhuman.com>' }), true)
+  assert.equal(isToolNotice({ from_address_email: 'reminders@superhuman.com' }), true)
+  assert.equal(isToolNotice({ from_address_email: 'jo@superhuman.com' }), false)
+  assert.equal(isToolNotice({ from_address_email: '"reminder@superhuman.com" <jo@acme.com>' }), false)
+  assert.equal(isToolNotice({}), false)
 })

@@ -8,7 +8,7 @@ process.env.LOGINS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64')
 const { encrypt } = await import('../lib/company-logins/crypto.js')
 const { applyExclusions } = await import('../lib/analytics/outreachControlsServer.js')
 const { syncThreads, excludeThreads, runDigests, syncOrder, BODY_RESERVE, EMAILS_CALLS_PER_RUN } = await import('../lib/analytics/outreachTriageServer.js')
-const { REASON_CONFLICT, REASON_FAILED, CLASS_ATTEMPTS_MAX } = await import('../lib/analytics/outreachTriage.js')
+const { REASON_CONFLICT, REASON_FAILED, REASON_NOTICE, isResolved, isUnread, buildDigestEmail, CLASS_ATTEMPTS_MAX } = await import('../lib/analytics/outreachTriage.js')
 const { isExcluded, splitHolding } = await import('../lib/analytics/outreachControls.js')
 
 const CO = '11111111-1111-4111-8111-111111111111'
@@ -400,4 +400,54 @@ test('excludeThreads: a bad item is reported and the others still run', async ()
   assert.match(out.results[0].error, /not found/)
   assert.equal(out.excluded, 1)
   assert.equal(out.failed, 2)
+})
+
+// --- reminders of the CEO's own mail tool ---------------------------------------------------
+
+const REMINDER = { from_address_email: 'Reminder <reminder@superhuman.com>', is_auto_reply: 0 }
+
+test('a Superhuman reminder is labelled and resolved with no AI call; a real reply then opens the thread', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test'
+  const emails = [
+    email('n1', C1, 'ann@x.co', '2026-12-09T10:00:00.000Z', "Hey Ann, I'll keep it brief", REMINDER),
+    email('r1', C1, 'bob@x.co', '2026-12-09T10:00:00.000Z', 'hm'),
+  ]
+  const log = fakeNet({ emails, ai: aiByText })
+  const svc = db()
+  await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  const row = (l) => svc.db.outreach_reply_threads.find((t) => t.lead_email === l)
+  assert.equal(log.aiCalls, 1, 'only the real reply is sent to the AI')
+  assert.equal(row('ann@x.co').class_reason, REASON_NOTICE)
+  assert.ok(isResolved(row('ann@x.co')) && !isUnread(row('ann@x.co')))
+  assert.ok(!isResolved(row('bob@x.co')))
+  assert.equal(buildDigestEmail({ rows: [row('ann@x.co')], link: 'x' }).counts.notSure, 0)
+
+  emails.push(email('r2', C1, 'ann@x.co', '2026-12-09T13:00:00.000Z', 'Happy to talk'))
+  await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T14:00:00.000Z') })
+  assert.equal(row('ann@x.co').class, 'interest')
+  assert.ok(!isResolved(row('ann@x.co')))
+})
+
+test('a reminder never replaces what the person sent, resolved or not', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test'
+  const emails = [email('r1', C1, 'ann@x.co', '2026-12-09T10:00:00.000Z', 'Happy to talk'), email('o1', C1, 'bob@x.co', '2026-12-09T10:00:00.000Z', 'Out of office', { is_auto_reply: 1 })]
+  fakeNet({ emails, ai: aiByText })
+  const svc = db()
+  await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  emails.push(email('n1', C1, 'ann@x.co', '2026-12-09T13:00:00.000Z', 'Hey Ann', REMINDER), email('n2', C1, 'bob@x.co', '2026-12-09T13:00:00.000Z', 'Hey Bob', REMINDER))
+  await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T14:00:00.000Z') })
+  assert.deepEqual(svc.db.outreach_reply_threads.map((t) => t.last_email_id).sort(), ['o1', 'r1'])
+  assert.ok(svc.db.outreach_reply_threads.every((t) => !isResolved(t)))
+})
+
+test('a waiting row whose email turns out to be a reminder is labelled when sorted, not sent to the AI', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test'
+  const id = '01a2979d-5991-74bb-a96c-a07542aa37f1'
+  const log = fakeNet({ emails: [email(id, C1, 'ann@x.co', '2026-12-09T10:00:00.000Z', 'Hey Ann', REMINDER)], ai: aiByText })
+  const svc = db({ threads: [{ ...THREAD_DEFAULTS, company_id: CO, campaign_id: C1, lead_email: 'ann@x.co', last_email_id: id, last_reply_at: '2026-12-09T10:00:00.000Z' }] })
+  await syncThreads(svc, CO, { budgetMs: 60000, now: new Date('2026-12-09T12:00:00.000Z') })
+  const row = svc.db.outreach_reply_threads[0]
+  assert.equal(log.aiCalls, 0)
+  assert.equal(row.class_reason, REASON_NOTICE)
+  assert.ok(isResolved(row))
 })
