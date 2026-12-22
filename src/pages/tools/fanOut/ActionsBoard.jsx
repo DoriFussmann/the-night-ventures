@@ -54,6 +54,7 @@ function Card({ a, working, onOpen, onMove, dragging, setDragging }) {
       <div className="flex flex-wrap items-center gap-1 px-2.5 pb-2 pt-1.5">
         {codes.map((c) => <span key={c} className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground">{c}</span>)}
         {a.spec?.brief?.id && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">Brief made</span>}
+        {a.spec?.modification?.id && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">{a.spec.modification.status === "sent" ? "Additions sent" : "Additions drafted"}</span>}
         {a.spec?.optional && !a.spec?.accepted && <span className="rounded border border-violet-300 bg-violet-50 px-1 py-px text-[10px] text-violet-900">Optional</span>}
         {["technical_fix", "agency_seo"].includes(a.type) && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">SEO agency</span>}
         {col === "done" && a.done_at && <span className="text-[10px] text-emerald-800">{day(a.done_at)}</span>}

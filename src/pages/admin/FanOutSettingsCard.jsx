@@ -17,6 +17,7 @@ const PROMPTS = [
   ["prompt_diagnose", "Diagnosis: the reasons of one rung of a persona that compare texts (one call per persona and active rung)", "{company} {persona} {prompt} {rung} {facts} {quotes} {pages} {reasons} {extra}"],
   ["prompt_actions", "Actions: words the recommendations of one Scenario that the app worked out from the diagnosis (one call per 4)", "{company} {scenario} {count} {candidates} {own_pages} {not_offered} {types}"],
   ["prompt_brief", "Actions: the brief of a new article, sent to AEO Generation (one call per article)", "{company} {action} {searches} {questions} {cited_pages} {own_page} {pillars} {types}"],
+  ["prompt_modify", "Actions: the additions to an existing article, sent to AEO Generation (one call per article)", "{company} {action} {searches} {title} {url} {sections} {article} {cited_pages} {max}"],
   ["prompt_gap", "Results (earlier Scenarios): why others are named more, what the company needs, and the actions", "{company} {runs} {named} {missed} {prompt} {pair} {rivals} {own_voice} {funnel} {searches} {pages} {ruling} {wins} {open_actions}"],
   ["prompt_takeaway", "The three-sentence takeaway", "{facts}"],
 ];

@@ -64,6 +64,8 @@ import {
   newPassId,
   setActionStatus,
   makeActionBrief,
+  makeActionAdditions,
+  keywordFigures,
 } from "./fanOut/api";
 import ScoreBlock, { DiscoveredCard, runName } from "./fanOut/Score";
 import ResultsBlock, { ActionsBlock } from "./fanOut/Results";
@@ -72,6 +74,7 @@ import CompanySearches from "./fanOut/Searches";
 import ActionsBoard from "./fanOut/ActionsBoard";
 import NamedChart from "./fanOut/NamedChart";
 import CompareBlock from "./fanOut/Compare";
+import TopKeywords from "./fanOut/TopKeywords";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
 import { buildReport, reportFileName } from "../../../lib/fan-out/report.js";
 
@@ -892,11 +895,18 @@ export default function FanOut() {
         setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its brief in AEO Generation." : `Brief made in AEO Generation, under "Fan-Out": ${made.brief?.title || ""} (${made.brief?.pillar || ""}). Read it there, complete it and write the article.${patch.top && !made.existed ? " It is marked for the top of the pipeline: that is pre-selected when you schedule it." : ""}` }));
         return;
       }
+      if (patch.modify) {
+        const made = await makeActionAdditions(companyId, id);
+        if (made.actions) setActions(made.actions);
+        const n = made.modification?.additions || 0;
+        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its additions in AEO Generation." : `${n} ${n === 1 ? "addition" : "additions"} written for "${made.modification?.title || ""}", in AEO Generation under Modifications. Read them there, change or drop any, then send them to the site.${(made.refused || []).length ? ` ${made.refused.length} more ${made.refused.length === 1 ? "was" : "were"} left out because ${made.refused.length === 1 ? "it" : "they"} would not only add.` : ""}` }));
+        return;
+      }
       const out = await setActionStatus(companyId, id, patch.status);
       if (out.actions) setActions(out.actions);
       setActionsWork((w) => ({ ...w, note: out.merged ? out.message : w.note }));
     } catch (err) {
-      throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : patch.brief ? "The brief could not be made. Try again." : "This change could not be saved. Try again.");
+      throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : patch.brief ? "The brief could not be made. Try again." : patch.modify ? "The additions could not be written. Try again." : "This change could not be saved. Try again.");
     }
   });
 
@@ -1398,6 +1408,7 @@ export default function FanOut() {
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
+                {scoredRun && scoredRun.status !== "running" && <TopKeywords run={score.runs.find((r) => r.id === pickedRun) || scoredRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
                 {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}

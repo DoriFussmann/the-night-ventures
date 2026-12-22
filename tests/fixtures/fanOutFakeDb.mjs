@@ -1,6 +1,6 @@
 // An in-memory stand-in for the Supabase client: enough of the query builder for the Fan-Out handler's tests.
 // `refuse(table, op, row)` may return an error ({ code, message }) to simulate a database constraint.
-export function fakeDb(tables, { missingChecks = false, refuse = null } = {}) {
+export function fakeDb(tables, { missingChecks = false, refuse = null, newId = null } = {}) {
   const log = []
   const from = (name) => {
     const st = { name, filters: [], op: 'select', payload: null, single: false, maybe: false, range: null, limit: null, order: [] }
@@ -25,7 +25,7 @@ export function fakeDb(tables, { missingChecks = false, refuse = null } = {}) {
         }
       }
       if (st.op === 'insert' || st.op === 'upsert') {
-        const list = (Array.isArray(st.payload) ? st.payload : [st.payload]).map((r) => ({ id: r.id || `${name}-${rows().length + 1}`, created_at: new Date().toISOString(), ...r }))
+        const list = (Array.isArray(st.payload) ? st.payload : [st.payload]).map((r) => ({ id: r.id || (newId ? newId(name) : `${name}-${rows().length + 1}`), created_at: new Date().toISOString(), ...r }))
         for (const r of list) {
           const at = st.op === 'upsert' ? rows().findIndex((x) => (st.conflict || ['id']).every((c) => x[c] === r[c])) : -1
           if (at >= 0) rows()[at] = { ...rows()[at], ...r }
