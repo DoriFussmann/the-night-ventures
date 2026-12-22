@@ -8,6 +8,7 @@ import BriefCard from "./aeoGeneration/BriefCard";
 import SchedulePanel from "./aeoGeneration/SchedulePanel";
 import MonthPlanPanel from "./aeoGeneration/MonthPlanPanel";
 import HotTakesPanel from "./aeoGeneration/HotTakesPanel";
+import ModificationsPanel from "./aeoGeneration/ModificationsPanel";
 import { loadCompanyName, loadHotTakes } from "./aeoGeneration/hotTakes";
 import {
   approveBrief,
@@ -350,6 +351,8 @@ export default function AeoGeneration() {
           />
 
           <HotTakesPanel companyId={companyId} bank={bank} onReload={reloadBank} onError={setError} />
+
+          <ModificationsPanel companyId={companyId} onError={setError} onNote={setNote} />
 
           <section className="space-y-3 rounded-lg border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

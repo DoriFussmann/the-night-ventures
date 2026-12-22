@@ -58,6 +58,15 @@ export const setActionStatus = (companyId, actionId, status) => post("action_sta
 /** An action "write a new article" as a draft brief in AEO Generation (asked twice, the same brief). Answers the brief and the company's list. */
 export const makeActionBrief = (companyId, actionId, top = false) => post("action_brief", companyId, { actionId, top: Boolean(top) });
 
+/** An action "upgrade an existing article" as draft additions in AEO Generation (asked twice, the same draft). Answers the modification and the company's list. */
+export const makeActionAdditions = (companyId, actionId) => post("action_modify", companyId, { actionId });
+/** A draft of additions sent to the site as a pull request (never merged here). */
+export const sendModification = (companyId, modificationId) => post("modification_send", companyId, { modificationId });
+/** A draft of additions set aside; its action can be sent again. */
+export const discardModification = (companyId, modificationId) => post("modification_discard", companyId, { modificationId });
+/** Google's volume, difficulty, CPC and intent for the top keywords of a Run: kept ones, or one paid lookup (`again` pays for a new one). */
+export const keywordFigures = (companyId, scenarioRunId, again = false) => post("keywords", companyId, { scenarioRunId, again: Boolean(again) });
+
 /** The engine's admin settings: the defaults with what was saved on top. */
 export async function loadEngineSettings() {
   const res = await supabase.from("fo_settings").select("values").eq("id", "global").maybeSingle();

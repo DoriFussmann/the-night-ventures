@@ -10,6 +10,9 @@ import { ISSUES } from "../../../../lib/fan-out/recommend.js";
 import { PERSONA_SETS, STYLE_BY_KEY } from "../../../../lib/fan-out/core.js";
 import { ACTION_KINDS, OTHERS_FACTS_NOTE, actionCodes, actionsFromResult, evidenceLine, isNewAction } from "../../../../lib/fan-out/actions.js";
 import ActionsBoard from "./ActionsBoard";
+import CopyDownload from "./CopyDownload";
+import { actionFileName, actionMarkdown } from "../../../../lib/fan-out/report.js";
+import { modifiable } from "../../../../lib/fan-out/modify.js";
 
 const TONE = {
   none: "border-border bg-muted text-muted-foreground",
@@ -612,6 +615,7 @@ export function EarlierRow({ a, working, onChange, startOpen = false, hideStatus
           {(a.cover || []).length > 0 && <Line label="What to cover" by="ai"><ul className="list-disc space-y-0.5 pl-4">{a.cover.map((l) => <li key={l}>{l}</li>)}</ul></Line>}
           {(a.searches || []).length > 0 && <Line label="Searches it answers"><ul className="space-y-0.5 font-mono text-[11px]">{a.searches.map((q) => <li key={q}>{q}</li>)}</ul></Line>}
           <Line label="From"><ul className="space-y-0.5">{(a.evidence || []).map((e, i) => <li key={`${e.result_id}-${i}`}>{e.code} · {e.prompt} <span className="text-muted-foreground">· you were named in {e.named} answers · {day(e.at)}</span></li>)}</ul></Line>
+          <div className="flex flex-wrap items-center gap-2 py-1.5"><CopyDownload filename={actionFileName(a)} content={() => actionMarkdown(a)} /></div>
         </div>
       )}
     </li>
@@ -691,6 +695,28 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
           </Line>
           {(spec.quotes || []).length > 0 && <Quotes label="ChatGPT's words" quotes={spec.quotes} />}
           {ai && <p className="py-1.5 text-muted-foreground">{OTHERS_FACTS_NOTE}</p>}
+          {a.type === "upgrade_article" && (
+            <div className="flex flex-wrap items-center gap-2 py-1.5">
+              {spec.modification?.id ? (
+                <>
+                  <span className="text-foreground">
+                    {spec.modification.status === "sent" ? "Additions sent to the site" : `${spec.modification.additions || ""} ${spec.modification.additions === 1 ? "addition" : "additions"} in AEO Generation, in draft`}
+                  </span>
+                  {spec.modification.status === "sent" && spec.modification.pr_url && link({ url: spec.modification.pr_url, title: "Open the pull request" })}
+                  <Link className="underline underline-offset-2 hover:text-foreground" to={`/company/${companyId}/aeo-generation#modifications`}>Open AEO Generation</Link>
+                </>
+              ) : a.status === "open" && !modifiable(a) ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { modify: true })}>
+                    {working ? "Working…" : "Make the additions in AEO Generation"}
+                  </Button>
+                  <span className="basis-full text-muted-foreground">Reads the live article and writes what to add: sections, a table, questions and answers or a line, each with its place. Nothing of the article is rewritten or removed. Takes about a minute. You read the additions there, change or drop any, then send them to the site as a pull request.</span>
+                </>
+              ) : a.status === "open" ? (
+                <span className="text-muted-foreground">{modifiable(a)}</span>
+              ) : null}
+            </div>
+          )}
           {a.type === "new_article" && (
             <div className="flex flex-wrap items-center gap-2 py-1.5">
               {spec.brief?.id ? (
@@ -713,6 +739,10 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
               ) : null}
             </div>
           )}
+          <div className="flex flex-wrap items-center gap-2 py-1.5">
+            <CopyDownload filename={actionFileName(a)} content={() => actionMarkdown(a)} />
+            <span className="text-muted-foreground">Everything in this recommendation, as Markdown.</span>
+          </div>
         </div>
       )}
     </li>

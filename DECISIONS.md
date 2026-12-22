@@ -271,3 +271,14 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 
 ## 2026-12-21 · Outreach replies: the CEO's own Superhuman reminders (CEO request)
 - **Recognized by the exact sender address, before the AI**, labelled "Not a reply" and filed under Resolved. Why: the AI saw only the text (the CEO's own pitch) and guessed "competitor". Rejected: matching the wording (a real reply can quote it); the whole superhuman.com domain (a lead could work there); hiding them (Instantly may have stopped those leads' follow-ups, so they stay visible).
+
+## 2026-12-21 · Fan-Out: "upgrade an existing article" goes to AEO Generation as additions; top keywords; copy and download (CEO: the three asks, volume data yes, no before/after, no pipeline slot; Claude: the rest)
+- **Decided (CEO):** a modification moves from Fan-Out to AEO Generation in clicks, like a new article; it adds and does not replace or remove; it does not go through the daily pipeline (sent when ready); the top 10 keywords carry Google volume and the rest, downloadable; every recommendation has Copy and Download .md.
+- **Decided (Claude):**
+  - **Add-only by construction:** the AI returns blocks with a place, never the article; the app inserts them and checks every original line survives. The alternative (the AI returns the revised article, checked sentence by sentence, as Article Updates' wordsmithing does) was rejected: it cannot be proven that nothing changed.
+  - **A pull request, not a merge:** re-piped from Article Updates, whose rule is that changes to live articles never merge straight to the live branch (`MERGE_VIA_API = false`). Nothing under `lib/publish-to-site/**` or `wire-internal-links/github.js` changed.
+  - **Re-validated on send:** the row is writable from the browser (no roles in TNV), so the server trusts none of it: the path must be an article file, the slug must match, every addition is checked again against the article as it is on the site at that moment.
+  - **Only low-risk pages get the button** (the rule of 2026-12-17 already turns the others into a new article).
+  - **Keywords ranked by the gap in ChatGPT** (answers with no page of the company), not by Google volume: volume is a column. A long search often has no volume, so up to three wordings are looked up and the best is shown, named.
+- **Declined (CEO):** before/after per modification on the next Run.
+- **Review (Opus, independent):** one blocker (a fence closed by another character passed the check) and ten should-fix items (raw HTML, link definitions, marker blocks above a heading, the publisher's `# ` guard rewriting after the check, a browser-set path, a second pull request after a failed write, rows stuck in sending, a stale row sent, a lost link); all fixed before merge, each with a test.
