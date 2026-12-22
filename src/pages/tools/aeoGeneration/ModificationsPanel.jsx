@@ -133,12 +133,12 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
             )}
             <Button type="button" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setPreview((v) => !v)}>{preview ? "Hide the preview" : "Preview the article"}</Button>
             <CopyDownload filename={`additions-${row.slug}.md`} content={() => modificationMarkdown({ ...row, additions: adds })} disabled={Boolean(busy)} />
-            {(draft || stuck) && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={Boolean(busy)} onClick={discard}>Discard</button>}
+            {(draft || stuck || waiting) && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={Boolean(busy)} onClick={discard}>Discard</button>}
           </div>
-          {stuck && <p className="text-amber-900">Sending did not finish. Check the site&apos;s pull requests on GitHub first: if one was opened for this article, merge or close it there. Then discard these and make the additions again from Fan-Out.</p>}
+          {stuck && <p className="text-amber-900">Publishing did not finish. Open the article on the site first: the additions may already be live. If they are, discard these; if not, discard these and make the additions again from Fan-Out.</p>}
           {draft && <p className="text-muted-foreground">Publish to the site puts only these additions and today&apos;s updated date on the site&apos;s live branch; the site rebuilds in a few minutes. It is not scheduled and takes no place in the pipeline. The article is read again from the site at that moment; if it changed under an addition, nothing is published and you are told which.</p>}
-          {waiting && <p className="text-amber-900">These additions are on GitHub as a pull request and are not live. Publish now merges them into the site&apos;s live branch.{row.source?.publish_error ? ` GitHub said: ${row.source.publish_error}` : ""}</p>}
-          {published && <p className="text-muted-foreground">On the site&apos;s live branch since {day(row.source.published_at)}. The preview below shows the article as it was published.</p>}
+          {waiting && <p className="text-amber-900">These additions are on GitHub as a pull request and are not live. Publish now merges them into the site&apos;s live branch. If they are no longer wanted, or GitHub keeps refusing, discard them and make new ones from Fan-Out.{row.source?.publish_error ? ` GitHub said: ${row.source.publish_error}` : ""}</p>}
+          {published && <p className="text-muted-foreground">On the site&apos;s live branch since {day(row.source.published_at)}. The preview shows the article as it was when these were written, with the additions.</p>}
           {preview && <Preview body={row.base_body} additions={adds} />}
         </div>
       )}
