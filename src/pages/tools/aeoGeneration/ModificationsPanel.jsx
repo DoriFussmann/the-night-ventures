@@ -32,6 +32,8 @@ function Preview({ body, additions }) {
 
 export function ModificationCard({ companyId, row, onChanged, onError, startOpen }) {
   const draft = row.status === "draft";
+  // A send that never finished: after ten minutes the row may be discarded.
+  const stuck = row.status === "sending" && Date.now() - new Date(row.updated_at || 0).getTime() > 10 * 60 * 1000;
   const [open, setOpen] = useState(startOpen);
   const [adds, setAdds] = useState(row.additions || []);
   const [dirty, setDirty] = useState(false);
@@ -118,8 +120,9 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
             )}
             <Button type="button" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setPreview((v) => !v)}>{preview ? "Hide the preview" : "Preview the article"}</Button>
             <CopyDownload filename={`additions-${row.slug}.md`} content={() => modificationMarkdown({ ...row, additions: adds })} disabled={Boolean(busy)} />
-            {draft && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={Boolean(busy)} onClick={discard}>Discard</button>}
+            {(draft || stuck) && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={Boolean(busy)} onClick={discard}>Discard</button>}
           </div>
+          {stuck && <p className="text-amber-900">Sending did not finish. Check the site&apos;s pull requests on GitHub first: if one was opened for this article, merge or close it there. Then discard these and make the additions again from Fan-Out.</p>}
           {draft && <p className="text-muted-foreground">Send to the site opens a pull request on the site&apos;s repository with only these additions and today&apos;s updated date. It is not scheduled and takes no place in the pipeline: it goes live when the pull request is merged. The article is read again from the site at that moment; if it changed under an addition, nothing is sent and you are told which.</p>}
           {preview && <Preview body={row.base_body} additions={adds} />}
         </div>
@@ -146,7 +149,9 @@ export default function ModificationsPanel({ companyId, onError = () => {}, onNo
     }
   }, [companyId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { reload(); }, [reload]);
-  useEffect(() => { if (here && state.rows && ref.current) ref.current.scrollIntoView({ block: "start" }); }, [here, state.rows]);
+  // Arriving from Fan-Out (#modifications): scrolled to once, not again after every save.
+  const scrolled = useRef(false);
+  useEffect(() => { if (here && state.rows && ref.current && !scrolled.current) { scrolled.current = true; ref.current.scrollIntoView({ block: "start" }); } }, [here, state.rows]);
   if (state.missing || !state.rows) return null;
   const drafts = state.rows.filter((r) => r.status !== "sent");
   const sent = state.rows.filter((r) => r.status === "sent");

@@ -44,7 +44,7 @@ const add = (o) => ({ kind: 'line', place: 'section', anchor: 'How to build the 
 test('the outline: ## sections outside code fences, the protected ones, and the anchors the AI may name', () => {
   const o = outlineOf(BODY)
   assert.deepEqual(o.sections.map((s) => [s.heading, s.protected]), [['The Short Answer', false], ['How to build the list', false], ['Where Things Stand', true], ['Key Takeaways', true]])
-  assert.deepEqual(anchorsOf(BODY), ['The Short Answer', 'How to build the list'])
+  assert.deepEqual(anchorsOf(BODY), ['- The Short Answer', '- How to build the list'])
   assert.equal(o.lines[o.intro.end], 'Raising a seed round takes longer than founders plan for.')
   // A section's end is its last line with text: the closing fence here, not the blank line after it.
   assert.equal(o.lines[o.sections[1].end], '```')
@@ -60,10 +60,10 @@ test('one addition: what is refused before it is ever placed', () => {
   assert.match(why({ markdown: 'a\n---\nb' }), /"---"/)
   assert.match(why({ markdown: 'x <!-- CMS-INTERNAL --> y' }), /comment/)
   assert.match(why({ markdown: 'x <script>alert(1)</script>' }), /HTML/)
-  assert.match(why({ markdown: '[x](javascript:alert(1))' }), /HTML/)
+  assert.match(why({ markdown: '[x](javascript:alert(1))' }), /not a web address/)
   assert.match(why({ markdown: 'import X from "y"' }), /code/)
   assert.match(why({ kind: 'table', markdown: 'no table here' }), /table/)
-  assert.match(why({ place: 'new_section', heading: '' }), /no heading/)
+  assert.match(why({ kind: 'section', place: 'new_section', heading: '' }), /no heading/)
   assert.match(why({ place: 'section', anchor: '' }), /which section/)
   assert.match(why({ kind: 'section', place: 'intro' }), /Only a line/)
   assert.match(why({ markdown: 'x'.repeat(700) }), /at most 600/)
@@ -338,4 +338,102 @@ test('modification_discard: the draft is set aside and the action can be sent ag
   assert.deepEqual([again.existed, s.db.tables.aeo_modifications.length, s.calls.ask.length], [false, 2, 2])
   // Another company's id finds nothing.
   await assert.rejects(modificationDiscard(s.db, randomUUID(), { modificationId: again.modification.id }), /no longer exist/)
+})
+
+/* ---------- from the review of 2026-12-21: ways the add-only rule could be bent ---------- */
+
+test('code fences: a fence closes only on its own character, as long, with nothing after it', () => {
+  const why = (markdown) => checkAddition(add({ kind: 'section', markdown })).reason || ''
+  for (const md of ['```\ncode\n~~~', '````\ncode\n```', '```\ncode\n```js', '~~~\ncode']) assert.match(why(md), /fence/, md)
+  for (const md of ['```js\ncode\n```', '~~~\n```\n~~~', '````\n```\n````']) assert.equal(why(md), '', md)
+  // In the article too: a "## " inside a block closed by another character is not a section, the one after it is.
+  const o = outlineOf('```\n~~~\n## X\ncode\n```\n\n## B\n\nText.')
+  assert.deepEqual(o.sections.map((s) => s.heading), ['B'])
+  // A section that ends inside an open code block takes nothing.
+  assert.match(applyAdditions('## A\n\nText.\n\n```\nopen code', [add({ id: 'x', anchor: 'A' })]).refused[0].reason, /code block/)
+})
+
+test('no HTML, no link that is not a web address, no link definition, no underline that makes a heading', () => {
+  const why = (markdown, o = {}) => checkAddition(add({ kind: 'section', markdown, ...o })).reason || ''
+  for (const md of ['<pre>', 'x <textarea>', '<?php', '<![CDATA[', '<details>\nopen', '<base href="https://evil.example">', '</div>', '<https://x.example>']) assert.match(why(md), /HTML|comment/, md)
+  for (const md of ['[x](java&#115;cript:alert(1))', '[x](data:text/html,hi)', '[x](<javascript:alert(1)>)', '[x]( vbscript:x)']) assert.match(why(md), /link|HTML/, md)
+  assert.match(why('[guide]: https://evil.example'), /link definition/)
+  assert.match(why('[^1]: a footnote'), /link definition/)
+  for (const md of ['Title\n----', 'Title\n====', '  ## sneaky', 'a\n***\nb', '# one']) assert.notEqual(why(md), '', md)
+  assert.match(why('    indented first line'), /indented/)
+  // Plain text that only looks like it is still fine.
+  for (const md of ['The base case is one = 1 seat, and 3 < 5.', 'See [the guide](https://x.example/a) or [this](/articles/b/) or [mail](mailto:a@b.co).', '- one\n- two', '| a | b |\n| --- | --- |\n| 1 | 2 |', 'Use `<div>` sparingly? No: inline code is text.'.replace('`<div>`', 'a div')]) assert.equal(why(md), '', md)
+  // The heading of a new section is checked like the text.
+  for (const heading of ['Hi <script>alert(1)</script>', 'Hi <!-- x', 'A\nB', 'With `code`', '[x](javascript:1)']) assert.notEqual(checkAddition(add({ kind: 'section', place: 'new_section', heading, markdown: 'Text.' })).reason || '', '', heading)
+})
+
+test('nothing lands inside a block another tool maintains, wherever its markers sit', () => {
+  const above = 'Intro.\n\n<!-- WHERE-THINGS-STAND:START -->\n## Where Things Stand\n\nAs of now.\n<!-- WHERE-THINGS-STAND:END -->\n\n## Key Takeaways\n\n- One.'
+  const made = applyAdditions(above, [add({ id: 'i', place: 'intro', anchor: '', markdown: 'An intro line.' }), add({ id: 'n', kind: 'section', place: 'new_section', anchor: '', heading: 'New', markdown: 'Text.' })])
+  assert.deepEqual(made.refused, [])
+  const lines = made.body.split('\n')
+  const start = lines.indexOf('<!-- WHERE-THINGS-STAND:START -->')
+  assert.ok(lines.indexOf('An intro line.') < start && lines.indexOf('## New') < start && lines.indexOf('## New') > 0)
+  assert.ok(addOnly(above, made.body))
+  // Two headings inside one block: neither is a place.
+  const two = '## A\n\nText.\n\n<!-- CMS-INTERNAL:START -->\n## B\n\nx\n\n## C\n\ny\n<!-- CMS-INTERNAL:END -->'
+  assert.deepEqual(outlineOf(two).sections.map((s) => [s.heading, s.protected]), [['A', false], ['B', true], ['C', true]])
+  // "The Key Takeaways:" is the protected section too; a part (###) of a protected section is protected with it.
+  assert.deepEqual(outlineOf('## The Key Takeaways:\n\n### Part\n\nx').sections.map((s) => s.protected), [true, true])
+})
+
+test('places: a part (###) of a section, a heading used twice, a list under a list', () => {
+  const body = '## Services\n\nThree services.\n\n### Rupert\n\nWrites the emails.\n\n### OpenVC\n\nA database.\n\n## Fees\n\n- Setup fee\n- Monthly fee\n\n## Fees\n\nAgain.'
+  const made = applyAdditions(body, [add({ id: 'p', anchor: 'rupert', markdown: 'Rupert also researches investors.' })])
+  const lines = made.body.split('\n')
+  assert.ok(lines.indexOf('Rupert also researches investors.') > lines.indexOf('Writes the emails.') && lines.indexOf('Rupert also researches investors.') < lines.indexOf('### OpenVC'))
+  assert.match(applyAdditions(body, [add({ id: 'd', anchor: 'Fees' })]).refused[0].reason, /more than one section "Fees"/)
+  assert.match(applyAdditions(body, [add({ id: 'h3', kind: 'section', place: 'new_section', anchor: 'Rupert', heading: 'New', markdown: 'x y z' })]).refused[0].reason, /no ## section/)
+  const lists = '## Fees\n\n- Setup fee\n- Monthly fee\n\n## Next\n\nText.'
+  assert.match(applyAdditions(lists, [add({ id: 'l', anchor: 'Fees', markdown: '- A third fee' })]).refused[0].reason, /list/)
+  assert.deepEqual(applyAdditions(lists, [add({ id: 'l', anchor: 'Fees', markdown: 'Other fees:\n\n- A third fee' })]).refused, [])
+})
+
+test('the file: Windows line endings are refused rather than rewritten', () => {
+  assert.match(modifiedFile(RAW.replace(/\n/g, '\r\n'), BODY.replace(/\n/g, '\r\n'), [add({})]).error, /line endings/)
+})
+
+test('modification_send: only an article file is ever read or written; the row as claimed is what is sent; a # heading in the text stops it', async () => {
+  // A path edited in the browser to another file of the repository.
+  const s = seed()
+  const made = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
+  s.db.tables.aeo_modifications[0].path = 'site/src/content/pages/about.md'
+  const elsewhere = { ...s.deps, site: async () => ({ ...(await s.deps.site()), load: async (slug, path) => ({ ...parseArticleMarkdown(RAW, 'x.md'), path, sha: 's' }) }) }
+  await assert.rejects(modificationSend(s.db, s.co, { modificationId: made.modification.id }, elsewhere), /not this article/)
+  assert.deepEqual([s.calls.send.length, s.db.tables.aeo_modifications[0].status], [0, 'draft'])
+  // The publisher's heading guard would rewrite this article's own text.
+  const h = seed({ article: { slug: 'how-to-find-seed-investors', path: 'site/src/content/articles/how-to-find-seed-investors.md', sha: 's', raw: RAW.replace('## How to build the list', '# A stray title\n\n## How to build the list') } })
+  const hm = await actionModify(h.db, h.co, { actionId: action.id }, h.deps)
+  await assert.rejects(modificationSend(h.db, h.co, { modificationId: hm.modification.id }, h.deps), /"# " heading/)
+  assert.equal(h.calls.send.length, 0)
+})
+
+test('modification_send: once the pull request is open the row is never a draft again; a send that died can be discarded later', async () => {
+  const s = seed()
+  const made = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
+  const id = made.modification.id
+  // The database refuses to record "sent".
+  const real = s.db.from
+  s.db.from = (name) => { const q = real(name); const upd = q.update; q.update = (p) => (name === 'aeo_modifications' && p.status === 'sent' ? { eq() { return this }, select: async () => ({ data: null, error: { message: 'down' } }) } : upd(p)); return q }
+  await assert.rejects(modificationSend(s.db, s.co, { modificationId: id }, s.deps), (e) => /was opened \(https:\/\/github.com\/o\/r\/pull\/7\)/.test(e.message))
+  s.db.from = real
+  assert.deepEqual([s.db.tables.aeo_modifications[0].status, s.calls.send.length], ['sending', 1])
+  await assert.rejects(modificationSend(s.db, s.co, { modificationId: id }, s.deps), /being sent/)
+  assert.equal(s.calls.send.length, 1)
+  await assert.rejects(modificationDiscard(s.db, s.co, { modificationId: id }), /being sent/)
+  s.db.tables.aeo_modifications[0].updated_at = new Date(Date.now() - 11 * 60 * 1000).toISOString()
+  assert.equal((await modificationDiscard(s.db, s.co, { modificationId: id })).modification.status, 'discarded')
+})
+
+test('action_modify: a link lost on the action is written again', async () => {
+  const s = seed()
+  const made = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
+  delete s.db.tables.fo_actions[0].spec.modification
+  const again = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
+  assert.deepEqual([again.existed, s.db.tables.fo_actions[0].spec.modification.id], [true, made.modification.id])
 })
