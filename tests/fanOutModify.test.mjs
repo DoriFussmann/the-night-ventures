@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { fakeDb } from './fixtures/fanOutFakeDb.mjs'
 import { DEFAULT_SETTINGS, PROMPT_KEYS, mergeSettings, placeholders } from '../lib/fan-out/core.js'
 import { MAX_ADDITIONS, addOnly, additionsBranchName, anchorsOf, applyAdditions, buildModifyPrompt, checkAddition, modifiable, modificationMarkdown, modifiedFile, outlineOf, parseModify, placeLine, slugOfUrl } from '../lib/fan-out/modify.js'
-import { actionModify, modificationDiscard, modificationSend } from '../lib/fan-out/modifyServer.js'
+import { actionModify, modificationDiscard, modificationPublish, modificationSend } from '../lib/fan-out/modifyServer.js'
 import { mergeFresh } from '../lib/fan-out/actions.js'
 import { bumpUpdatedDate } from '../lib/article-updates/wts.js'
 import { parseArticleMarkdown } from '../lib/wire-internal-links/plan.js'
@@ -217,12 +217,15 @@ function seed({ act = action, article = { slug: 'how-to-find-seed-investors', pa
     aeo_modifications: [],
     pt_brands: [{ id: randomUUID(), company_id: co, name: 'Rupert', domains: ['rupert.localhost'], is_own: true }],
   }, { newId: () => randomUUID() })
-  const calls = { ask: [], read: [], load: [], send: [] }
+  const calls = { ask: [], read: [], load: [], send: [], merge: [], close: [] }
   const live = { ...article }
   const site = {
     load: async (slug, path) => { calls.load.push([slug, path || '']); return live.raw && slug === live.slug ? { ...parseArticleMarkdown(live.raw, live.path), path: live.path, sha: live.sha } : null },
     contract: async () => contract,
-    send: async (file, o) => { calls.send.push({ file, ...o }); return { branch: o.branch, url: 'https://github.com/o/r/pull/7' } },
+    send: async (file, o) => { calls.send.push({ file, ...o }); return { branch: o.branch, url: 'https://github.com/o/r/pull/7', merged: true, sha: 'abc123' } },
+    state: async () => live.prState || 'open',
+    merge: async (branch, path) => { calls.merge.push([branch, path]); return { sha: 'def456' } },
+    close: async (branch) => { calls.close.push(branch) },
   }
   const deps = {
     ask: async (prompt) => { calls.ask.push(prompt); return { text: aiReply } },
@@ -273,6 +276,8 @@ test('modification_send: the live article read again, only additions in the file
   row.additions[1].on = false
   const out = await modificationSend(s.db, s.co, { modificationId: made.modification.id }, s.deps)
   assert.deepEqual([out.modification.status, out.modification.pr_url, out.existed], ['sent', 'https://github.com/o/r/pull/7', false])
+  // Published: merged into the live branch, recorded on the row and on the action.
+  assert.deepEqual([out.published, Boolean(out.modification.source.published_at), out.modification.source.commit, s.db.tables.fo_actions[0].spec.modification.published], [true, true, 'abc123', true])
   assert.equal(s.calls.send.length, 1)
   const sent = s.calls.send[0]
   assert.equal(sent.file.path, 'site/src/content/articles/how-to-find-seed-investors.md')
@@ -288,7 +293,7 @@ test('modification_send: the live article read again, only additions in the file
   // Sent twice: the same pull request, nothing sent again.
   const twice = await modificationSend(s.db, s.co, { modificationId: made.modification.id }, s.deps)
   assert.deepEqual([twice.existed, s.calls.send.length], [true, 1])
-  await assert.rejects(modificationDiscard(s.db, s.co, { modificationId: made.modification.id }), /close the pull request/)
+  await assert.rejects(modificationDiscard(s.db, s.co, { modificationId: made.modification.id }, s.deps), /are published/)
 })
 
 test('modification_send sends nothing when the article changed under an addition, the site refuses, or all is off; the draft stays a draft', async () => {
@@ -322,7 +327,7 @@ test('modification_send sends nothing when the article changed under an addition
   const g = seed()
   const gm = await actionModify(g.db, g.co, { actionId: action.id }, g.deps)
   const broken = { ...g.deps, site: async () => ({ ...(await g.deps.site()), send: async () => { throw new Error('Reference already exists') } }) }
-  await assert.rejects(modificationSend(g.db, g.co, { modificationId: gm.modification.id }, broken), (err) => /could not be opened: Reference already exists/.test(err.message) && err.status === 502)
+  await assert.rejects(modificationSend(g.db, g.co, { modificationId: gm.modification.id }, broken), (err) => /could not be published: Reference already exists/.test(err.message) && err.status === 502)
   assert.equal(g.db.tables.aeo_modifications[0].status, 'draft')
   assert.equal((await modificationSend(g.db, g.co, { modificationId: gm.modification.id }, g.deps)).modification.status, 'sent')
 })
@@ -420,7 +425,7 @@ test('modification_send: once the pull request is open the row is never a draft 
   // The database refuses to record "sent".
   const real = s.db.from
   s.db.from = (name) => { const q = real(name); const upd = q.update; q.update = (p) => (name === 'aeo_modifications' && p.status === 'sent' ? { eq() { return this }, select: async () => ({ data: null, error: { message: 'down' } }) } : upd(p)); return q }
-  await assert.rejects(modificationSend(s.db, s.co, { modificationId: id }, s.deps), (e) => /was opened \(https:\/\/github.com\/o\/r\/pull\/7\)/.test(e.message))
+  await assert.rejects(modificationSend(s.db, s.co, { modificationId: id }, s.deps), (e) => /were published \(https:\/\/github.com\/o\/r\/pull\/7\) but could not be recorded/.test(e.message))
   s.db.from = real
   assert.deepEqual([s.db.tables.aeo_modifications[0].status, s.calls.send.length], ['sending', 1])
   await assert.rejects(modificationSend(s.db, s.co, { modificationId: id }, s.deps), /being sent/)
@@ -436,4 +441,67 @@ test('action_modify: a link lost on the action is written again', async () => {
   delete s.db.tables.fo_actions[0].spec.modification
   const again = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
   assert.deepEqual([again.existed, s.db.tables.fo_actions[0].spec.modification.id], [true, made.modification.id])
+})
+
+test('publishing is direct; when GitHub refuses the merge the change waits as a pull request and can be published later from TNV', async () => {
+  const s = seed()
+  const made = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
+  const id = made.modification.id
+  const refused = { ...s.deps, site: async () => ({ ...(await s.deps.site()), send: async (file, o) => ({ branch: 'additions/2026-12-22-133554-how-to-find-seed-investors', url: 'https://github.com/o/r/pull/9', merged: false, error: 'Merge conflict' }) }) }
+  const out = await modificationSend(s.db, s.co, { modificationId: id }, refused)
+  assert.deepEqual([out.published, out.modification.status, out.modification.source.published_at, out.modification.source.publish_error], [false, 'sent', undefined, 'Merge conflict'])
+  assert.match(out.note, /did not accept the merge \(Merge conflict\)/)
+  assert.equal(s.db.tables.fo_actions[0].spec.modification.published, false)
+  // Published later: the branch is merged, only for this article's own file.
+  const pub = await modificationPublish(s.db, s.co, { modificationId: id }, s.deps)
+  assert.deepEqual([pub.published, pub.modification.source.commit, pub.modification.source.publish_error, s.db.tables.fo_actions[0].spec.modification.published], [true, 'def456', undefined, true])
+  assert.deepEqual(s.calls.merge, [['additions/2026-12-22-133554-how-to-find-seed-investors', 'site/src/content/articles/how-to-find-seed-investors.md']])
+  // Asked again: nothing is merged twice.
+  assert.deepEqual([(await modificationPublish(s.db, s.co, { modificationId: id }, s.deps)).existed, s.calls.merge.length], [true, 1])
+})
+
+test('modification_publish: merged on GitHub meanwhile is only recorded; closed, a foreign branch or path, or a draft are refused', async () => {
+  const start = async () => { const s = seed(); const m = await actionModify(s.db, s.co, { actionId: action.id }, s.deps); const row = s.db.tables.aeo_modifications[0]; Object.assign(row, { status: 'sent', branch: 'additions/2026-12-22-133554-how-to-find-seed-investors', pr_url: 'https://github.com/o/r/pull/9' }); return { s, id: m.modification.id, row } }
+  const a = await start()
+  a.s.live.prState = 'merged'
+  assert.deepEqual([(await modificationPublish(a.s.db, a.s.co, { modificationId: a.id }, a.s.deps)).published, a.s.calls.merge.length], [true, 0])
+  const b = await start()
+  b.s.live.prState = 'closed'
+  await assert.rejects(modificationPublish(b.s.db, b.s.co, { modificationId: b.id }, b.s.deps), /closed on GitHub/)
+  for (const patch of [{ branch: 'main' }, { branch: 'additions/2026-12-22-133554-another-article' }, { branch: 'publish/2026-12-22-1335' }, { path: 'site/src/content/pages/about.md' }]) {
+    const c = await start()
+    Object.assign(c.row, patch)
+    await assert.rejects(modificationPublish(c.s.db, c.s.co, { modificationId: c.id }, c.s.deps), /Open the pull request on GitHub instead/)
+    assert.equal(c.s.calls.merge.length, 0)
+  }
+  const d = await start()
+  d.row.status = 'draft'
+  await assert.rejects(modificationPublish(d.s.db, d.s.co, { modificationId: d.id }, d.s.deps), /Only additions that were sent/)
+  const e = await start()
+  await assert.rejects(modificationPublish(e.s.db, e.s.co, { modificationId: e.id }, { ...e.s.deps, site: async () => ({ ...(await e.s.deps.site()), merge: async () => { throw new Error('Base branch was modified') } }) }), /could not be published: Base branch was modified/)
+  assert.equal(e.row.source.published_at, undefined)
+})
+
+test('review of 2026-12-22: long and underscore slugs publish; waiting additions can be discarded; a rewritten link keeps "published"', async () => {
+  // The branch name carries the slug cut and cleaned: the check uses the same form.
+  const slug = `a_${'b'.repeat(70)}`
+  const s = seed()
+  const made = await actionModify(s.db, s.co, { actionId: action.id }, s.deps)
+  const row = s.db.tables.aeo_modifications[0]
+  Object.assign(row, { status: 'sent', slug, path: `site/src/content/articles/${slug}.md`, branch: `additions/2026-12-22-133554-a${'b'.repeat(59)}`, pr_url: '' })
+  assert.equal((await modificationPublish(s.db, s.co, { modificationId: made.modification.id }, s.deps)).published, true)
+  // Waiting additions are discarded with their pull request, and the action is free again.
+  const w = seed()
+  const wm = await actionModify(w.db, w.co, { actionId: action.id }, w.deps)
+  Object.assign(w.db.tables.aeo_modifications[0], { status: 'sent', branch: 'additions/2026-12-22-133554-how-to-find-seed-investors' })
+  assert.equal((await modificationDiscard(w.db, w.co, { modificationId: wm.modification.id }, w.deps)).modification.status, 'discarded')
+  assert.deepEqual([w.calls.close, w.db.tables.fo_actions[0].spec.modification], [['additions/2026-12-22-133554-how-to-find-seed-investors'], undefined])
+  assert.equal((await actionModify(w.db, w.co, { actionId: action.id }, w.deps)).existed, false)
+  // A link lost after publishing comes back as published.
+  const p = seed()
+  const pm = await actionModify(p.db, p.co, { actionId: action.id }, p.deps)
+  await modificationSend(p.db, p.co, { modificationId: pm.modification.id }, p.deps)
+  p.db.tables.fo_actions[0].spec.modification = { id: pm.modification.id, status: 'sent' }
+  await actionModify(p.db, p.co, { actionId: action.id }, p.deps)
+  assert.equal(p.db.tables.fo_actions[0].spec.modification.published, true)
 })

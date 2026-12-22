@@ -282,3 +282,8 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
   - **Keywords ranked by the gap in ChatGPT** (answers with no page of the company), not by Google volume: volume is a column. A long search often has no volume, so up to three wordings are looked up and the best is shown, named.
 - **Declined (CEO):** before/after per modification on the next Run.
 - **Review (Opus, independent):** one blocker (a fence closed by another character passed the check) and ten should-fix items (raw HTML, link definitions, marker blocks above a heading, the publisher's `# ` guard rewriting after the check, a browser-set path, a second pull request after a failed write, rows stuck in sending, a stale row sent, a lost link); all fixed before merge, each with a test.
+
+## 2026-12-22 · Fan-Out additions publish straight from TNV (CEO)
+- **Decided (CEO):** "Publish to the site" merges and publishes; no step on GitHub. Replaces the pull-request-only send of 2026-12-21.
+- **Why it is safe where other edits to live articles still open a pull request:** an addition is verified add-only against the file as it is on the site, in the same request that commits it. The rule for other edits (`MERGE_VIA_API = false` in `wire-internal-links/github.js`, Article Updates, Publish to Site overwrites) is unchanged.
+- **Decided (Claude):** a pull request is still opened first as the record of the change, then merged; if GitHub refuses the merge, the row shows "Not live yet" with **Publish now**. Publish now merges only a branch named for that article that changes that one file and removes at most one line (the updated date). Published is `source.published_at` on the row (no migration).

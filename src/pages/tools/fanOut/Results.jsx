@@ -700,9 +700,9 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
               {spec.modification?.id ? (
                 <>
                   <span className="text-foreground">
-                    {spec.modification.status === "sent" ? "Additions sent to the site" : `${spec.modification.additions || ""} ${spec.modification.additions === 1 ? "addition" : "additions"} in AEO Generation, in draft`}
+                    {spec.modification.status === "sent" ? (spec.modification.published ? "Additions published to the site" : "Additions on GitHub, not live yet: publish them in AEO Generation") : `${spec.modification.additions || ""} ${spec.modification.additions === 1 ? "addition" : "additions"} in AEO Generation, in draft`}
                   </span>
-                  {spec.modification.status === "sent" && spec.modification.pr_url && link({ url: spec.modification.pr_url, title: "Open the pull request" })}
+                  {spec.modification.status === "sent" && spec.modification.pr_url && link({ url: spec.modification.pr_url, title: spec.modification.published ? "The change on GitHub" : "Open the pull request" })}
                   <Link className="underline underline-offset-2 hover:text-foreground" to={`/company/${companyId}/aeo-generation#modifications`}>Open AEO Generation</Link>
                 </>
               ) : a.status === "open" && !modifiable(a) ? (
@@ -710,7 +710,7 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
                   <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { modify: true })}>
                     {working ? "Working…" : "Make the additions in AEO Generation"}
                   </Button>
-                  <span className="basis-full text-muted-foreground">Reads the live article and writes what to add: sections, a table, questions and answers or a line, each with its place. Nothing of the article is rewritten or removed. Takes about a minute. You read the additions there, change or drop any, then send them to the site as a pull request.</span>
+                  <span className="basis-full text-muted-foreground">Reads the live article and writes what to add: sections, a table, questions and answers or a line, each with its place. Nothing of the article is rewritten or removed. Takes about a minute. You read the additions there, change or drop any, then publish them to the site from there.</span>
                 </>
               ) : a.status === "open" ? (
                 <span className="text-muted-foreground">{modifiable(a)}</span>
