@@ -899,7 +899,7 @@ export default function FanOut() {
         const made = await makeActionAdditions(companyId, id);
         if (made.actions) setActions(made.actions);
         const n = made.modification?.additions || 0;
-        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its additions in AEO Generation." : `${n} ${n === 1 ? "addition" : "additions"} written for "${made.modification?.title || ""}", in AEO Generation under Modifications. Read them there, change or drop any, then send them to the site.${(made.refused || []).length ? ` ${made.refused.length} more ${made.refused.length === 1 ? "was" : "were"} left out because ${made.refused.length === 1 ? "it" : "they"} would not only add.` : ""}` }));
+        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its additions in AEO Generation." : `${n} ${n === 1 ? "addition" : "additions"} written for "${made.modification?.title || ""}", in AEO Generation under Modifications. Read them there, change or drop any, then publish them to the site.${(made.refused || []).length ? ` ${made.refused.length} more ${made.refused.length === 1 ? "was" : "were"} left out because ${made.refused.length === 1 ? "it" : "they"} would not only add.` : ""}` }));
         return;
       }
       const out = await setActionStatus(companyId, id, patch.status);

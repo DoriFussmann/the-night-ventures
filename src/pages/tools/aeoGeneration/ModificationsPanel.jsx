@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import CopyDownload from "../fanOut/CopyDownload";
-import { discardModification, sendModification } from "../fanOut/api";
+import { discardModification, publishModification, sendModification } from "../fanOut/api";
 import { loadModifications, saveAdditions } from "./modifications";
 import { ADD_KINDS, applyAdditions, checkAddition, modificationMarkdown, placeLine } from "../../../../lib/fan-out/modify.js";
 
@@ -32,6 +32,9 @@ function Preview({ body, additions }) {
 
 export function ModificationCard({ companyId, row, onChanged, onError, startOpen }) {
   const draft = row.status === "draft";
+  const published = row.status === "sent" && Boolean(row.source?.published_at);
+  // Sent before publishing was direct, or GitHub refused the merge: the change waits as a pull request.
+  const waiting = row.status === "sent" && !published;
   // A send that never finished: after ten minutes the row may be discarded.
   const stuck = row.status === "sending" && Date.now() - new Date(row.updated_at || 0).getTime() > 10 * 60 * 1000;
   const [open, setOpen] = useState(startOpen);
@@ -56,11 +59,16 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
   };
   const save = () => run("save", async () => { await saveAdditions(companyId, row.id, adds); setDirty(false); await onChanged(); });
   const send = () => run("send", async () => {
-    if (!window.confirm(`Open a pull request on the site with ${on.length} ${on.length === 1 ? "addition" : "additions"} to "${row.title}"? Nothing goes live until the pull request is merged.`)) return;
+    if (!window.confirm(`Publish ${on.length} ${on.length === 1 ? "addition" : "additions"} to "${row.title}" now? They go live on the site in a few minutes.`)) return;
     if (dirty) await saveAdditions(companyId, row.id, adds);
     const out = await sendModification(companyId, row.id);
     setDirty(false);
-    await onChanged(out.modification?.pr_url ? `Pull request opened for "${row.title}". It goes live when it is merged.` : "");
+    await onChanged(out.published ? `Published: the additions to "${row.title}" are on the site's live branch. The site rebuilds in a few minutes.` : out.note || "");
+  });
+  const publish = () => run("send", async () => {
+    if (!window.confirm(`Publish the additions to "${row.title}" now? They go live on the site in a few minutes.`)) return;
+    await publishModification(companyId, row.id);
+    await onChanged(`Published: the additions to "${row.title}" are on the site's live branch. The site rebuilds in a few minutes.`);
   });
   const discard = () => run("discard", async () => {
     if (!window.confirm(`Discard these additions to "${row.title}"? The Fan-Out action stays, and can be sent again.`)) return;
@@ -69,7 +77,7 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
   });
   const src = row.source || {};
   return (
-    <li className={`rounded-md border ${row.status === "sent" ? "border-emerald-300" : "border-border"} text-xs`}>
+    <li className={`rounded-md border ${published ? "border-emerald-300" : "border-border"} text-xs`}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <button type="button" className="flex min-w-0 flex-1 basis-60 items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
@@ -77,8 +85,8 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
         </button>
         <Chip>{on.length} of {adds.length} {adds.length === 1 ? "addition" : "additions"}</Chip>
         {(src.codes || []).map((c) => <Chip key={c}>{c}</Chip>)}
-        {row.status === "sent" ? <Chip tone="border-emerald-300 bg-emerald-50 text-emerald-800">Sent {day(row.sent_at)}</Chip> : row.status === "sending" ? <Chip tone="border-sky-300 bg-sky-50 text-sky-900">Sending…</Chip> : <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Draft</Chip>}
-        {isWebUrl(row.pr_url) && <a className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground" href={row.pr_url} target="_blank" rel="noreferrer">Pull request <ExternalLink className="h-3 w-3" /></a>}
+        {published ? <Chip tone="border-emerald-300 bg-emerald-50 text-emerald-800">Published {day(row.source.published_at)}</Chip> : waiting ? <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Not live yet</Chip> : row.status === "sending" ? <Chip tone="border-sky-300 bg-sky-50 text-sky-900">Sending…</Chip> : <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Draft</Chip>}
+        {isWebUrl(row.pr_url) && <a className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground" href={row.pr_url} target="_blank" rel="noreferrer">{published ? "The change on GitHub" : "Pull request"} <ExternalLink className="h-3 w-3" /></a>}
       </div>
       {open && (
         <div className="space-y-3 border-t border-border px-3 py-3">
@@ -113,17 +121,24 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
             {draft && (
               <>
                 <Button type="button" size="sm" disabled={Boolean(busy) || !on.length || problems.size > 0} onClick={send}>
-                  {busy === "send" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1.5 h-3.5 w-3.5" />}Send to the site
+                  {busy === "send" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1.5 h-3.5 w-3.5" />}Publish to the site
                 </Button>
                 <Button type="button" size="sm" variant="outline" disabled={Boolean(busy) || !dirty} onClick={save}>{busy === "save" ? "Saving…" : dirty ? "Save changes" : "Saved"}</Button>
               </>
+            )}
+            {waiting && (
+              <Button type="button" size="sm" disabled={Boolean(busy)} onClick={publish}>
+                {busy === "send" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1.5 h-3.5 w-3.5" />}Publish now
+              </Button>
             )}
             <Button type="button" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setPreview((v) => !v)}>{preview ? "Hide the preview" : "Preview the article"}</Button>
             <CopyDownload filename={`additions-${row.slug}.md`} content={() => modificationMarkdown({ ...row, additions: adds })} disabled={Boolean(busy)} />
             {(draft || stuck) && <button type="button" className="text-muted-foreground underline underline-offset-2 hover:text-foreground" disabled={Boolean(busy)} onClick={discard}>Discard</button>}
           </div>
           {stuck && <p className="text-amber-900">Sending did not finish. Check the site&apos;s pull requests on GitHub first: if one was opened for this article, merge or close it there. Then discard these and make the additions again from Fan-Out.</p>}
-          {draft && <p className="text-muted-foreground">Send to the site opens a pull request on the site&apos;s repository with only these additions and today&apos;s updated date. It is not scheduled and takes no place in the pipeline: it goes live when the pull request is merged. The article is read again from the site at that moment; if it changed under an addition, nothing is sent and you are told which.</p>}
+          {draft && <p className="text-muted-foreground">Publish to the site puts only these additions and today&apos;s updated date on the site&apos;s live branch; the site rebuilds in a few minutes. It is not scheduled and takes no place in the pipeline. The article is read again from the site at that moment; if it changed under an addition, nothing is published and you are told which.</p>}
+          {waiting && <p className="text-amber-900">These additions are on GitHub as a pull request and are not live. Publish now merges them into the site&apos;s live branch.{row.source?.publish_error ? ` GitHub said: ${row.source.publish_error}` : ""}</p>}
+          {published && <p className="text-muted-foreground">On the site&apos;s live branch since {day(row.source.published_at)}. The preview below shows the article as it was published.</p>}
           {preview && <Preview body={row.base_body} additions={adds} />}
         </div>
       )}
@@ -133,7 +148,7 @@ export function ModificationCard({ companyId, row, onChanged, onError, startOpen
 
 /**
  * AEO Generation: additions to live articles, written from Fan-Out's "upgrade an existing article" actions.
- * A modification only adds; it is reviewed here and sent to the site as a pull request.
+ * A modification only adds; it is reviewed here and published to the site from here.
  */
 export default function ModificationsPanel({ companyId, onError = () => {}, onNote = () => {} }) {
   const [state, setState] = useState({ rows: null, missing: false });
@@ -160,13 +175,13 @@ export default function ModificationsPanel({ companyId, onError = () => {}, onNo
       <div>
         <h2 className="text-sm font-medium text-foreground">Modifications</h2>
         <p className="text-xs text-muted-foreground">
-          Additions to live articles, from Fan-Out. Each one only adds (a section, a table, questions and answers, a line): nothing of the article is rewritten, removed, retitled or moved. {drafts.length} in draft{sent.length ? `, ${sent.length} sent` : ""}.
+          Additions to live articles, from Fan-Out. Each one only adds (a section, a table, questions and answers, a line): nothing of the article is rewritten, removed, retitled or moved. {drafts.length} in draft{sent.length ? `, ${sent.filter((r) => r.source?.published_at).length} published` : ""}{sent.some((r) => !r.source?.published_at) ? `, ${sent.filter((r) => !r.source?.published_at).length} not live yet` : ""}.
         </p>
       </div>
       {!state.rows.length && <p className="text-xs text-muted-foreground">None yet. In Fan-Out, open an action &quot;Upgrade an existing article&quot; and choose &quot;Make the additions in AEO Generation&quot;.</p>}
       {state.rows.length > 0 && (
         <ul className="space-y-2">
-          {[...drafts, ...sent].map((r, i) => <ModificationCard key={r.id} companyId={companyId} row={r} onChanged={reload} onError={onError} startOpen={here && i === 0 && r.status === "draft"} />)}
+          {[...drafts, ...sent.filter((r) => !r.source?.published_at), ...sent.filter((r) => r.source?.published_at)].map((r, i) => <ModificationCard key={r.id} companyId={companyId} row={r} onChanged={reload} onError={onError} startOpen={here && i === 0 && r.status === "draft"} />)}
         </ul>
       )}
     </section>

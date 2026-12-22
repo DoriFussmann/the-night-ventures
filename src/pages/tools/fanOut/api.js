@@ -60,7 +60,9 @@ export const makeActionBrief = (companyId, actionId, top = false) => post("actio
 
 /** An action "upgrade an existing article" as draft additions in AEO Generation (asked twice, the same draft). Answers the modification and the company's list. */
 export const makeActionAdditions = (companyId, actionId) => post("action_modify", companyId, { actionId });
-/** A draft of additions sent to the site as a pull request (never merged here). */
+/** Additions left waiting as a pull request, published now (their branch merged into the live site). */
+export const publishModification = (companyId, modificationId) => post("modification_publish", companyId, { modificationId });
+/** A draft of additions published to the site: committed and merged into the live branch. */
 export const sendModification = (companyId, modificationId) => post("modification_send", companyId, { modificationId });
 /** A draft of additions set aside; its action can be sent again. */
 export const discardModification = (companyId, modificationId) => post("modification_discard", companyId, { modificationId });

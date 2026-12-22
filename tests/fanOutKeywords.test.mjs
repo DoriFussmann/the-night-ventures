@@ -116,7 +116,8 @@ test('one action as Markdown: every field the open action shows, the same lines 
   // The report lists the same lines under the action's title.
   const section = actionsSection([act], { id: 's1' })
   for (const line of actionLines(act)) assert.ok(section.includes(line), line)
-  assert.match(actionMarkdown({ ...act, spec: { ...act.spec, modification: { id: 'm', status: 'sent', additions: 2, pr_url: 'https://github.com/o/r/pull/7' } } }), /Additions in AEO Generation:\*\* 2 sent to the site \(https:\/\/github.com\/o\/r\/pull\/7\)/)
+  assert.match(actionMarkdown({ ...act, spec: { ...act.spec, modification: { id: 'm', status: 'sent', published: true, additions: 2, pr_url: 'https://github.com/o/r/pull/7' } } }), /Additions in AEO Generation:\*\* 2 published to the site \(https:\/\/github.com\/o\/r\/pull\/7\)/)
+  assert.match(actionMarkdown({ ...act, spec: { ...act.spec, modification: { id: 'm', status: 'sent', additions: 1 } } }), /1 on GitHub, not live yet/)
   assert.match(actionMarkdown({ ...act, type: 'new_article', spec: { brief: { id: 'b', title: 'T' } } }), /Brief in AEO Generation:\*\* T/)
   assert.equal(actionFileName(act), 'fan-out-action-add-a-comparison-table-tools-prices.md')
   assert.equal(actionFileName({}), 'fan-out-action-action.md')
