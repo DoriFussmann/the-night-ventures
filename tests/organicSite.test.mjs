@@ -46,3 +46,10 @@ test('AI visibility: the company is found in the organic results and the AI over
   ] }, 'heyrupert.com', [{ name: 'OpenVC', apex: 'openvc.app' }])
   assert.deepEqual([out.cited, out.citedDomains, out.competitorsCited, out.organicPosition, out.organicUrl], [true, ['openvc.app'], ['OpenVC'], 4, null])
 })
+
+test('a top-10 place read from the breadcrumb is of the site, not of a known page', async () => {
+  const { ranksTop, ranksTopExact } = await import('../lib/fan-out/checks.js')
+  const approx = { google: { ok: true, ours: { position: 4, approx: true } }, bing: { ok: true, ours: null } }
+  assert.deepEqual([ranksTop(approx), ranksTopExact(approx)], [true, false])
+  assert.equal(ranksTopExact({ google: { ok: true, ours: { position: 4 } }, bing: { ok: true, ours: null } }), true)
+})
