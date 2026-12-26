@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeDb } from './fixtures/fanOutFakeDb.mjs'
-import { PILOT_API_MODELS, parseGeminiApi, pilotPlan, pilotStatus, pilotStep } from '../lib/fan-out/pilot.js'
+import { PILOT_API_MODELS, SEARCH_INSTRUCTION, parseGeminiApi, pilotPlan, pilotSerpStep, pilotStatus, pilotStep, serpQueries, serpRows } from '../lib/fan-out/pilot.js'
 
 const TEXT = 'Start with OpenVC. Rupert writes the emails for you.'
 const reply = {
@@ -52,7 +52,10 @@ const prompts = () => [
 test('the captures left: every prompt on both engines, less those already made', () => {
   const ps = [{ id: P1 }, { id: P2 }]
   assert.equal(pilotPlan(ps, []).length, 4)
-  assert.deepEqual(pilotPlan(ps, [{ prompt_id: P1, engine: 'gemini_app', status: 'ok' }, { prompt_id: P1, engine: 'gemini_api', status: 'failed' }, { prompt_id: P2, engine: 'gemini_api', status: 'ok' }]), [{ promptId: P1, engine: 'gemini_api' }, { promptId: P2, engine: 'gemini_app' }])
+  const row = (prompt_id, engine, status, pilot = 'gemini-1') => ({ pilot, prompt_id, engine, status })
+  assert.deepEqual(pilotPlan(ps, [row(P1, 'gemini_app', 'ok'), row(P1, 'gemini_api', 'failed'), row(P2, 'gemini_api', 'ok'), row(P2, 'gemini_app', 'ok', 'gemini-2')]), [{ pilot: 'gemini-1', promptId: P1, engine: 'gemini_api' }, { pilot: 'gemini-1', promptId: P2, engine: 'gemini_app' }])
+  // Pilot 2: the API alone, on two pilots (as it comes, told to search); a capture of pilot 1 does not count.
+  assert.deepEqual(pilotPlan(ps, [row(P1, 'gemini_api', 'ok'), row(P1, 'gemini_api', 'ok', 'gemini-3')], 'gemini2').map((c) => `${c.pilot} ${c.promptId === P1 ? 1 : 2} ${c.engine}`), ['gemini-2 1 gemini_api', 'gemini-2 2 gemini_api', 'gemini-3 2 gemini_api'])
 })
 
 test('one step: the app through DataForSEO, the API through fetch; a capture made is not made again; a failure is stored and asked again', async () => {
@@ -101,4 +104,47 @@ test('without a key the API capture fails plainly and nothing is sent', async ()
   let n = 0
   const out = await pilotStep(fakeDb(tables), C, S, [{ promptId: P1, engine: 'gemini_api' }], { settings: {}, geminiKey: '', dfsCall: async () => ({}), fetch: async () => { n += 1 } })
   assert.deepEqual([out.results[0].status, out.results[0].error, n], ['failed', 'GEMINI_API_KEY not configured', 0])
+})
+
+test('pilot 2: the app\'s model, once as it comes and once told to search; then each search is checked on Google once', async () => {
+  const tables = { fo_prompts: prompts().slice(0, 2), fo_pilot_captures: [{ pilot: 'gemini-1', prompt_id: P1, engine: 'gemini_api', status: 'ok', situation_id: S.id, queries: ['Old  Search', 'shared search'], cost: 0 }], fo_pilot_serps: [] }
+  const db = fakeDb(tables)
+  const bodies = []
+  const serps = []
+  let refuseSystem = true
+  const deps = {
+    settings: { location_code: 2840, language_code: 'en' },
+    geminiKey: 'k',
+    dfsCall: async (path, o) => { serps.push([path, o.task.keyword, o.task.depth]); return o.task.keyword === 'bad one' ? { ok: false, error: 'nope', cost: 0 } : { ok: true, cost: 0.002, result: [{ items: [{ type: 'paid', url: 'https://ad.example/' }, { type: 'organic', rank_group: 1, url: 'https://runwayteam.co/post/x?utm_source=g', domain: 'www.runwayteam.co', title: 'Top' }, { type: 'organic', rank_group: 2, url: 'https://www.heyrupert.com/pricing/', title: 'Pricing' }] }] } },
+    fetch: async (url, o) => {
+      const body = JSON.parse(o.body)
+      bodies.push(body)
+      if (body.system_instruction && refuseSystem) return { ok: false, status: 400, json: async () => ({ error: { message: 'unknown field system_instruction' } }) }
+      const told = Boolean(body.system_instruction) || body.input.startsWith(SEARCH_INSTRUCTION)
+      return { ok: true, status: 200, json: async () => ({ model: body.model, steps: [...(told ? [{ type: 'google_search_call', arguments: { queries: ['shared search', 'bad one'] } }] : []), { type: 'model_output', content: [{ type: 'text', text: 'An answer.' }] }] }) }
+    },
+  }
+  const first = await pilotStatus(db, C, S, 'gemini2')
+  assert.deepEqual([first.planned, first.done, first.left.length, first.serp.ready, first.serp.planned], [4, 0, 4, false, 0])
+  // A Google check asked before the captures are made checks nothing.
+  assert.deepEqual((await pilotSerpStep(db, C, S, ['shared search'], deps, 'gemini2')).results, [])
+  const out = await pilotStep(db, C, S, first.left, deps, 'gemini2')
+  assert.deepEqual(out.results.map((r) => [r.pilot, r.status, r.queries]), [['gemini-2', 'ok', 0], ['gemini-2', 'ok', 0], ['gemini-3', 'ok', 2], ['gemini-3', 'ok', 2]])
+  assert.ok(bodies.every((b) => b.model === 'gemini-3.5-flash-lite'))
+  // As it comes: the prompt alone. Told to search: a system instruction; refused, the instruction leads the prompt.
+  assert.deepEqual(bodies.filter((b) => b.input === 'first').map((b) => [Boolean(b.system_instruction), Boolean(b.generation_config)]), [[false, true], [true, true], [true, false]])
+  assert.ok(bodies.some((b) => b.input === `${SEARCH_INSTRUCTION}\n\nfirst` && !b.system_instruction))
+  assert.deepEqual(tables.fo_pilot_captures.find((r) => r.pilot === 'gemini-3').usage.pilot, { instruction: 'input', summaries: true })
+  // The searches of every API capture of the Scenario, pilot 1 included, each once, the most asked first.
+  assert.deepEqual(serpQueries(tables.fo_pilot_captures).map((q) => [q.key, q.n]), [['shared search', 3], ['bad one', 2], ['old search', 1]])
+  assert.deepEqual([out.status.left.length, out.status.serp.ready, out.status.serp.planned, out.status.serp.left.length], [0, true, 3, 3])
+  const checked = await pilotSerpStep(db, C, S, ['Shared Search', 'shared search', 'bad one', 'never asked'], deps, 'gemini2')
+  assert.deepEqual(serps, [['/v3/serp/google/organic/live/regular', 'shared search', 20], ['/v3/serp/google/organic/live/regular', 'bad one', 20]])
+  assert.deepEqual(checked.results.map((r) => [r.query, r.status, r.results]), [['shared search', 'ok', 2], ['bad one', 'failed', 0]])
+  assert.deepEqual(tables.fo_pilot_serps.find((r) => r.status === 'ok').results, [{ position: 1, url: 'https://runwayteam.co/post/x', domain: 'runwayteam.co', title: 'Top' }, { position: 2, url: 'https://www.heyrupert.com/pricing/', domain: 'heyrupert.com', title: 'Pricing' }])
+  assert.deepEqual([checked.status.serp.done, checked.status.serp.left, checked.status.serp.failed, checked.status.cost], [1, ['bad one', 'Old  Search'], 1, 0.002])
+  // A search already checked is not paid again.
+  await pilotSerpStep(db, C, S, ['shared search'], deps, 'gemini2')
+  assert.equal(serps.length, 2)
+  assert.deepEqual(serpRows(null), [])
 })

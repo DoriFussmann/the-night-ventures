@@ -1139,7 +1139,7 @@ export default function FanOut() {
 
       {error && <p className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
-      {params.get("pilot") === "gemini" && situation && <GeminiPilot key={situation.id} companyId={companyId} situationId={situation.id} />}
+      {["gemini", "gemini2"].includes(params.get("pilot")) && situation && <GeminiPilot key={`${situation.id}-${params.get("pilot")}`} companyId={companyId} situationId={situation.id} set={params.get("pilot")} />}
 
       {loading ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>
