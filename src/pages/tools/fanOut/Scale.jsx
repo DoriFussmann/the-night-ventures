@@ -104,7 +104,8 @@ export default function Scale({ scale, error, disabled, onOpen, onAdd }) {
           {points.map((p, i) => {
             const active = hover === p.id;
             return (
-              <div key={p.id} data-point className="absolute top-1/2" style={{ left: `${p.pct}%` }}>
+              // Scenarios on the same percentage sit side by side, so each can be reached.
+              <div key={p.id} data-point className="absolute top-1/2" style={{ left: `${p.pct}%`, marginLeft: `${points.slice(0, i).filter((o) => o.pct === p.pct).length * 9}px` }}>
                 <button
                   type="button"
                   disabled={disabled}

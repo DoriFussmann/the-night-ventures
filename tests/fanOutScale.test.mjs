@@ -55,7 +55,7 @@ test('the request carries both neighbors with their shares and no brand name', (
   const { points } = scale()
   const spot = aimAt(points, 75)
   const aim = { ...spot, lower: { ...F2, ...spot.lower }, upper: { ...F3, ...spot.upper } }
-  const req = buildBetweenPrompt({ aim, bank: [F1], names: ['Acme'] })
+  const req = buildBetweenPrompt({ aim, bank: [F1, { ...F4, title: 'Founder Comparing Acme' }], names: ['Acme'] })
   assert.match(req, /F002 · named in 5 of 90 answers \(6%\)/)
   assert.match(req, /F003 · named in 82 of 90 answers \(91%\)/)
   assert.match(req, /about 75% of answers\. That is close to the UPPER neighbor/)
@@ -70,7 +70,7 @@ test('the reply is checked: Intent within the neighbors, brand names out, a Situ
   const spot = aimAt(points, 75)
   const aim = { ...spot, lower: { ...F2, ...spot.lower }, upper: { ...F3, ...spot.upper } }
   const text = 'I am the founder of an early-stage startup raising a first round, and I want professional fundraising support like Acme offers.'
-  const good = parseBetween(JSON.stringify({ levers: [{ lever: 'Fee model', lower: 'not stated', upper: 'fixed fee' }, { lever: '' }], description: text, intent: 'Decision', moved: ['No fee model stated'], why: 'One lever below F003.' }), { aim, names: ['Acme'] })
+  const good = parseBetween(JSON.stringify({ levers: [{ lever: 'Fee model', lower: 'not stated', upper: 'fixed fee' }, { lever: '' }], description: text, intent: 'Decision', moved: ['No fee model stated', 'No fee model stated'], why: 'One lever below F003.' }), { aim, names: ['Acme'] })
   assert.equal(good.intent, 'decision')
   assert.equal(good.intentFixed, false)
   assert.ok(!/Acme/.test(good.description))
