@@ -294,3 +294,12 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Found:** the engine captures the ChatGPT app through DataForSEO, not the OpenAI API. DataForSEO captures the app for ChatGPT and Gemini only (Claude and Perplexity: model API only). Its Gemini capture documents no search queries, retrieved pages or brand tags.
 - **Alternatives set aside:** Gemini API alone (not what a user sees); Claude API (no app capture exists; richer data, later).
 
+## 2026-12-26 · Fan-Out: a scale of Scenarios, and new Scenarios written for a spot on it (CEO)
+- **Asked (CEO):** Rupert's F003 (Decision, fixed fee) is named in 9 of 10 answers and F001 (Discovery) in none; neither leaves much to work on. Place the Scenarios from low to high, pick a spot in broad strokes, and have the AI write the description and the Intent for it; the rest flows as today.
+- **Found:** F002 and F003 are both Decision and sit 85 points apart (5 and 82 of 90, Runs of 2026-12-26). The Intent is one lever; how much of the need the Situation spells out (kind of help, fee model) is the other.
+- **Decided (Claude):** the scale is placed by measured % Named of the latest finished Run, not by Intent. A new Scenario is written from its two measured neighbors by moving one lever at a time, so a result between them can be read. The spot is kept with the Scenario as an aim and shown against where the Run lands; nothing predicts a percentage.
+- **Decided (Claude):** written from the neighbor Situations only, no company material (the rule of personas and prompts). Only between two measured Scenarios at least 10 points apart; nothing beyond the lowest or the highest.
+- **Decided (Claude):** no migration: the aim lives in `fo_situations.details.scale`.
+- **Alternatives set aside:** an axis of Intent × specificity typed by hand (the levers differ by company; the AI reads them off the two neighbors); placing by the snapshot in `fo_prompt_results.stats` (stale when the brand list changes).
+- **Ideas offered, awaiting the CEO:** write a whole ladder of 3 to 4 Scenarios between two at once; Baseline → latest arrows on the scale; mark F002 (its Situation says "where to start" under a Decision Intent) so it stops anchoring new ones.
+

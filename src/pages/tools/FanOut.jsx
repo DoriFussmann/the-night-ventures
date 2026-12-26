@@ -34,6 +34,7 @@ import {
   checkSituation,
   clearGate,
   createSituation,
+  writeBetween,
   deleteSituation,
   finishRun,
   ignoreBrand,
@@ -41,6 +42,7 @@ import {
   lastRuns,
   loadEngineSettings,
   loadGates,
+  loadScale,
   loadScore,
   listSituations,
   loadContentMap,
@@ -74,6 +76,8 @@ import { applyGates, readingCurrent, readingKind } from "../../../lib/fan-out/re
 import CompanySearches from "./fanOut/Searches";
 import ActionsBoard from "./fanOut/ActionsBoard";
 import NamedChart from "./fanOut/NamedChart";
+import Scale from "./fanOut/Scale";
+import { snapTarget } from "../../../lib/fan-out/scale.js";
 import CompareBlock from "./fanOut/Compare";
 import TopKeywords from "./fanOut/TopKeywords";
 import { dueForRerun } from "../../../lib/fan-out/compare.js";
@@ -243,8 +247,9 @@ function SituationInputs({ value, onChange, disabled, idPrefix }) {
  * Step 1 for a new Scenario: write the Situation and choose the Intent, get a suggested name and the Situations of
  * this company that are close to it, then choose: open a close one, or create this one anyway.
  */
-function NewSituation({ companyId, working, guard, busy, onCreated, onOpen, extra }) {
+function NewSituation({ companyId, working, guard, busy, onCreated, onOpen, extra, target = null }) {
   const [input, setInput] = useState(EMPTY_INPUTS);
+  const [written, setWritten] = useState(null); // what the AI wrote for the spot on the scale: { aim, record, moved, levers, why, … }
   const [checked, setChecked] = useState(null); // { name, matches, input }: the check, and the inputs it was made for
   const [name, setName] = useState("");
   const current = checked && sameInputs(checked.input, input) ? checked : null;
@@ -257,14 +262,57 @@ function NewSituation({ companyId, working, guard, busy, onCreated, onOpen, extr
     setName(scenarioName({ name: out.name }));
   });
 
+  // A Scenario aimed at a spot on the scale: the AI writes the Situation and the Intent from the two neighbors.
+  const between = () => guard("between", async () => {
+    const out = await writeBetween(companyId, target);
+    setWritten(out);
+    setInput({ description: out.description, intent: out.intent, comments: "" });
+    setChecked(null);
+  });
+
   // `to`: after saving, run every step on its own up to the Results ("topics") or the Actions ("push").
   const save = (to = "") => guard("create", async () => {
     if (!name.trim()) throw new Error("Give the Situation a name first.");
-    onCreated(await createSituation(companyId, { situation: input, title: name }), to);
+    onCreated(await createSituation(companyId, { situation: input, title: name, scale: written?.record || null }), to);
   });
 
   return (
     <div className="space-y-4">
+      {target != null && (
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-foreground">
+              <span className="font-medium">Aimed at about {target}% of answers naming the company.</span>{" "}
+              {written ? <>Between {written.aim.lower.code} ({written.aim.lower.pct}%) and {written.aim.upper.code} ({written.aim.upper.pct}%).</> : "The AI writes the Situation and the Intent from the two Scenarios on either side of this spot, moving one thing at a time."}
+            </p>
+            <Button type="button" size="sm" className="ml-auto" variant={written ? "outline" : "default"} disabled={working} onClick={between}>
+              {busy === "between" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}{written ? "Write it again" : "Write the Situation for this spot"}
+            </Button>
+          </div>
+          {written && (
+            <>
+              {written.moved.length > 0 && (
+                <div>
+                  <p className="font-medium text-foreground">What was moved</p>
+                  <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-muted-foreground">{written.moved.map((m) => <li key={m}>{m}</li>)}</ul>
+                </div>
+              )}
+              {written.why && <p className="text-muted-foreground">{written.why}</p>}
+              {written.intentFixed && <p className="text-amber-800">The AI chose an Intent outside the two neighbors&apos;; the nearer neighbor&apos;s Intent was used instead.</p>}
+              {written.levers.length > 0 && (
+                <details className="rounded-md border border-border bg-background">
+                  <summary className="cursor-pointer px-3 py-1.5 text-muted-foreground">What differs between {written.aim.lower.code} and {written.aim.upper.code} ({written.levers.length})</summary>
+                  <table className="w-full border-t border-border text-left">
+                    <thead><tr className="text-muted-foreground"><th className="px-3 py-1 font-normal">Lever</th><th className="px-3 py-1 font-normal">{written.aim.lower.code} ({written.aim.lower.pct}%)</th><th className="px-3 py-1 font-normal">{written.aim.upper.code} ({written.aim.upper.pct}%)</th></tr></thead>
+                    <tbody>{written.levers.map((l) => <tr key={l.lever} className="border-t border-border align-top"><td className="px-3 py-1 text-foreground">{l.lever}</td><td className="px-3 py-1 text-muted-foreground">{l.lower || "—"}</td><td className="px-3 py-1 text-muted-foreground">{l.upper || "—"}</td></tr>)}</tbody>
+                  </table>
+                </details>
+              )}
+              <p className="text-muted-foreground">Edit the Situation below if you want, then name it. The two neighbors will show as close ones: that is expected, create this one anyway. The spot is an aim; the Run decides where it lands.</p>
+            </>
+          )}
+        </div>
+      )}
       <SituationInputs idPrefix="fo-new" value={input} onChange={setInput} disabled={working} />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -335,6 +383,8 @@ export default function FanOut() {
   const [actionsWork, setActionsWork] = useState({ progress: "", missing: [], note: "" }); // step 6: working out the actions
   const passRef = useRef(null); // the pass the "Diagnose" buttons of step 5 belong to: { id, cost, runId }
   const [lastRun, setLastRun] = useState({}); // situation id -> when it was last run
+  const [scale, setScale] = useState({ data: null, error: "" }); // every Scenario by % Named in its latest finished Run
+  const atParam = sParam === "new" ? snapTarget(params.get("at")) : null; // the spot on the scale a new Scenario is aimed at
   const [reminderDays, setReminderDays] = useState(30);
   const stopRef = useRef(false);
   const [modal, setModal] = useState(""); // the step open in the modal
@@ -342,6 +392,15 @@ export default function FanOut() {
 
   const shownRef = useRef("");
   shownRef.current = currentId;
+
+  // The scale is read whenever the landing is shown: a Run finished since moves its Scenario.
+  const onLanding = !sParam;
+  useEffect(() => {
+    if (!onLanding) return undefined;
+    let live = true;
+    loadScale(companyId).then((d) => live && setScale({ data: d, error: "" })).catch((err) => live && setScale((s) => ({ data: s.data, error: err?.message || "Try again." })));
+    return () => { live = false; };
+  }, [companyId, onLanding]);
 
   const guard = useCallback(async (label, fn) => {
     setBusy(label);
@@ -1087,6 +1146,12 @@ export default function FanOut() {
                   <h2 className="text-sm font-medium text-foreground">Scenarios <span className="font-normal text-muted-foreground">· {situations.length}</span></h2>
                   <span className="ml-auto">{situations.length > 0 && <CompanySearches key={companyId} companyId={companyId} disabled={working} />}</span>
                 </div>
+                {situations.length > 0 && (
+                  <div className="rounded-lg border border-border bg-background p-3">
+                    <p className="text-xs font-medium text-foreground">The scale <span className="font-normal text-muted-foreground">· each Scenario by % Named in its latest Run, from the lowest to the highest</span></p>
+                    <Scale scale={scale.data} error={scale.data ? "" : scale.error} disabled={working} onOpen={(id) => setParams({ s: id })} onAdd={(t) => setParams({ s: "new", at: String(t) })} />
+                  </div>
+                )}
                 {due.length > 0 && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Due for a re-run (last run more than {reminderDays} days ago): {due.map((s) => s.code).join(", ")}.</p>}
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {situations.map((s) => (
@@ -1125,7 +1190,7 @@ export default function FanOut() {
                 <h2 className="text-sm font-medium text-foreground">1. {STEP_LABELS.describe} <span className="font-normal text-muted-foreground">· new Scenario</span></h2>
                 <p className="text-xs text-muted-foreground">Define the Situation: the moment that makes this person open ChatGPT.</p>
               </div>
-              <NewSituation key={companyId} companyId={companyId} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
+              <NewSituation key={`${companyId}-${atParam ?? ""}`} companyId={companyId} target={atParam} working={working} busy={busy} guard={guard} onOpen={(id) => setParams({ s: id })} onCreated={async (row, to) => { await reloadList(); if (to) setPendingAll({ id: row.id, to }); setParams({ s: row.id }); }} />
             </section>
           )}
 
