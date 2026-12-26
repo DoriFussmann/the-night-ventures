@@ -55,10 +55,11 @@ export default function GeminiRun({ companyId, runId, disabled }) {
       }
       const left = s.captures.left.length + s.searches.left.length + s.serps.left.length;
       if (left) setNote(`${left} step${left === 1 ? "" : "s"} did not go through. Continue to try them again.`);
-      setSummary(await engineSummary(companyId, runId));
     } catch (err) {
       setNote(err?.message || "Gemini stopped. Continue to pick it up.");
     } finally {
+      // What was already asked and paid for is shown, whatever stopped the rest.
+      await load().catch(() => {});
       setRunning(false);
     }
   };
@@ -69,7 +70,7 @@ export default function GeminiRun({ companyId, runId, disabled }) {
   const c = summary?.counts;
   const g = summary?.chatgpt;
   const own = summary?.own || "You";
-  const rows = c ? [{ persona: "", label: "All answers", ...c, gpt: g }, ...c.personas.map((p) => ({ ...p, label: PERSONA_BY_KEY[p.persona]?.label || p.persona, gpt: g.personas.find((x) => x.persona === p.persona) }))] : [];
+  const rows = c ? [{ persona: "", label: "All answers", ...c, gpt: g }, ...c.personas.map((p) => ({ ...p, key: p.persona || "other", label: PERSONA_BY_KEY[p.persona]?.label || p.persona || "Other prompts", gpt: g.personas.find((x) => x.persona === p.persona) }))] : [];
 
   return (
     <section className="space-y-3 rounded-lg border border-border bg-card p-4">
@@ -109,7 +110,7 @@ export default function GeminiRun({ companyId, runId, disabled }) {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.persona || "all"} className={`border-b border-border/60 ${r.persona ? "" : "font-medium"}`}>
+                  <tr key={r.key || "all"} className={`border-b border-border/60 ${r.key ? "" : "font-medium"}`}>
                     <td className={td}>{r.label}</td>
                     <td className={td}>{of(r.named, r.answers)}</td>
                     <td className={td}>{of(r.cited, r.answers)}</td>
@@ -145,7 +146,7 @@ export default function GeminiRun({ companyId, runId, disabled }) {
           </summary>
           <p className="mt-2 text-xs text-muted-foreground">
             What Gemini's model searches for these prompts when asked through its API. Likely, not a record of what the app ran.
-            {summary.searches.checked > 0 && <> {of(summary.searches.returning, summary.searches.checked)} return a site the app cited in two or more answers.</>}
+            {summary.searches.checked > 0 && <> {of(summary.searches.returning, summary.searches.checked)} return another site the app cited in two or more answers.</>}
           </p>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
@@ -155,7 +156,7 @@ export default function GeminiRun({ companyId, runId, disabled }) {
                   <th className={th}>Prompts</th>
                   <th className={th}>{own} on Google</th>
                   <th className={th}>First three sites</th>
-                  <th className={th}>Cited sites it returns</th>
+                  <th className={th}>Other cited sites it returns</th>
                 </tr>
               </thead>
               <tbody>

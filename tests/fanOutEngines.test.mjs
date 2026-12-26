@@ -25,6 +25,8 @@ test('the counts of an engine\'s answers: named, cited, the most-named rival, by
   assert.deepEqual(c.personas, [{ persona: 'cost', answers: 2, named: 1, cited: 1, sources: 2, topRival: { name: 'Waveup', named: 2 } }, { persona: 'speed', answers: 1, named: 0, cited: 0, sources: 0, topRival: { name: 'OpenVC', named: 1 } }])
   // A page counts once an answer, whatever the text fragment of its link.
   assert.deepEqual(c.pages.map((p) => [p.url, p.answers, p.own]), [['https://runwayteam.co/post/top', 2, false], ['https://www.heyrupert.com/pricing/', 1, true]])
+  // A site counts once an answer, whatever its page.
+  assert.deepEqual(c.sites, [{ domain: 'runwayteam.co', answers: 2, own: false }, { domain: 'heyrupert.com', answers: 1, own: true }])
   assert.deepEqual(countAnswers([], prompts, []).named, 0)
 })
 
