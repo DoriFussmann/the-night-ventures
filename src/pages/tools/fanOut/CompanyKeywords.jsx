@@ -69,7 +69,7 @@ export default function CompanyKeywords({ companyId, company = "", disabled = fa
   const looked = rows.some((r) => r.figures !== undefined);
   const shown = all ? rows : rows.slice(0, SHOWN);
   const from = `${data.scenarios.length} Scenario${data.scenarios.length === 1 ? "" : "s"} (${data.scenarios.join(", ")})`;
-  const markdown = () => keywordsMarkdown({ company, scenario: `${from}, the latest Run of each`, answers: data.answers, rows, figures: data.lookedAt ? { at: data.lookedAt } : null }).replace(/^# Top (\d+) keywords for SEO/, "# Keywords to promote: top $1");
+  const markdown = () => keywordsMarkdown({ company, scenario: `${from}, the latest Run of each`, answers: data.answers, rows, figures: data.lookedAt ? { at: data.lookedAt } : null, where: 'the Fan-Out page, "Get volume and difficulty"' }).replace(/^# Top (\d+) keywords for SEO/, "# Keywords to promote: top $1");
 
   return (
     <div className="space-y-2 text-xs">

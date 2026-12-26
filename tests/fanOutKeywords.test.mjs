@@ -158,6 +158,7 @@ test('company keywords: figures of step 5 are reused; a lookup pays only for wha
   assert.deepEqual(first.scenarios, ['F001'])
   assert.deepEqual(first.rows.map((r) => [r.keyword, r.figures?.volume ?? null]).sort(), [['best investor outreach services for founders', null], ['investor crm for startups', 50]])
   assert.equal(first.toLookUp, 1)
+  assert.equal(first.rows.find((r) => r.keyword.startsWith('best')).figures, undefined) // not looked up, not "nothing found"
   const asked = []
   const out = await companyKeywordList(s.db, s.co, { lookup: true }, async (task) => { asked.push(task.keywords); return reply() })
   assert.deepEqual(asked, [['best investor outreach services for founders']])
@@ -174,4 +175,10 @@ test('company keywords: figures of step 5 are reused; a lookup pays only for wha
   await capped.db.from('fo_situations').insert({ id: csit, company_id: capped.co, code: 'F001' })
   const stop = await companyKeywordList(capped.db, capped.co, { lookup: true }, async () => { calls += 1; return reply() })
   assert.deepEqual([calls, stop.capReached], [0, true])
+})
+
+test('the scale and between actions are still in the handler (kept through the keywords refactor)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../lib/fan-out/handler.js', import.meta.url), 'utf8')
+  for (const fn of ['async function scaleOf(', 'async function scale(', 'async function between(', 'async function searches(', 'export async function companyKeywordList(']) assert.ok(src.includes(fn), fn)
 })
