@@ -300,3 +300,8 @@ export const writeBetween = (companyId, target) => post("between", companyId, { 
 export const pilotStatus = (companyId, situationId, set) => post("pilot_status", companyId, { situationId, set });
 export const pilotStep = (companyId, situationId, set, calls) => post("pilot_step", companyId, { situationId, set, calls });
 export const pilotSerp = (companyId, situationId, set, queries) => post("pilot_serp", companyId, { situationId, set, queries });
+
+/** A second engine in a Run (Gemini): where it stands, one step of work, and what to show. */
+export const engineStatus = (companyId, scenarioRunId) => post("engine_status", companyId, { scenarioRunId });
+export const engineStep = (companyId, scenarioRunId, work) => post("engine_step", companyId, { scenarioRunId, ...work });
+export const engineSummary = (companyId, scenarioRunId) => post("engine_summary", companyId, { scenarioRunId });
