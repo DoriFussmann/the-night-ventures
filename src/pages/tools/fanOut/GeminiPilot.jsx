@@ -1,15 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { pilotStatus, pilotStep } from "./api";
+import { pilotSerp, pilotStatus, pilotStep } from "./api";
 
 const STEP = 4;
+const SERP_STEP = 6;
+const TEXT = {
+  gemini: "Every prompt of this Scenario, once on the Gemini app and once on the Gemini API.",
+  gemini2: "Every prompt of this Scenario on the Gemini API with the app's own model, once as it comes and once told to search. Then each search it ran is checked on Google.",
+};
+const idOf = (c) => `${c.pilot}|${c.promptId}|${c.engine}`;
 
 /**
- * The Gemini pilot of one Scenario, shown only with `?pilot=gemini` in the address: every prompt once on the
- * Gemini app and once on the Gemini API. The tab drives it, four captures at a time; a closed tab loses nothing.
+ * A Gemini pilot of one Scenario, shown only with `?pilot=gemini` or `?pilot=gemini2` in the address. The tab
+ * drives it, a few captures at a time; a closed tab loses nothing.
  */
-export default function GeminiPilot({ companyId, situationId }) {
+export default function GeminiPilot({ companyId, situationId, set }) {
   const [status, setStatus] = useState(null);
   const [running, setRunning] = useState(false);
   const [note, setNote] = useState("");
@@ -17,26 +23,36 @@ export default function GeminiPilot({ companyId, situationId }) {
 
   useEffect(() => {
     stop.current = false;
-    pilotStatus(companyId, situationId).then(setStatus).catch((err) => setNote(err?.message || "Could not load the pilot"));
+    pilotStatus(companyId, situationId, set).then(setStatus).catch((err) => setNote(err?.message || "Could not load the pilot"));
     return () => { stop.current = true; };
-  }, [companyId, situationId]);
+  }, [companyId, situationId, set]);
 
   const run = async () => {
     setRunning(true);
     setNote("");
     try {
-      let s = await pilotStatus(companyId, situationId);
-      // Each capture gets two tries in all: one that fails twice is left for a later click.
+      let s = await pilotStatus(companyId, situationId, set);
+      // Each capture and each Google check gets two tries in all: one that fails twice is left for a later click.
       const tries = {};
+      const pick = (items, key, n) => {
+        const out = items.filter((x) => (tries[key(x)] || 0) < 2).slice(0, n);
+        for (const x of out) tries[key(x)] = (tries[key(x)] || 0) + 1;
+        return out;
+      };
       for (;;) {
-        const calls = s.left.filter((c) => (tries[`${c.promptId}|${c.engine}`] || 0) < 2).slice(0, STEP);
+        const calls = pick(s.left, idOf, STEP);
         if (!calls.length || stop.current) break;
-        for (const c of calls) tries[`${c.promptId}|${c.engine}`] = (tries[`${c.promptId}|${c.engine}`] || 0) + 1;
-        const out = await pilotStep(companyId, situationId, calls);
-        s = out.status;
+        s = (await pilotStep(companyId, situationId, set, calls)).status;
         setStatus(s);
       }
-      if (s.left.length) setNote(`${s.left.length} capture${s.left.length === 1 ? "" : "s"} failed twice. Run again to retry.`);
+      while (s.serp?.ready && !stop.current) {
+        const queries = pick(s.serp.left, (q) => `q|${q}`, SERP_STEP);
+        if (!queries.length) break;
+        s = (await pilotSerp(companyId, situationId, set, queries)).status;
+        setStatus(s);
+      }
+      const leftOver = s.left.length + (s.serp?.left.length || 0);
+      if (leftOver) setNote(`${leftOver} step${leftOver === 1 ? "" : "s"} failed twice. Run again to retry.`);
     } catch (err) {
       setNote(err?.message || "The pilot stopped. Run again to continue.");
     } finally {
@@ -44,18 +60,18 @@ export default function GeminiPilot({ companyId, situationId }) {
     }
   };
 
-  const done = status && status.left.length === 0 && status.planned > 0;
+  // With Google checks (pilot 2), a capture that keeps failing does not hold "Done" back: the checks decide.
+  const done = status && status.planned > 0 && (status.serp ? status.serp.ready && status.serp.left.length === 0 && status.done > 0 : status.left.length === 0);
   return (
     <section className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4">
-      <h2 className="text-sm font-medium text-foreground">Gemini pilot</h2>
-      <p className="text-xs text-muted-foreground">
-        Every prompt of this Scenario, once on the Gemini app and once on the Gemini API. Nothing here changes a Run or its results. Keep this tab open while it runs.
-      </p>
+      <h2 className="text-sm font-medium text-foreground">Gemini pilot{set === "gemini2" ? " 2" : ""}</h2>
+      <p className="text-xs text-muted-foreground">{TEXT[set] || TEXT.gemini} Nothing here changes a Run or its results. Keep this tab open while it runs.</p>
       {status && (
         <p className="text-sm text-foreground">
           {status.done} of {status.planned} captures done
+          {status.serp?.ready && <span> · {status.serp.done} of {status.serp.planned} Google checks done</span>}
           {status.failed.length > 0 && <span className="text-destructive"> · {status.failed.length} failed</span>}
-          <span className="text-muted-foreground"> · ${Number(status.cost).toFixed(2)} spent (about ${Number(status.estCost).toFixed(2)} in all)</span>
+          <span className="text-muted-foreground"> · ${Number(status.cost).toFixed(2)} spent</span>
         </p>
       )}
       {status && status.failed.length > 0 && <p className="text-xs text-destructive">{status.failed[0].error}</p>}
