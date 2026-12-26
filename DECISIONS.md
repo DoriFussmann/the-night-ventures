@@ -310,3 +310,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Idea offered, awaiting the CEO:** "where you rank today" from the Search Console data TNV already syncs.
 - **Slip caught in review:** the refactor of `searches` cut the scale's handler functions merged an hour earlier (#174); restored before merge, with a test that names them.
 
+## 2026-12-26 · Rupert: F001 and F002 removed, F004 is the left end of the scale (CEO)
+- **Decided (CEO):** delete F001 and F002; F003 is the right end; build a new Scenario for the left end and work inward from there. Claude had recommended keeping F001 as the left end (same founder, Discovery, 0 of 90); the CEO chose a fresh one.
+- **Decided (CEO):** "Keywords to promote" sits in a panel collapsed by default.
+- **Decided (Claude):** F004 = F003's Situation word for word without its last sentence (professional support, fixed fee), Intent Discovery. The two ends then differ by exactly two levers (the Intent; the stated need), which is what the in-between Scenarios move.
+- **Decided (Claude):** rows backed up before the delete; the actions that came only from F001 and F002 stay on the board (the CEO did not say; the less destructive choice).
+
