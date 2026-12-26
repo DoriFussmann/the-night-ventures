@@ -1,0 +1,88 @@
+// Gemini in a Run (lib/fan-out/engines.js): the counts, the likely searches, and the three stages on an
+// in-memory database with DataForSEO and the Gemini API stubbed.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fakeDb } from './fixtures/fanOutFakeDb.mjs'
+import { SERP_MAX, countAnswers, engineStatus, engineStep, engineSummary, likelySearches, readSearches } from '../lib/fan-out/engines.js'
+
+const brands = [
+  { name: 'Rupert', is_own: true, domains: ['heyrupert.com'], name_patterns: ['Rupert'], exclude_patterns: [] },
+  { name: 'Waveup', is_own: false, domains: ['waveup.com'], name_patterns: ['Waveup'], exclude_patterns: [] },
+  { name: 'OpenVC', is_own: false, domains: ['openvc.app'], name_patterns: ['OpenVC'], exclude_patterns: [] },
+]
+const P = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+const prompts = [{ id: P[0], prompt: 'first', persona: 'cost', sort: 0 }, { id: P[1], prompt: 'second', persona: 'speed', sort: 1 }]
+const cite = (url) => ({ url, domain: new URL(url).hostname, title: 'T' })
+
+test('the counts of an engine\'s answers: named, cited, the most-named rival, by persona, and the pages cited most', () => {
+  const c = countAnswers([
+    { prompt_id: P[0], answer: 'Use **Rupert** or Waveup.', cited: [cite('https://www.heyrupert.com/pricing/#:~:text=x'), cite('https://runwayteam.co/post/top')] },
+    { prompt_id: P[0], answer: 'Waveup is the one.', cited: [cite('https://runwayteam.co/post/top#a'), cite('https://runwayteam.co/post/top#b')] },
+    { prompt_id: P[1], answer: 'OpenVC, from memory.', cited: [] },
+  ], prompts, brands)
+  assert.deepEqual([c.answers, c.named, c.cited, c.sources, c.topRival], [3, 1, 1, 2, { name: 'Waveup', named: 2 }])
+  assert.deepEqual(c.rivals, [{ name: 'Waveup', named: 2 }, { name: 'OpenVC', named: 1 }])
+  assert.deepEqual(c.personas, [{ persona: 'cost', answers: 2, named: 1, cited: 1, sources: 2, topRival: { name: 'Waveup', named: 2 } }, { persona: 'speed', answers: 1, named: 0, cited: 0, sources: 0, topRival: { name: 'OpenVC', named: 1 } }])
+  // A page counts once an answer, whatever the text fragment of its link.
+  assert.deepEqual(c.pages.map((p) => [p.url, p.answers, p.own]), [['https://runwayteam.co/post/top', 2, false], ['https://www.heyrupert.com/pricing/', 1, true]])
+  assert.deepEqual(countAnswers([], prompts, []).named, 0)
+})
+
+test('the likely searches: distinct, the ones most prompts share first; each read against Google', () => {
+  const qs = likelySearches([{ prompt_id: P[0], status: 'ok', queries: ['Fixed fee  advisory', 'only one'] }, { prompt_id: P[1], status: 'ok', queries: ['fixed fee advisory', 'fixed fee advisory'] }, { prompt_id: P[1], status: 'failed', queries: ['never'] }])
+  assert.deepEqual(qs.map((q) => [q.key, q.prompts]), [['fixed fee advisory', 2], ['only one', 1]])
+  const rows = readSearches(qs, { 'fixed fee advisory': { status: 'ok', results: [{ position: 1, domain: 'runwayteam.co' }, { position: 2, domain: 'blog.waveup.com' }, { position: 3, domain: '' }, { position: 7, domain: 'heyrupert.com' }] }, 'only one': { status: 'failed', results: [] } }, [{ domain: 'runwayteam.co', answers: 2, own: false }, { domain: 'once.example', answers: 1, own: false }, { domain: 'heyrupert.com', answers: 5, own: true }], brands)
+  assert.deepEqual(rows[0], { query: 'Fixed fee  advisory', prompts: 2, checked: true, results: 4, ours: 7, top3: ['runwayteam.co', 'blog.waveup.com', '?'], citedSites: ['runwayteam.co'] })
+  assert.deepEqual(rows[1], { query: 'only one', prompts: 1, checked: false })
+})
+
+const RUN = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', situation_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', status: 'done' }
+const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+
+test('a Run on Gemini: the same prompts and run numbers; answers, then likely searches, then Google checks; nothing paid twice', async () => {
+  const tables = {
+    fo_runs: [0, 1].flatMap((i) => [1, 2].map((n) => ({ scenario_run_id: RUN.id, prompt_id: P[i], run_no: n, status: 'ok', answer: i ? 'Waveup' : 'Rupert and Waveup', cited: [] }))),
+    fo_prompts: prompts.map((p) => ({ ...p })),
+    pt_brands: brands.map((b) => ({ ...b, company_id: C })),
+    fo_engine_runs: [], fo_engine_searches: [], fo_engine_serps: [],
+  }
+  const db = fakeDb(tables)
+  const sent = { app: [], api: [], serp: [] }
+  let failFirst = true
+  const deps = {
+    settings: { location_code: 2840, language_code: 'en' },
+    geminiKey: 'k',
+    dfsCall: async (path, o) => {
+      if (/llm_scraper/.test(path)) {
+        sent.app.push(o.task.keyword)
+        if (failFirst && o.task.keyword === 'second') { failFirst = false; return { ok: false, cost: 0, error: 'busy', result: [] } }
+        return { ok: true, cost: 0.004, result: [{ model: '3.5 Flash-Lite', markdown: 'Try Rupert.', sources: [{ url: 'https://www.heyrupert.com/pricing/', domain: 'www.heyrupert.com', title: 'Pricing' }, { url: 'https://runwayteam.co/post/top', domain: 'runwayteam.co', title: 'Top' }], items: [{ type: 'gemini_text', markdown: 'Try Rupert.' }] }] }
+      }
+      sent.serp.push(o.task.keyword)
+      return { ok: false, cost: 0.006, error: 'Task completed with partial results. Some pages could not be retrieved', result: [{ items: [{ type: 'organic', rank_group: 1, url: 'https://google.com/goto?url=x', domain: 'google.com', breadcrumb: 'https://runwayteam.co › post', title: 'Top' }, { type: 'organic', rank_group: 2, url: 'https://www.heyrupert.com/a/', domain: 'www.heyrupert.com', title: 'A' }] }] }
+    },
+    fetch: async (url, o) => { const b = JSON.parse(o.body); sent.api.push([b.model, b.input]); return { ok: true, status: 200, json: async () => ({ model: b.model, steps: [{ type: 'google_search_call', arguments: { queries: ['fixed fee advisory', `about ${b.input}`] } }, { type: 'model_output', content: [{ type: 'text', text: 'An answer.' }] }] }) } },
+  }
+  let s = await engineStatus(db, C, RUN)
+  assert.deepEqual([s.started, s.captures.planned, s.captures.left.length, s.searches.ready, s.serps.ready, s.done], [false, 4, 4, false, false, false])
+  // Searches and checks asked before the answers are in do nothing.
+  assert.deepEqual((await engineStep(db, C, RUN, { searches: [P[0]], serps: ['fixed fee advisory'] }, deps)).did, { captures: 0, searches: 0, serps: 0 })
+  let out = await engineStep(db, C, RUN, { captures: [...s.captures.left, s.captures.left[0]] }, deps)
+  assert.deepEqual([out.did.captures, sent.app.length, out.status.captures.done, out.status.captures.failed, out.status.searches.ready], [4, 4, 3, 1, true])
+  // The failed answer is asked again alone; the three made are not paid again.
+  out = await engineStep(db, C, RUN, { captures: [...s.captures.left] }, deps)
+  assert.deepEqual([out.did.captures, sent.app.length, out.status.captures.done, out.status.captures.left.length], [1, 5, 4, 0])
+  out = await engineStep(db, C, RUN, { searches: out.status.searches.left }, deps)
+  assert.deepEqual([out.did.searches, sent.api, out.status.searches.done, out.status.serps.ready, out.status.serps.planned], [2, [['gemini-3.5-flash-lite', 'first'], ['gemini-3.5-flash-lite', 'second']], 2, true, 3])
+  out = await engineStep(db, C, RUN, { serps: [...out.status.serps.left, 'never asked', 'Fixed Fee Advisory'] }, deps)
+  assert.deepEqual([out.did.serps, sent.serp.length, out.status.serps.left.length, out.status.done, out.status.cost], [3, 3, 0, true, 0.034])
+  assert.deepEqual((await engineStep(db, C, RUN, { captures: s.captures.left, searches: P, serps: ['fixed fee advisory'] }, deps)).did, { captures: 0, searches: 0, serps: 0 })
+
+  const sum = await engineSummary(db, C, RUN)
+  assert.deepEqual([sum.own, sum.models, sum.counts.answers, sum.counts.named, sum.counts.cited, sum.chatgpt.named, sum.chatgpt.answers, sum.chatgpt.topRival], ['Rupert', ['3.5 Flash-Lite'], 4, 4, 4, 2, 4, { name: 'Waveup', named: 4 }])
+  assert.deepEqual(sum.counts.personas.map((p) => [p.persona, p.named, p.answers]), [['cost', 2, 2], ['speed', 2, 2]])
+  // A partial Google reply counts; the site behind Google's redirect is read from the breadcrumb.
+  assert.deepEqual(sum.searches.rows[0], { query: 'fixed fee advisory', prompts: 2, checked: true, results: 2, ours: 2, top3: ['runwayteam.co', 'heyrupert.com'], citedSites: ['runwayteam.co'] })
+  assert.deepEqual([sum.searches.distinct, sum.searches.checked, sum.searches.returning, sum.searches.oursTop10, sum.searches.oursAbsent], [3, 3, 3, 3, 0])
+  assert.ok(SERP_MAX >= 20)
+})
