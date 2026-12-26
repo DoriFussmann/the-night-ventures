@@ -60,7 +60,8 @@ export default function GeminiPilot({ companyId, situationId, set }) {
     }
   };
 
-  const done = status && status.planned > 0 && status.left.length === 0 && (!status.serp || (status.serp.ready && status.serp.left.length === 0));
+  // With Google checks (pilot 2), a capture that keeps failing does not hold "Done" back: the checks decide.
+  const done = status && status.planned > 0 && (status.serp ? status.serp.ready && status.serp.left.length === 0 && status.done > 0 : status.left.length === 0);
   return (
     <section className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4">
       <h2 className="text-sm font-medium text-foreground">Gemini pilot{set === "gemini2" ? " 2" : ""}</h2>
