@@ -316,3 +316,11 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Decided (Claude):** F004 = F003's Situation word for word without its last sentence (professional support, fixed fee), Intent Discovery. The two ends then differ by exactly two levers (the Intent; the stated need), which is what the in-between Scenarios move.
 - **Decided (Claude):** rows backed up before the delete; the actions that came only from F001 and F002 stay on the board (the CEO did not say; the less destructive choice).
 
+## 2026-12-26 · Fan-Out: Gemini in Runs, with likely searches (CEO: "go")
+- **Decided (CEO):** add the Gemini app to Runs; after it, a Gemini API call on the app's model for the searches, then a Google check of each. Proposed by the CEO as "an API call after the chat is done, to get at the black boxes".
+- **Evidence (pilot 2, Rupert F003):** on `gemini-3.5-flash-lite` the API searched in 18 of 18 answers untold; 37 of 46 of its searches return a page the app cited in Google's first 20. Its answer still differs from the app's (Rupert named 12 of 18 against 9), so only its searches are used, shown as "likely", never as what the app ran.
+- **Decided (Claude):** Gemini's rows live in their own tables, not in an `engine` column on `fo_runs` (said earlier). Why: a dozen readers of `fo_runs` (score, labels, diagnosis, keywords, scale, the page itself) would each need a filter, and one missed filter would blend Gemini into ChatGPT's numbers. Rejected: the column. Cost of the choice: Gemini is not in the diagnosis or the actions yet.
+- **Decided (Claude):** the search instruction of pilot 2 is dropped (the model searches by itself); thought summaries are dropped (the app's model returns none).
+- **Decided (Claude):** Google's redirect links fixed first (#181), since the likely-searches layer and every existing rank check read Google's results.
+- **Not raised:** Rupert's monthly cap stays $25 (spent this month: about $2). A Gemini Run adds about $0.60.
+
