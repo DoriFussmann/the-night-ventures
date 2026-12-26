@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import GeminiPilot from "./fanOut/GeminiPilot";
-import { ArrowLeft, Check, Download, FastForward, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Download, FastForward, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -384,6 +384,7 @@ export default function FanOut() {
   const [actionsWork, setActionsWork] = useState({ progress: "", missing: [], note: "" }); // step 6: working out the actions
   const passRef = useRef(null); // the pass the "Diagnose" buttons of step 5 belong to: { id, cost, runId }
   const [lastRun, setLastRun] = useState({}); // situation id -> when it was last run
+  const [keywordsOpen, setKeywordsOpen] = useState(false); // "Keywords to promote" is collapsed until asked for
   const [scale, setScale] = useState({ data: null, error: "" }); // every Scenario by % Named in its latest finished Run
   const atParam = sParam === "new" ? snapTarget(params.get("at")) : null; // the spot on the scale a new Scenario is aimed at
   const [reminderDays, setReminderDays] = useState(30);
@@ -1143,10 +1144,18 @@ export default function FanOut() {
           {!situation && !isNew && !currentId && (
             <>
               {situations.length > 0 && (
-                <section className="space-y-3 rounded-lg border border-border bg-card p-4">
-                  <h2 className="text-sm font-medium text-foreground">Keywords to promote <span className="font-normal text-muted-foreground">· all Scenarios</span></h2>
-                  <CompanyKeywords key={companyId} companyId={companyId} company={map.brands.find((b) => b.is_own)?.name || ""} disabled={working} />
-                </section>
+                <details className="group rounded-lg border border-border bg-card" open={keywordsOpen} onToggle={(e) => setKeywordsOpen(e.currentTarget.open)}>
+                  <summary className="flex cursor-pointer list-none items-center gap-2 p-4 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                    <h2 className="text-sm font-medium text-foreground">Keywords to promote <span className="font-normal text-muted-foreground">· all Scenarios · ranked by impact, with volume and difficulty</span></h2>
+                  </summary>
+                  {/* Read only once opened: it loads the searches of every Scenario's latest Run. */}
+                  {keywordsOpen && (
+                    <div className="px-4 pb-4">
+                      <CompanyKeywords key={companyId} companyId={companyId} company={map.brands.find((b) => b.is_own)?.name || ""} disabled={working} />
+                    </div>
+                  )}
+                </details>
               )}
               <section className="space-y-3 rounded-lg border border-border bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2">
