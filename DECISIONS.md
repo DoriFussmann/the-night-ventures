@@ -287,3 +287,10 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Decided (CEO):** "Publish to the site" merges and publishes; no step on GitHub. Replaces the pull-request-only send of 2026-12-21.
 - **Why it is safe where other edits to live articles still open a pull request:** an addition is verified add-only against the file as it is on the site, in the same request that commits it. The rule for other edits (`MERGE_VIA_API = false` in `wire-internal-links/github.js`, Article Updates, Publish to Site overwrites) is unchanged.
 - **Decided (Claude):** a pull request is still opened first as the record of the change, then merged; if GitHub refuses the merge, the row shows "Not live yet" with **Publish now**. Publish now merges only a branch named for that article that changes that one file and removes at most one line (the updated date). Published is `source.published_at` on the row (no migration).
+
+## 2026-12-25 · Fan-Out: Gemini as a second engine, pilot first (CEO)
+- **Decided (CEO):** what users really get comes first: the Gemini app's answer is the truth to score, even if its data is thin. A Gemini API layer may be added on top to explain it (searches, thought summaries). Claude (Anthropic) is left out for now. A pilot before any build; `GEMINI_API_KEY` added to Vercel by the CEO; spend up to $1.
+- **Decided (Claude):** the pilot is kept apart from Runs (its own table `fo_pilot_captures`, a panel behind `?pilot=gemini`), so nothing scored changes. The API layer is kept only if the pilot shows the app and the API naming and citing alike; otherwise recommendations work from the app's answers and cited pages alone.
+- **Found:** the engine captures the ChatGPT app through DataForSEO, not the OpenAI API. DataForSEO captures the app for ChatGPT and Gemini only (Claude and Perplexity: model API only). Its Gemini capture documents no search queries, retrieved pages or brand tags.
+- **Alternatives set aside:** Gemini API alone (not what a user sees); Claude API (no app capture exists; richer data, later).
+
