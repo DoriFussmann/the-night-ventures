@@ -74,7 +74,7 @@ test('one step: the app through DataForSEO, the API through fetch; a capture mad
       return { ok: true, status: 200, json: async () => ({ ...reply, model: undefined }) }
     },
   }
-  const calls = [{ promptId: P1, engine: 'gemini_app' }, { promptId: P1, engine: 'gemini_api' }, { promptId: 'old', engine: 'gemini_app' }, { promptId: P2, engine: 'chatgpt' }]
+  const calls = [{ promptId: P1, engine: 'gemini_app' }, { promptId: P1, engine: 'gemini_app' }, { promptId: P1, engine: 'gemini_api' }, { promptId: 'old', engine: 'gemini_app' }, { promptId: P2, engine: 'chatgpt' }]
   const first = await pilotStep(db, C, S, calls, deps)
   assert.deepEqual(first.results.map((r) => [r.engine, r.status]), [['gemini_app', 'ok'], ['gemini_api', 'failed']])
   assert.deepEqual(sent, [['/v3/ai_optimization/gemini/llm_scraper/live/advanced', 'first']])
