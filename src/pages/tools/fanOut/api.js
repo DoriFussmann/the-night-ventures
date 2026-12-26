@@ -287,3 +287,7 @@ export async function removePrompt(prompt) {
 
 /** What ChatGPT searched across every Scenario of the company (the latest finished Run of each), counted on the server. */
 export const loadCompanySearches = (companyId) => post("searches", companyId);
+
+/** The Gemini pilot of a Scenario: where it stands, and one step of up to four captures. */
+export const pilotStatus = (companyId, situationId) => post("pilot_status", companyId, { situationId });
+export const pilotStep = (companyId, situationId, calls) => post("pilot_step", companyId, { situationId, calls });

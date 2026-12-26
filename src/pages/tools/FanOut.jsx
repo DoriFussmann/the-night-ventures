@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import GeminiPilot from "./fanOut/GeminiPilot";
 import { ArrowLeft, Check, Download, FastForward, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -1072,6 +1073,8 @@ export default function FanOut() {
       </div>
 
       {error && <p className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+
+      {params.get("pilot") === "gemini" && situation && <GeminiPilot key={situation.id} companyId={companyId} situationId={situation.id} />}
 
       {loading ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>
