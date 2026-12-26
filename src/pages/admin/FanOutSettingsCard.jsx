@@ -8,6 +8,7 @@ import { loadEngineSettings, saveEngineSettings } from "../tools/fanOut/api";
 const inputClass = "h-8 w-20 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
 const PROMPTS = [
   ["prompt_check", "Naming a Situation and finding close ones in the bank", "{situation} {intent} {intent_must} {additional_comments} {bank}"],
+  ["prompt_between", "A new Situation between two measured ones (the scale on the Fan-Out page)", "{lower} {upper} {target} {spot} {intents} {bank}"],
   ["prompt_personas", "One persona (asked six times, once per type; no Intent)", "{situation} {additional_comments} {type_name} {type_definition}"],
   ["prompt_prompts", "The prompts of one persona in three styles (asked six times, once per persona)", "{situation} {additional_comments} {persona_name} {persona} {intent} {intent_must} {intent_must_not} {styles} {sentences} {words}"],
   ["prompt_review", "Check before freezing (sees the prompts and the Intent)", "{intent} {intent_must} {intent_must_not} {prompts}"],

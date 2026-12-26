@@ -224,7 +224,7 @@ export async function nextScenarioNumber(companyId) {
  * Saves a new Situation to the bank. The serial number is taken from the database at this moment, and the code is unique per company: if two are
  * saved at once, the second takes the next number. The name carries neither the number nor the Intent.
  */
-export async function createSituation(companyId, { situation, title }) {
+export async function createSituation(companyId, { situation, title, scale = null }) {
   const settings = await loadEngineSettings();
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const number = await nextScenarioNumber(companyId);
@@ -235,6 +235,8 @@ export async function createSituation(companyId, { situation, title }) {
       runs: settings.runs_per_prompt,
       title: cleanName(title).slice(0, 160),
       ...situationRow(situation),
+      // Written for a spot on the scale: where it was aimed, kept to compare with where its Run lands.
+      ...(scale ? { details: { scale } } : {}),
     };
     const res = await supabase.from("fo_situations").insert(row).select("*").single();
     if (!res.error) return res.data;
@@ -287,6 +289,10 @@ export async function removePrompt(prompt) {
 
 /** What ChatGPT searched across every Scenario of the company (the latest finished Run of each), counted on the server. */
 export const loadCompanySearches = (companyId) => post("searches", companyId);
+/** Every Scenario of the company by % Named in its latest finished Run: { points, unplaced, hasOwnBrand, range }. */
+export const loadScale = (companyId) => post("scale", companyId);
+/** A Situation and an Intent written for a spot on the scale, from its two neighbors. Nothing is saved. */
+export const writeBetween = (companyId, target) => post("between", companyId, { target });
 
 /** The Gemini pilot of a Scenario: where it stands, and one step of up to four captures. */
 export const pilotStatus = (companyId, situationId) => post("pilot_status", companyId, { situationId });
