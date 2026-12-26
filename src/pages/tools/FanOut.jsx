@@ -171,7 +171,10 @@ function Panel({ step, state, did, busy, open, onOpenChange, details, children, 
 function RunRow({ run, brands }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
-  const named = brands.filter((b) => run.brands?.[b.id]?.named).map((b) => b.name);
+  const hits = brands.filter((b) => run.brands?.[b.id]?.named);
+  // The company's own name gets its own pill, in yellow, so it is found at a glance.
+  const own = hits.filter((b) => b.is_own).map((b) => b.name);
+  const named = hits.filter((b) => !b.is_own).map((b) => b.name);
   const toggle = async () => {
     setOpen((v) => !v);
     if (!detail && run.status === "ok") setDetail(await loadRunDetail(run.id).catch(() => ({ answer: "The answer could not be loaded." })));
@@ -189,7 +192,8 @@ function RunRow({ run, brands }) {
         <span className="font-medium text-foreground">Run {run.run_no}</span>
         <span className="tabular-nums text-muted-foreground">{run.seconds}s · ${Number(run.cost).toFixed(3)}{run.attempts > 1 ? " · second try" : ""}</span>
         {!run.searched && <Chip>No search</Chip>}
-        {named.length > 0 && <Chip tone="border-sky-300 bg-sky-50 text-sky-800">Named: {named.join(", ")}</Chip>}
+        {own.length > 0 && <Chip tone="border-yellow-300 bg-yellow-100 font-medium text-yellow-900">Named: {own.join(", ")}</Chip>}
+        {named.length > 0 && <Chip tone="border-sky-300 bg-sky-50 text-sky-800">{own.length > 0 ? "Also named" : "Named"}: {named.join(", ")}</Chip>}
         <button type="button" onClick={toggle} className="ml-auto text-muted-foreground underline underline-offset-2 hover:text-foreground">{open ? "Hide answer" : "Show answer"}</button>
       </div>
       {run.fan_out.length > 0 && (
