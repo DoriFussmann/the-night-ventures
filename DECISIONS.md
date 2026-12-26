@@ -303,3 +303,10 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Alternatives set aside:** an axis of Intent × specificity typed by hand (the levers differ by company; the AI reads them off the two neighbors); placing by the snapshot in `fo_prompt_results.stats` (stale when the brand list changes).
 - **Ideas offered, awaiting the CEO:** write a whole ladder of 3 to 4 Scenarios between two at once; Baseline → latest arrows on the scale; mark F002 (its Situation says "where to start" under a Decision Intent) so it stops anchoring new ones.
 
+## 2026-12-26 · Fan-Out: Keywords to promote, across all Scenarios (CEO)
+- **Asked (CEO):** a summary of the keywords from all Scenarios, ranked by impact potential, with volume and difficulty, sitting on top of the Scenarios.
+- **Decided (Claude):** impact is a score out of 100 shown with its parts: gap 50, Scenarios 10, Google volume 25, ease 15. The gap in ChatGPT's searches leads because that is what the engine measures; Google's figures refine it. The weights are a judgment, in one constant (`IMPACT_PARTS`).
+- **Decided (Claude):** Google figures are kept per company and keyword (`fo_keyword_figures`, migration 112, additive, applied) so a keyword is paid for once; a lookup is refused when the table is missing. The cost goes on the newest Run of the list, because the monthly cap reads paid lookups from Runs.
+- **Idea offered, awaiting the CEO:** "where you rank today" from the Search Console data TNV already syncs.
+- **Slip caught in review:** the refactor of `searches` cut the scale's handler functions merged an hour earlier (#174); restored before merge, with a test that names them.
+

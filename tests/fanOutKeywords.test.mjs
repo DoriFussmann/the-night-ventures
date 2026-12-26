@@ -124,3 +124,61 @@ test('one action as Markdown: every field the open action shows, the same lines 
   const old = actionMarkdown({ type: 'article', title: 'Write about X', what: 'Write it.', why: 'Because.', cover: ['One'], searches: ['q'], evidence: [{ code: 'F001', prompt: 'P1', named: '2 of 10' }] })
   for (const want of ['# Write about X', '- **What to do:** Write it.', '  - One', '- **From:** F001 · P1 (named in 2 of 10)']) assert.ok(old.includes(want), want)
 })
+
+/* ---------- Keywords to promote: the company's list ---------- */
+
+test('impact: the gap leads, breadth and Google figures add; ease counts only beside a volume', async () => {
+  const { companyKeywords, impactOf, lookupMissing, IMPACT_PARTS } = await import('../lib/fan-out/keywords.js')
+  assert.equal(Object.values(IMPACT_PARTS).reduce((a, b) => a + b, 0), 100)
+  assert.deepEqual(impactOf({ missed: 26, scenarios: ['F001', 'F003'], figures: { volume: 1000, difficulty: 0 } }, { maxMissed: 26, scenarios: 2 }), { score: 100, gap: 50, breadth: 10, volume: 25, ease: 15 })
+  assert.deepEqual(impactOf({ missed: 13, scenarios: ['F001'], figures: { volume: null, difficulty: 5 } }, { maxMissed: 26, scenarios: 2 }), { score: 25, gap: 25, breadth: 0, volume: 0, ease: 0 })
+  assert.equal(impactOf({ missed: 0 }, {}).score, 0)
+  const company = { ...rec, scenarios: ['F001', 'F003'], themes: rec.themes.map((t) => ({ ...t, scenarios: t.query === 'investor crm for startups' ? ['F001', 'F003'] : ['F003'] })) }
+  // No figures: by the gap, then the Scenarios. `figures` stays undefined (not looked up).
+  const bare = companyKeywords(company)
+  assert.deepEqual(bare.map((r) => [r.rank, r.keyword, r.impact.score]), [[1, 'best investor outreach services for founders', 50], [2, 'investor crm for startups', 33], [3, 'openvc alternatives', 23], [4, 'seen once', 2]])
+  assert.equal(bare[0].figures, undefined)
+  assert.equal(lookupMissing(bare, {}).length, 6)
+  // With figures, a keyword with volume and a low difficulty overtakes a wider gap without any.
+  const items = { 'investor crm for startups': { volume: 900, difficulty: 20 }, 'openvc alternatives': {} }
+  const full = companyKeywords(company, items)
+  assert.deepEqual(full.map((r) => r.keyword).slice(0, 2), ['investor crm for startups', 'best investor outreach services for founders'])
+  assert.deepEqual(full[0].impact, { score: 70, gap: 23, breadth: 10, volume: 25, ease: 12 })
+  assert.equal(lookupMissing(full, items).includes('openvc alternatives'), false)
+  const md = keywordsMarkdown({ company: 'Rupert', scenario: '2 Scenarios', answers: 90, rows: full, figures: { at: '2026-12-26T00:00:00Z' } })
+  for (const want of ['| # | Keyword | Impact | Kind | Scenarios |', '| 1 | investor crm for startups | 70 | Asks for options | F001, F003 |', '- **Ranking:** Impact, 0 to 100']) assert.ok(md.includes(want), want)
+})
+
+test('company keywords: figures of step 5 are reused; a lookup pays only for what is missing, keeps it per keyword and counts it against the cap', async () => {
+  const { companyKeywordList } = await import('../lib/fan-out/handler.js')
+  const s = seed({ kept: { at: '2026-12-20T00:00:00Z', items: { 'investor crm for startups': { volume: 50, difficulty: 10 } } } })
+  const sit = (await s.db.from('fo_scenario_runs').select('situation_id').eq('id', s.runId).maybeSingle()).data.situation_id
+  await s.db.from('fo_situations').insert({ id: sit, company_id: s.co, code: 'F001' })
+  const first = await companyKeywordList(s.db, s.co, {})
+  assert.deepEqual(first.scenarios, ['F001'])
+  assert.deepEqual(first.rows.map((r) => [r.keyword, r.figures?.volume ?? null]).sort(), [['best investor outreach services for founders', null], ['investor crm for startups', 50]])
+  assert.equal(first.toLookUp, 1)
+  assert.equal(first.rows.find((r) => r.keyword.startsWith('best')).figures, undefined) // not looked up, not "nothing found"
+  const asked = []
+  const out = await companyKeywordList(s.db, s.co, { lookup: true }, async (task) => { asked.push(task.keywords); return reply() })
+  assert.deepEqual(asked, [['best investor outreach services for founders']])
+  assert.deepEqual([out.paid, out.asked, out.saved, out.toLookUp], [0.0123, 1, true, 0])
+  assert.equal(out.rows.find((r) => r.keyword.startsWith('best')).figures.volume, 210)
+  assert.equal(await monthSpend(s.db, s.co), 0.0123)
+  // Nothing missing now: no call, nothing paid.
+  let calls = 0
+  const idle = await companyKeywordList(s.db, s.co, { lookup: true }, async () => { calls += 1; return reply() })
+  assert.deepEqual([calls, idle.paid], [0, 0])
+  // At the cap, nothing is asked.
+  const capped = seed({ cap: 0.01 })
+  const csit = (await capped.db.from('fo_scenario_runs').select('situation_id').eq('id', capped.runId).maybeSingle()).data.situation_id
+  await capped.db.from('fo_situations').insert({ id: csit, company_id: capped.co, code: 'F001' })
+  const stop = await companyKeywordList(capped.db, capped.co, { lookup: true }, async () => { calls += 1; return reply() })
+  assert.deepEqual([calls, stop.capReached], [0, true])
+})
+
+test('the scale and between actions are still in the handler (kept through the keywords refactor)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../lib/fan-out/handler.js', import.meta.url), 'utf8')
+  for (const fn of ['async function scaleOf(', 'async function scale(', 'async function between(', 'async function searches(', 'export async function companyKeywordList(']) assert.ok(src.includes(fn), fn)
+})

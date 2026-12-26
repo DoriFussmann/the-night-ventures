@@ -77,6 +77,7 @@ import CompanySearches from "./fanOut/Searches";
 import ActionsBoard from "./fanOut/ActionsBoard";
 import NamedChart from "./fanOut/NamedChart";
 import Scale from "./fanOut/Scale";
+import CompanyKeywords from "./fanOut/CompanyKeywords";
 import { snapTarget } from "../../../lib/fan-out/scale.js";
 import CompareBlock from "./fanOut/Compare";
 import TopKeywords from "./fanOut/TopKeywords";
@@ -1141,6 +1142,12 @@ export default function FanOut() {
         <>
           {!situation && !isNew && !currentId && (
             <>
+              {situations.length > 0 && (
+                <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+                  <h2 className="text-sm font-medium text-foreground">Keywords to promote <span className="font-normal text-muted-foreground">· all Scenarios</span></h2>
+                  <CompanyKeywords key={companyId} companyId={companyId} company={map.brands.find((b) => b.is_own)?.name || ""} disabled={working} />
+                </section>
+              )}
               <section className="space-y-3 rounded-lg border border-border bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-medium text-foreground">Scenarios <span className="font-normal text-muted-foreground">· {situations.length}</span></h2>

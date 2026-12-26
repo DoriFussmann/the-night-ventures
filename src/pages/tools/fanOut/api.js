@@ -289,6 +289,8 @@ export async function removePrompt(prompt) {
 
 /** What ChatGPT searched across every Scenario of the company (the latest finished Run of each), counted on the server. */
 export const loadCompanySearches = (companyId) => post("searches", companyId);
+/** Keywords to promote, across the company's Scenarios, ranked by impact. `lookup`: get Google's figures (one paid call). */
+export const companyKeywords = (companyId, { lookup = false, again = false } = {}) => post("company_keywords", companyId, { lookup, again });
 /** Every Scenario of the company by % Named in its latest finished Run: { points, unplaced, hasOwnBrand, range }. */
 export const loadScale = (companyId) => post("scale", companyId);
 /** A Situation and an Intent written for a spot on the scale, from its two neighbors. Nothing is saved. */
