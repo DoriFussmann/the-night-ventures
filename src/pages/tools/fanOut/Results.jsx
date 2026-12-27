@@ -678,6 +678,7 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
           <span className={`min-w-0 font-medium ${a.status === "dismissed" ? "text-muted-foreground line-through" : "text-foreground"}`}>{a.title}</span>
           {ai && aiChip}
         </button>
+        {spec.risk?.verdict === "high" && <Chip tone="border-amber-300 bg-amber-50 text-amber-900">Protected page</Chip>}
         {spec.optional && !spec.accepted && <Chip tone="border-violet-300 bg-violet-50 text-violet-900">Optional</Chip>}
         {["technical_fix", "agency_seo"].includes(a.type) && <Chip tone="border-sky-300 bg-sky-50 text-sky-900">For your SEO agency</Chip>}
         {codes.map((c) => <Chip key={c} tone={c === situationCode ? "border-foreground/30 bg-background text-foreground" : undefined}>{c}</Chip>)}
@@ -695,7 +696,7 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
           {target && <Line label="The page">{link({ url: target, title: spec.target_title })}</Line>}
           {spec.issue && <Line label="The issue">{spec.issue_text || ISSUES[spec.issue] || spec.issue}</Line>}
           {spec.rank && <Line label="Rank check">Google {spec.rank.google ? `#${spec.rank.google.position}` : "not in the first 20"} · Bing {spec.rank.bing ? `#${spec.rank.bing.position}` : "not in the first 20"} <span className="text-muted-foreground">(US, English)</span></Line>}
-          {spec.risk && <Line label="Safe to change?">{spec.risk.verdict === "low" ? "Yes: only additions, nothing rewritten or removed." : `No: ${spec.risk.winning ? "it is cited where you are recommended" : spec.risk.verdict === "unknown" ? "there is no Google data to show it is safe" : "it has Google traffic"}, so a new page is proposed instead${spec.instead_of ? ` of changing ${spec.instead_of}` : ""}.`} <span className="text-muted-foreground">Google, 90 days: {spec.risk.clicks ?? "–"} clicks, {spec.risk.impressions ?? "–"} impressions.</span></Line>}
+          {spec.risk && <Line label={spec.risk.verdict === "high" ? "Protected page" : "Safe to change?"}>{spec.risk.verdict === "low" ? "Yes: only additions, nothing rewritten or removed." : `No: ${spec.risk.winning ? "it is cited where you are recommended" : spec.risk.verdict === "unknown" ? "there is no Google data to show it is safe" : "it has Google traffic"}, so a new page is proposed instead${spec.instead_of ? ` of changing ${spec.instead_of}` : ""}.`} <span className="text-muted-foreground">Google, 90 days: {spec.risk.clicks ?? "–"} clicks, {spec.risk.impressions ?? "–"} impressions.</span></Line>}
           {spec.optional && !spec.accepted && <Line label="Optional">You decide: move it to To Do to take it on, or dismiss it.</Line>}
           {!target && spec.target_title && <Line label="Aimed at">{spec.target_title}</Line>}
           <AimedAt searches={spec.searches || a.searches || []} />

@@ -55,6 +55,7 @@ function Card({ a, working, onOpen, onMove, dragging, setDragging }) {
         {codes.map((c) => <span key={c} className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground">{c}</span>)}
         {a.spec?.brief?.id && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">Brief made</span>}
         {a.spec?.modification?.id && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">{a.spec.modification.status === "sent" ? (a.spec.modification.published ? "Additions published" : "Additions not live yet") : "Additions drafted"}</span>}
+        {a.spec?.risk?.verdict === "high" && <span title={a.spec.risk.winning ? "Cited where you are recommended: not modified." : `Google, 90 days: ${a.spec.risk.clicks ?? 0} clicks, ${a.spec.risk.impressions ?? 0} impressions: not modified.`} className="rounded border border-amber-300 bg-amber-50 px-1 py-px text-[10px] text-amber-900">Protected page</span>}
         {a.spec?.optional && !a.spec?.accepted && <span className="rounded border border-violet-300 bg-violet-50 px-1 py-px text-[10px] text-violet-900">Optional</span>}
         {["technical_fix", "agency_seo"].includes(a.type) && <span className="rounded border border-sky-300 bg-sky-50 px-1 py-px text-[10px] text-sky-800">SEO agency</span>}
         {col === "done" && a.done_at && <span className="text-[10px] text-emerald-800">{day(a.done_at)}</span>}
