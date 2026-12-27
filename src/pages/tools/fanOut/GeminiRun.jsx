@@ -55,16 +55,20 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
   const c = summary?.counts;
   const g = summary?.chatgpt;
   const own = summary?.own || "You";
-  const rows = c ? [{ persona: "", label: "All answers", ...c, gpt: g }, ...c.personas.map((p) => ({ ...p, key: p.persona || "other", label: PERSONA_BY_KEY[p.persona]?.label || p.persona || "Other prompts", gpt: g.personas.find((x) => x.persona === p.persona) }))] : [];
+  const ladder = summary?.ladder;
+  const unlabeled = ladder?.counts?.unlabeled || 0;
+  const lad = (persona) => (persona === null ? ladder : ladder?.personas.find((x) => x.persona === persona)) || null;
+  const rows = c ? [{ key: "", label: "All answers", ...c, gpt: g, lad: lad(null) }, ...c.personas.map((p) => ({ ...p, key: p.persona || "other", label: PERSONA_BY_KEY[p.persona]?.label || p.persona || "Other prompts", gpt: g.personas.find((x) => x.persona === p.persona), lad: lad(p.persona) }))] : [];
+  const RUNG_COLS = ["top", "recommended", "listed", "qualified", "cited", "not_cited"];
 
   return (
     <section className="space-y-3 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium text-foreground">Gemini</h2>
         <span className="text-xs text-muted-foreground">The same prompts, asked of the real Gemini app{summary?.models?.length ? ` (${summary.models.join(", ")})` : ""}.</span>
-        {(left > 0 || !status.started) && captures.planned > 0 && (
+        {(left > 0 || !status.started || unlabeled > 0) && captures.planned > 0 && (
           <Button size="sm" className="ml-auto" onClick={run} disabled={running || disabled}>
-            {running ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" /> Asking…</> : status.started ? "Continue" : `Ask Gemini · ${captures.planned} answers, about $${Number(status.estCost).toFixed(2)}`}
+            {running ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" /> Asking…</> : status.started ? (left > 0 ? "Continue" : "Label the answers") : `Ask Gemini · ${captures.planned} answers, about $${Number(status.estCost).toFixed(2)}`}
           </Button>
         )}
       </div>
@@ -104,14 +108,14 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
       {c && c.answers > 0 && (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border text-xs text-muted-foreground">
                   <th className={th}>Persona</th>
-                  <th className={th}>{own} named · Gemini</th>
-                  <th className={th}>{own} cited · Gemini</th>
-                  <th className={th}>Most-named rival · Gemini</th>
-                  <th className={th}>{own} named · ChatGPT</th>
+                  <th className={th}>Named</th>
+                  {RUNG_COLS.map((k) => <th key={k} className={th} title={summary.rungs?.[k]?.rule}>{summary.rungs?.[k]?.label || k}</th>)}
+                  <th className={th}>Most-named rival</th>
+                  <th className={th}>Named · ChatGPT</th>
                 </tr>
               </thead>
               <tbody>
@@ -119,7 +123,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
                   <tr key={r.key || "all"} className={`border-b border-border/60 ${r.key ? "" : "font-medium"}`}>
                     <td className={td}>{r.label}</td>
                     <td className={td}>{of(r.named, r.answers)}</td>
-                    <td className={td}>{of(r.cited, r.answers)}</td>
+                    {RUNG_COLS.map((k) => <td key={k} className={`${td} ${r.lad?.counts?.[k] ? "" : "text-muted-foreground"}`}>{r.lad?.counts?.[k] || 0}</td>)}
                     <td className={td}>{r.topRival ? `${r.topRival.name} · ${r.topRival.named}` : "None"}</td>
                     <td className={td}>{r.gpt ? of(r.gpt.named, r.gpt.answers) : ""}</td>
                   </tr>
@@ -127,7 +131,13 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-muted-foreground">Named: the name is in the answer, counted the same way for both. Cited: one of your pages is among the answer's sources. Gemini's app shows no searches and no pages it read without citing.</p>
+          <p className="text-xs text-muted-foreground">
+            Named: the name is in the answer, counted the same way for both engines. The columns between split {c.answers} answers by how far {own} got: named (recommended first, recommended, listed, qualified) or not named (a page of yours cited, or none).
+            {ladder?.first > 0 && <> Named before every other brand you track in {ladder.first}.</>}
+            {c.answers - c.sources > 0 && <> {c.answers - c.sources} answer{c.answers - c.sources === 1 ? "" : "s"} showed no sources.</>}
+            {unlabeled > 0 && <> {unlabeled} answer{unlabeled === 1 ? " names" : "s name"} {own} and {unlabeled === 1 ? "has" : "have"} no label yet.</>}
+            {" "}Gemini's app shows no searches and no pages it read without citing, and tags no brands: "first" is among the brands you track.
+          </p>
 
           {c.pages.length > 0 && (
             <details>

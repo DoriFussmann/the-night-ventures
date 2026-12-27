@@ -114,3 +114,26 @@ test('the engine\'s baseline: the earliest Run, from the Scenario\'s baseline on
   tables.fo_situations[0].baseline_run_id = r3.id
   assert.deepEqual([(await engineSummary(db, C, r3)).isBaseline, (await engineSummary(db, C, r2)).baseline], [true, null])
 })
+
+test('the ladder of the engine: one rung an answer, by what is named, cited and labeled', async () => {
+  const { engineRung, engineLadder, ENGINE_RUNG_KEYS } = await import('../lib/fan-out/engines.js')
+  const bs = brands.map((b, i) => ({ ...b, id: `b${i}` }))
+  const own = (label) => ({ b0: { label, quote: 'q' } })
+  const mine = [cite('https://www.heyrupert.com/pricing/')]
+  const theirs = [cite('https://runwayteam.co/post/top')]
+  const cases = [
+    [{ answer: 'From memory: OpenVC.', cited: [] }, 'memory'],
+    [{ answer: 'Use Waveup.', cited: theirs }, 'not_cited'],
+    [{ answer: 'Use Waveup.', cited: [...theirs, ...mine] }, 'cited'],
+    [{ answer: 'Rupert, though it is new.', cited: mine, mention_labels: own('qualified') }, 'qualified'],
+    [{ answer: 'Options: Waveup, Rupert.', cited: [], mention_labels: own('listed') }, 'listed'],
+    [{ answer: 'Waveup is fine, but go with Rupert.', cited: [], mention_labels: own('recommended') }, 'recommended'],
+    [{ answer: 'Go with Rupert. Waveup is another.', cited: [], mention_labels: own('recommended') }, 'top'],
+    [{ answer: 'Rupert.', cited: [] }, 'unlabeled'],
+  ]
+  for (const [row, rung] of cases) assert.equal(engineRung(row, bs), rung, rung)
+  assert.equal(engineRung(cases[0][0], bs.filter((b) => !b.is_own)), '')
+  const l = engineLadder(cases.map(([row], i) => ({ ...row, prompt_id: P[i % 2] })), prompts, bs)
+  assert.deepEqual([l.n, l.first, ENGINE_RUNG_KEYS.map((k) => l.counts[k])], [8, 3, [1, 1, 1, 1, 1, 1, 1, 1]])
+  assert.deepEqual(l.personas.map((p) => [p.persona, p.n]), [['cost', 4], ['speed', 4]])
+})

@@ -305,3 +305,4 @@ export const pilotSerp = (companyId, situationId, set, queries) => post("pilot_s
 export const engineStatus = (companyId, scenarioRunId) => post("engine_status", companyId, { scenarioRunId });
 export const engineStep = (companyId, scenarioRunId, work) => post("engine_step", companyId, { scenarioRunId, ...work });
 export const engineSummary = (companyId, scenarioRunId) => post("engine_summary", companyId, { scenarioRunId });
+export const engineLabel = (companyId, scenarioRunId) => post("engine_label", companyId, { scenarioRunId });
