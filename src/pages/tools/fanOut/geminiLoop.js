@@ -17,6 +17,7 @@ export async function askGemini(companyId, runId, o = {}) {
     return out;
   };
   let labeled = false;
+  let labelError = null;
   for (let i = 0; i < 400 && !o.stopped?.(); i += 1) {
     const captures = pick(s.captures.left, (c) => `c|${c.promptId}|${c.runNo}`, 4);
     // Once the answers are in, how each brand is named in them is labeled (Recommended, Listed, Qualified),
@@ -24,7 +25,8 @@ export async function askGemini(companyId, runId, o = {}) {
     if (!captures.length && s.searches.ready && !labeled) {
       labeled = true;
       o.onStage?.("labeling");
-      await labelGemini(companyId, runId).catch(() => null);
+      // A labeling failure does not hold the later stages back; it is raised once they are done.
+      await labelGemini(companyId, runId).catch((err) => { labelError = err; });
     }
     const searches = captures.length || !s.searches.ready ? [] : pick(s.searches.left, (id) => `s|${id}`, 6);
     const serps = captures.length || searches.length || !s.serps.ready ? [] : pick(s.serps.left, (q) => `q|${q}`, 6);
@@ -32,6 +34,7 @@ export async function askGemini(companyId, runId, o = {}) {
     s = (await engineStep(companyId, runId, { captures, searches, serps })).status;
     o.onStatus?.(s);
   }
+  if (labelError) throw new Error(`The answers could not be labeled (${labelError?.message || "unknown error"}). Everything else is in; try the labels again from Gemini's card.`);
   return s;
 }
 

@@ -134,7 +134,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
           <p className="text-xs text-muted-foreground">
             Named: the name is in the answer, counted the same way for both engines. The columns between split {c.answers} answers by how far {own} got: named (recommended first, recommended, listed, qualified) or not named (a page of yours cited, or none).
             {ladder?.first > 0 && <> Named before every other brand you track in {ladder.first}.</>}
-            {ladder?.counts?.memory > 0 && <> {ladder.counts.memory} answer{ladder.counts.memory === 1 ? "" : "s"} showed no sources.</>}
+            {c.answers - c.sources > 0 && <> {c.answers - c.sources} answer{c.answers - c.sources === 1 ? "" : "s"} showed no sources.</>}
             {unlabeled > 0 && <> {unlabeled} answer{unlabeled === 1 ? " names" : "s name"} {own} and {unlabeled === 1 ? "has" : "have"} no label yet.</>}
             {" "}Gemini's app shows no searches and no pages it read without citing, and tags no brands: "first" is among the brands you track.
           </p>
