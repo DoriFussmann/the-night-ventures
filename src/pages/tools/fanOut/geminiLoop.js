@@ -1,4 +1,4 @@
-import { engineStatus, engineStep } from "./api";
+import { engineLabel, engineStatus, engineStep } from "./api";
 
 /**
  * Asks Gemini for a Run, stage by stage (answers, likely searches, Google checks), a few at a time, until
@@ -16,8 +16,16 @@ export async function askGemini(companyId, runId, o = {}) {
     for (const x of out) tries[key(x)] = (tries[key(x)] || 0) + 1;
     return out;
   };
+  let labeled = false;
   for (let i = 0; i < 400 && !o.stopped?.(); i += 1) {
     const captures = pick(s.captures.left, (c) => `c|${c.promptId}|${c.runNo}`, 4);
+    // Once the answers are in, how each brand is named in them is labeled (Recommended, Listed, Qualified),
+    // before the searches: the counts are then complete even if a later stage stops.
+    if (!captures.length && s.searches.ready && !labeled) {
+      labeled = true;
+      o.onStage?.("labeling");
+      await labelGemini(companyId, runId).catch(() => null);
+    }
     const searches = captures.length || !s.searches.ready ? [] : pick(s.searches.left, (id) => `s|${id}`, 6);
     const serps = captures.length || searches.length || !s.serps.ready ? [] : pick(s.serps.left, (q) => `q|${q}`, 6);
     if (!captures.length && !searches.length && !serps.length) break;
@@ -34,4 +42,14 @@ export function geminiProgress(s) {
   if (s.searches.ready) parts.push(`likely searches ${s.searches.done} of ${s.searches.planned}`);
   if (s.serps.ready) parts.push(`Google checks ${s.serps.done} of ${s.serps.planned}`);
   return `Asking Gemini: ${parts.join(", ")}. Keep this tab open.`;
+}
+
+/** Labels how each brand is named in Gemini's answers, in rounds, until none is left or a round labels nothing. */
+export async function labelGemini(companyId, runId) {
+  let out = null;
+  for (let i = 0; i < 6; i += 1) {
+    out = (await engineLabel(companyId, runId)).labels;
+    if (!out.left || !out.labeled) break;
+  }
+  return out;
 }
