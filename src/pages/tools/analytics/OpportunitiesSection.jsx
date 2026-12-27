@@ -1,17 +1,18 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { buttonVariants } from "@/components/ui/button";
+import { Section } from "@/components/SectionBlocks";
 import { cn } from "@/lib/utils";
-import { PageLink, Segmented } from "./parts";
-import { fmtNum, fmtPosition, shortUrl } from "./format";
+import { DataTable, PageLink, Pill, Segmented } from "./parts";
+import { fmtNum, fmtPct, fmtPosition, shortUrl } from "./format";
 
-const ALL_TYPES = [
-  { value: "striking", label: "Almost there", hint: "Queries ranking 4–20 with real impressions." },
-  { value: "low_ctr", label: "Seen, not clicked", hint: "Top-10 pages whose click rate is under half the usual." },
-  { value: "decaying", label: "Decaying", hint: "Pages that lost 30%+ of their clicks." },
-  { value: "gap", label: "Content gaps", hint: "Queries you appear for without a page that ranks." },
-  { value: "ai_gap", label: "AI gaps", hint: "Google AI Overviews that cite others, not you." },
+const TYPES = [
+  { value: "striking", label: "Almost there" },
+  { value: "low_ctr", label: "Low CTR" },
+  { value: "decaying", label: "Decaying" },
+  { value: "gap", label: "Gap" },
 ];
+const TYPE_LABEL = Object.fromEntries(TYPES.map((t) => [t.value, t.label]));
 
 function composeHref(companyId, mode, { query, page }) {
   const qs = new URLSearchParams();
@@ -21,7 +22,8 @@ function composeHref(companyId, mode, { query, page }) {
   return `/company/${companyId}/${path}${qs.toString() ? `?${qs}` : ""}`;
 }
 
-function ActionButtons({ companyId, item }) {
+/** The buttons that open the right tool for one opportunity. */
+export function ActionButtons({ companyId, item }) {
   const small = buttonVariants({ size: "sm", variant: "outline" });
   const primary = buttonVariants({ size: "sm" });
   const articles = item.library ? (
@@ -41,7 +43,7 @@ function ActionButtons({ companyId, item }) {
     );
   }
   return (
-    <>
+    <span className="inline-flex flex-wrap justify-end gap-2">
       {item.action === "meta" ? articles : null}
       <Link
         to={composeHref(companyId, "modify", item)}
@@ -50,67 +52,63 @@ function ActionButtons({ companyId, item }) {
         Refresh article
       </Link>
       {item.action !== "meta" ? articles : null}
-    </>
+    </span>
   );
 }
 
-function Metrics({ m }) {
-  const parts = [];
-  if (m.impressions != null) parts.push(`${fmtNum(m.impressions)} impr.`);
-  if (m.clicks != null) parts.push(`${fmtNum(m.clicks)} clicks`);
-  if (m.prevClicks != null) parts.push(`was ${fmtNum(m.prevClicks)}`);
-  if (m.position != null) parts.push(`pos. ${fmtPosition(m.position)}`);
-  return <span className="tabular-nums">{parts.join(" · ")}</span>;
-}
+const num = (v) => (v == null ? "—" : fmtNum(v));
 
-/** `types` limits the section to some opportunity types (the Search and AI views show different ones). */
-export default function OpportunitiesSection({ companyId, opportunities, types }) {
-  const TYPES = types?.length ? ALL_TYPES.filter((t) => types.includes(t.value)) : ALL_TYPES;
-  const counts = Object.fromEntries(TYPES.map((t) => [t.value, opportunities?.[t.value]?.length || 0]));
-  const first = TYPES.find((t) => counts[t.value] > 0)?.value || TYPES[0].value;
-  const [type, setType] = useState(first);
-  const items = opportunities?.[type] || [];
-  const meta = TYPES.find((t) => t.value === type);
-
+/** The Search view's actions: every search opportunity in one list, filtered by type. */
+export default function OpportunitiesSection({ companyId, opportunities }) {
+  const [type, setType] = useState("all");
+  const all = TYPES.flatMap((t) => opportunities?.[t.value] || []);
+  const count = (t) => opportunities?.[t]?.length || 0;
+  const options = [
+    { value: "all", label: `All ${all.length}` },
+    ...TYPES.filter((t) => count(t.value) > 0).map((t) => ({ value: t.value, label: `${t.label} ${count(t.value)}` })),
+  ];
+  const rows = type === "all" ? all : opportunities?.[type] || [];
+  const columns = [
+    { key: "type", label: "Type", className: "whitespace-nowrap", render: (r) => <Pill>{TYPE_LABEL[r.type] || r.type}</Pill> },
+    { key: "query", label: "Query", className: "break-words", render: (r) => r.query || <span className="text-muted-foreground">—</span> },
+    {
+      key: "page",
+      label: "Page",
+      className: "break-all",
+      render: (r) => (r.page ? <PageLink url={r.page}>{shortUrl(r.page)}</PageLink> : <span className="text-muted-foreground">No page</span>),
+    },
+    { key: "impressions", label: "Impr.", align: "right", render: (r) => num(r.metrics?.impressions) },
+    {
+      key: "clicks",
+      label: "Clicks",
+      align: "right",
+      className: "whitespace-nowrap",
+      render: (r) => (r.metrics?.prevClicks != null ? `${fmtNum(r.metrics.prevClicks)} → ${num(r.metrics.clicks)}` : num(r.metrics?.clicks)),
+    },
+    {
+      key: "ctr",
+      label: "CTR",
+      align: "right",
+      className: "whitespace-nowrap",
+      render: (r) =>
+        r.metrics?.ctr == null ? "—" : r.metrics.expectedCtr != null ? `${fmtPct(r.metrics.ctr)} of ${fmtPct(r.metrics.expectedCtr, 0)}` : fmtPct(r.metrics.ctr),
+    },
+    { key: "position", label: "Pos.", align: "right", render: (r) => fmtPosition(r.metrics?.position) },
+    { key: "action", label: "", align: "right", className: "whitespace-nowrap", render: (r) => <ActionButtons companyId={companyId} item={r} /> },
+  ];
   return (
-    <div className="space-y-3">
-      {TYPES.length > 1 ? (
-        <Segmented
-          label="Opportunity type"
-          value={type}
-          onChange={setType}
-          options={TYPES.map((t) => ({ value: t.value, label: `${t.label} (${counts[t.value]})` }))}
-        />
-      ) : null}
-      {TYPES.length > 1 ? <p className="text-[11px] text-muted-foreground">{meta?.hint}</p> : null}
-      {items.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Nothing here for this period.</p>
-      ) : (
-        <ul className="divide-y divide-border rounded-md border border-border">
-          {items.map((item) => (
-            <li
-              key={`${item.type}|${item.query || ""}|${item.page || ""}`}
-              className="flex flex-wrap items-start gap-3 px-3 py-2.5"
-            >
-              <div className="min-w-0 flex-1 space-y-0.5">
-                {item.query ? <p className="text-sm font-medium break-words">{item.query}</p> : null}
-                {item.page ? (
-                  <p className="text-xs">
-                    <PageLink url={item.page}>{shortUrl(item.page)}</PageLink>
-                  </p>
-                ) : null}
-                <p className="text-xs text-muted-foreground">{item.reason}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  <Metrics m={item.metrics || {}} />
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <ActionButtons companyId={companyId} item={item} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Section
+      title="Actions"
+      actions={options.length > 2 ? <Segmented label="Action type" value={type} onChange={setType} options={options} /> : null}
+    >
+      <DataTable
+        key={type}
+        rowKey={(r) => `${r.type}|${r.query || ""}|${r.page || ""}`}
+        rows={rows}
+        columns={columns}
+        limit={10}
+        empty="Nothing to do."
+      />
+    </Section>
   );
 }

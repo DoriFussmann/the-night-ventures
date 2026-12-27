@@ -27,6 +27,8 @@ const NOW = new Date('2026-12-08T20:00:00Z')
 test('rangeWindow: presets in UTC days with the window before', () => {
   assert.deepEqual(rangeWindow('today', NOW), { range: 'today', from: '2026-12-08', to: '2026-12-08', prevFrom: '2026-12-07', prevTo: '2026-12-07' })
   assert.deepEqual(rangeWindow('7', NOW), { range: '7', from: '2026-12-02', to: '2026-12-08', prevFrom: '2026-11-25', prevTo: '2026-12-01' })
+  assert.deepEqual(rangeWindow('28', NOW), { range: '28', from: '2026-11-11', to: '2026-12-08', prevFrom: '2026-10-14', prevTo: '2026-11-10' })
+  assert.equal(rangeWindow('90', NOW).from, '2026-09-10')
   assert.deepEqual(rangeWindow('all', NOW), { range: 'all', from: null, to: '2026-12-08', prevFrom: null, prevTo: null })
   assert.equal(rangeWindow('nonsense', NOW).range, '7')
 })

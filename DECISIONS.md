@@ -345,3 +345,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Built:** a page cited where either engine recommends the company is never rewritten for the other: add only. The CEO also asked for each Gemini result to be laid out under titles (Result, Evidence, Recommendation).
 - **Left open:** Gemini's recommendations have no done/dismissed state and are not sent to the article tools.
 
+## 2026-12-27 · Analytics: one layout for all five views (CEO)
+- **Decided (CEO):** standardize every Analytics view, remove redundancy and explanations, default every range to 7 days. Approved from mockups, with: Outreach range 7 / 28 / 90 / All (no "Today"); Events stays weekly with no range; Instantly's "Meetings booked" dropped as a tile where Cal.com's Calls booked shows the same thing.
+- **Claude's calls:** Setup and Outreach's Controls open from the header; Sending inboxes and Do Not Contact live in Controls; the Outreach chart's line is replies per day, not the cumulative reply rate (it needed a caption to read); Reply rate tile shows no change (the server compares reply counts, not rates); Traffic's last tile is "Other sources" so the tiles add up to Visits; the app's own styling, not the Night Ventures Design Language (a deck system).
+- **Rejected:** folding Events into the other views as chart annotations (CEO asked for a dashboard per category); a 7-day range on Events (one point per chart).
+- **Cut from the page, still returned by the server:** Test cycles, `ai.mentions`, most-read crawler paths, opportunity "reason" text.
+

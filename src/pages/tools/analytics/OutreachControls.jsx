@@ -666,7 +666,8 @@ function Exclusions({ companyId, data, onSaved }) {
   );
 }
 
-export default function OutreachControls({ companyId, open, onOpenChange, onChanged }) {
+/** `children` are read-only sections shown under the controls (sending inboxes, Do Not Contact). */
+export default function OutreachControls({ companyId, open, onOpenChange, onChanged, children = null }) {
   const [campaignId, setCampaignId] = useState("");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -750,6 +751,7 @@ export default function OutreachControls({ companyId, open, onOpenChange, onChan
             </div>
           </div>
         ) : null}
+        {children}
       </DialogContent>
     </Dialog>
   );

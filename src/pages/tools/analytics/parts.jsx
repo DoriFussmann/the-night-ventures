@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { deltaInfo } from "./format";
@@ -27,17 +27,32 @@ export function Delta({ value, invert = false, absolute = false, className }) {
   );
 }
 
-/** Scorecard tile. */
-export function Tile({ label, value, delta, invert, absolute, sub }) {
+/** Scorecard tile: a label, a number, its change. `alert` outlines it in red; `children` sit beside the number. */
+export function Tile({ label, value, delta, invert, absolute, alert = false, children = null }) {
   return (
-    <div className="min-w-0 rounded-md border border-border px-3 py-2.5">
+    <div className={cn("min-w-0 rounded-md border px-3 py-2.5", alert ? "border-destructive" : "border-border")}>
       <p className="truncate text-xs text-muted-foreground">{label}</p>
       <div className="flex flex-wrap items-baseline gap-1.5">
-        <p className="text-lg font-semibold tabular-nums">{value ?? "—"}</p>
+        <p className="text-xl font-semibold tabular-nums">{value ?? "—"}</p>
         <Delta value={delta} invert={invert} absolute={absolute} />
+        {children}
       </div>
-      {sub ? <p className="truncate text-[11px] text-muted-foreground">{sub}</p> : null}
     </div>
+  );
+}
+
+/** The row of tiles on top of every view. */
+export function Tiles({ children }) {
+  return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{children}</div>;
+}
+
+/** Legend-free chart key: a colored square and a name. */
+export function Key({ color, children }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ backgroundColor: color }} aria-hidden="true" />
+      {children}
+    </span>
   );
 }
 
@@ -61,9 +76,26 @@ function HeaderLabel({ label, hint }) {
   );
 }
 
-/** Compact data table. columns: [{ key, label, hint, align, render, className }] */
-export function DataTable({ columns, rows, empty = "No data for this period.", rowKey }) {
+/**
+ * Compact data table. columns: [{ key, label, hint, align, render, className, sortValue }].
+ * A column with sortValue sorts on a click of its header; `defaultSort` is { key, dir: "desc" | "asc" }.
+ * `limit` shows that many rows, with a button for the rest.
+ */
+export function DataTable({ columns, rows, empty = "No data.", rowKey, defaultSort = null, limit = 0 }) {
+  const [sort, setSort] = useState(defaultSort);
+  const [all, setAll] = useState(false);
   if (!rows?.length) return <p className="text-xs text-muted-foreground">{empty}</p>;
+  const sortCol = sort ? columns.find((c) => c.key === sort.key && c.sortValue) : null;
+  const sorted = sortCol
+    ? [...rows].sort((a, b) => {
+        const x = sortCol.sortValue(a);
+        const y = sortCol.sortValue(b);
+        const cmp = typeof x === "string" || typeof y === "string" ? String(x ?? "").localeCompare(String(y ?? "")) : (Number(x) || 0) - (Number(y) || 0);
+        return sort.dir === "asc" ? cmp : -cmp;
+      })
+    : rows;
+  const shown = limit && !all ? sorted.slice(0, limit) : sorted;
+  const onSort = (c) => setSort((cur) => (cur?.key === c.key ? { key: c.key, dir: cur.dir === "desc" ? "asc" : "desc" } : { key: c.key, dir: "desc" }));
   return (
     <TooltipProvider delayDuration={150}>
     <div className="overflow-x-auto">
@@ -74,21 +106,33 @@ export function DataTable({ columns, rows, empty = "No data for this period.", r
               <th
                 key={c.key}
                 scope="col"
+                aria-sort={sortCol?.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
                 className={cn("px-2 py-1.5 font-medium", c.align === "right" ? "text-right" : "text-left")}
               >
-                <HeaderLabel label={c.label} hint={c.hint} />
+                {c.sortValue ? (
+                  <button
+                    type="button"
+                    onClick={() => onSort(c)}
+                    className="rounded-sm font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {c.label}
+                    {sortCol?.key === c.key ? <span aria-hidden="true">{sort.dir === "asc" ? " ↑" : " ↓"}</span> : null}
+                  </button>
+                ) : (
+                  <HeaderLabel label={c.label} hint={c.hint} />
+                )}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
+          {shown.map((row, i) => (
             <tr key={rowKey ? rowKey(row) : i} className="border-b border-border/60 last:border-0">
               {columns.map((c) => (
                 <td
                   key={c.key}
                   className={cn(
-                    "px-2 py-1.5 align-top",
+                    "px-2 py-1.5 align-middle",
                     c.align === "right" ? "text-right tabular-nums" : "text-left",
                     c.className
                   )}
@@ -100,6 +144,15 @@ export function DataTable({ columns, rows, empty = "No data for this period.", r
           ))}
         </tbody>
       </table>
+      {limit && sorted.length > limit ? (
+        <button
+          type="button"
+          onClick={() => setAll((v) => !v)}
+          className="mt-1 rounded-sm px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {all ? "Show fewer" : `Show all ${sorted.length}`}
+        </button>
+      ) : null}
     </div>
     </TooltipProvider>
   );

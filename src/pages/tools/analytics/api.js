@@ -86,7 +86,7 @@ export function saveAnnotation(companyId, annotation) {
 
 // --- Outreach (Instantly) ---------------------------------------------------
 
-/** The Outreach view for a range: 'today' | '7' | '30' | 'all'. */
+/** The Outreach view for a range: '7' | '28' | '90' | 'all'. */
 export function getOutreach(companyId, range) {
   const qs = new URLSearchParams({ action: "analytics.outreach", companyId, range });
   return request(`${ENDPOINT}?${qs}`, { method: "GET" });

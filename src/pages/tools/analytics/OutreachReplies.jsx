@@ -305,7 +305,7 @@ function ThreadDialog({ companyId, row, campaignName, onOpenChange, onRow, onRes
  * @param {{ companyId: string, campaigns: { id: string, name: string }[] }} props
  */
 export default function OutreachReplies({ companyId, campaigns }) {
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [group, setGroup] = useState(null);
   const [rows, setRows] = useState([]);
   // Resolved threads older than the 50 the server sends (counted, not listed).
@@ -450,7 +450,7 @@ export default function OutreachReplies({ companyId, campaigns }) {
         >
           <span role="heading" aria-level={2} className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${panelOpen ? "rotate-90" : ""}`} />
-            Replies
+            Actions · Replies
             {unread > 0 ? <Pill tone="strong">{fmtNum(unread)} unread</Pill> : null}
             {loading && !rows.length ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
           </span>
@@ -548,12 +548,6 @@ export default function OutreachReplies({ companyId, campaigns }) {
 
         <div className="space-y-0.5 text-[11px] text-muted-foreground">
           {info?.stop ? <p>{stopLine(info.stop)}</p> : null}
-          <p>
-            One row per address and campaign, with their latest reply. Sorted by AI: only a clear yes is Interest and only a clear request to stop is No
-            interest; everything else is Not sure. A clear request to stop that arrives after sorting started excludes that address (only that
-            address) from every campaign here automatically, unless the same address answered differently in another campaign since. A new reply
-            reopens a resolved row; an automatic reply does not. Reminders from your own Superhuman are not replies: they go straight to Resolved. Answer in Instantly&apos;s unibox.
-          </p>
         </div>
       </div>
 
