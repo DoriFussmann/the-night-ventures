@@ -1,194 +1,72 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { Bar, CartesianGrid, ComposedChart, LabelList, Line, XAxis, YAxis } from "recharts";
+import { RefreshCw } from "lucide-react";
+import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorLine, Loading, Section } from "@/components/SectionBlocks";
 import { getOutreach, listCalEventTypes, listOutreachCampaigns, removeOutreachSource, saveOutreachSource } from "./api";
 import { fmtDate, fmtDay, fmtNum, fmtPct } from "./format";
-import { DataTable, Delta, Pill, Segmented } from "./parts";
+import { DataTable, Key, Pill, Segmented, Tile, Tiles } from "./parts";
 import OutreachControls from "./OutreachControls";
 import OutreachDnc from "./OutreachDnc";
 import OutreachReplies, { ReplyAlertsSetup } from "./OutreachReplies";
-import { labelEvery } from "../../../../lib/analytics/outreach.js";
 
-// Analytics → Outreach: an email campaign as Instantly counts it, in the look of
-// Rupert's Campaign Analytics (a count per card, the rate it is judged by under it,
-// footnotes on how each is worked out). Read-only: nothing here changes a campaign,
-// except the Controls dialog (OutreachControls.jsx), which says so.
-
-const RANGES = [
-  { value: "today", label: "Today" },
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-  { value: "all", label: "All time" },
-];
+// Analytics → Outreach: an email campaign as Instantly counts it, laid out like the other
+// views (tiles, trend, breakdown, actions). Read-only: nothing here changes a campaign,
+// except the Controls dialog (OutreachControls.jsx), which says so. The range, Refresh,
+// Controls and Setup buttons live in the page header (Analytics.jsx).
 
 const DAILY_CONFIG = {
-  sent: { label: "Emails sent", color: "hsl(var(--chart-1))" },
-  cumRate: { label: "Reply rate since start", color: "hsl(var(--chart-2))" },
+  sent: { label: "Sent", color: "hsl(var(--chart-1))" },
+  replied: { label: "Replies", color: "hsl(var(--foreground))" },
 };
 
 const TONE_LABEL = { ok: "Healthy", warn: "Watch", bad: "Problem" };
 const TONE_PILL = { ok: "good", warn: "warn", bad: "bad" };
 
-function Card({ label, value, rate = "", note = "", delta = null, children = null }) {
-  return (
-    <div className="min-w-0 rounded-md border border-border px-3 py-3">
-      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <div className="mt-1 flex flex-wrap items-baseline gap-1.5">
-        <p className="text-2xl font-semibold tabular-nums">{value ?? "—"}</p>
-        <Delta value={delta} className="" />
-      </div>
-      {rate ? (
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {rate}
-          {note ? <sup className="ml-0.5 text-[9px]">{note}</sup> : null}
-        </p>
-      ) : null}
-      {children}
-    </div>
-  );
+/** One decimal under ten days, whole days from there. */
+function fmtDays(days) {
+  if (days == null) return "";
+  const n = days < 10 ? Math.floor(days * 10) / 10 : Math.floor(days);
+  return `${fmtNum(n)} ${n === 1 ? "day" : "days"}`;
 }
 
-function SmallTile({ label, value, sub = "", children = null, className = "" }) {
-  return (
-    <div className={`min-w-0 rounded-md border border-border px-3 py-2 ${className}`}>
-      <p className="truncate text-xs text-muted-foreground">{label}</p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <p className="text-base font-semibold tabular-nums">{value ?? "—"}</p>
-        {children}
-      </div>
-      {sub ? <p className="truncate text-[11px] text-muted-foreground">{sub}</p> : null}
-    </div>
-  );
-}
-
+/**
+ * The six tiles. Calls booked comes from Cal.com when it is connected, else from leads marked
+ * Meeting booked in Instantly. Leads left counts from the campaigns' start, whatever the range,
+ * and turns red when the sending days left reach the alert line.
+ */
 function Cards({ data }) {
   if (data.cardsError) return <ErrorLine>{data.cardsError}</ErrorLine>;
   const c = data.cards;
   if (!c) return null;
   const t = c.totals;
-  const visits = data.visits;
+  const r = data.runwayError ? null : data.runway;
   return (
-    <div className="space-y-3">
-      {data.previousError ? <p className="text-[11px] text-muted-foreground">Changes not shown: the period before could not be loaded ({data.previousError}).</p> : null}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card label="Sent" value={fmtNum(t.sent)} delta={c.change?.sent} rate="first emails and follow-ups" />
-        <Card label="Delivered" value={fmtNum(t.delivered)} delta={c.change?.delivered} rate={`${fmtPct(c.rates.delivered)} of sent`} />
-        <Card label="Replied" value={fmtNum(t.replied)} delta={c.change?.replied} rate={`${fmtPct(c.rates.replied)} of delivered`} note="1" />
+    <div className="space-y-2">
+      {data.previousError ? <ErrorLine>Changes not shown: {data.previousError}</ErrorLine> : null}
+      {data.runwayError ? <ErrorLine>Leads left could not be read: {data.runwayError}</ErrorLine> : null}
+      <Tiles>
+        <Tile label="Sent" value={fmtNum(t.sent)} delta={c.change?.sent} />
+        <Tile label="Delivered" value={fmtPct(c.rates.delivered)} />
+        <Tile label="Reply rate" value={fmtPct(c.rates.replied)} />
         {data.bookingsError ? (
-          <Card label="Calls booked" value="—" rate="Cal.com could not be read" />
+          <Tile label="Calls booked" value="—" />
         ) : data.bookings ? (
-          <Card
-            label="Calls booked"
-            value={fmtNum(data.bookings.fromEmail.total)}
-            rate={`from email · ${fmtNum(data.bookings.all.total)} booked in all`}
-            note="2"
-          />
+          <Tile label="Calls booked" value={fmtNum(data.bookings.fromEmail.total)} />
         ) : (
-          <Card label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} rate={`${fmtNum(t.interested)} interested`} note="2" />
+          <Tile label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} />
         )}
-      </div>
-      {/* 6 tiles: 2 or 3 columns. 7 (with Cal.com): 2 or 4 columns, the last one wide, so no tile sits alone on a row. */}
-      <div className={`grid gap-3 sm:grid-cols-2 ${data.bookings ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-        <SmallTile label="New people reached" value={fmtNum(t.newLeads)} sub="first email sent in this period" />
-        {data.bookings ? (
-          <SmallTile label="Booked per reply" value={fmtPct(t.replied ? data.bookings.fromEmail.total / t.replied : null, 0)} sub={`${fmtNum(t.meetings)} marked Meeting booked in Instantly`} />
-        ) : null}
-        <SmallTile label="Bounced" value={fmtNum(t.bounced)} sub={`${fmtPct(c.rates.bounced)} of sent`}>
-          {c.bounceTone ? <Pill tone={TONE_PILL[c.bounceTone]}>{TONE_LABEL[c.bounceTone]}</Pill> : null}
-        </SmallTile>
-        <SmallTile label="Unsubscribed" value={fmtNum(t.unsubscribed)} />
-        <SmallTile label="Link clicks" value={fmtNum(t.clicks)} sub="people, per email · if tracking is on" />
-        <SmallTile
-          label="Site visits from email"
-          value={visits?.connected ? fmtNum(visits.sessions) : "—"}
-          sub={visits?.connected ? `GA4 · utm_source=${visits.utmSource}` : data.visitsError ? "GA4 error" : "GA4 not connected"}
-        />
-        <SmallTile
-          label="Key events from email"
-          value={visits?.connected ? fmtNum(visits.keyEvents) : "—"}
-          sub="GA4 conversions on those visits"
-          className={data.bookings ? "sm:col-span-2" : ""}
-        />
-      </div>
+        <Tile label="Bounce rate" value={fmtPct(c.rates.bounced)} alert={c.bounceTone === "bad"}>
+          {c.bounceTone && c.bounceTone !== "ok" ? <Pill tone={TONE_PILL[c.bounceTone]}>{TONE_LABEL[c.bounceTone]}</Pill> : null}
+        </Tile>
+        <Tile label="Leads left" value={r ? fmtNum(r.left) : null} alert={Boolean(r?.alert)}>
+          {r?.days != null ? <Pill tone={r.alert ? "bad" : "muted"}>{fmtDays(r.days)}</Pill> : null}
+        </Tile>
+      </Tiles>
     </div>
-  );
-}
-
-/** One decimal under ten days, whole days from there. */
-function fmtDays(days) {
-  if (days == null) return "—";
-  const n = days < 10 ? Math.floor(days * 10) / 10 : Math.floor(days);
-  return `${fmtNum(n)} ${n === 1 ? "sending day" : "sending days"}`;
-}
-
-/**
- * Leads not yet contacted against the emails planned per day. Always counted from the
- * campaigns' start, whatever range is shown. Nothing is done about it here: leads are
- * added by hand (Lead Finder → the holding list → Controls → Refresh leads).
- */
-function LeadsLeft({ data }) {
-  if (data.runwayError) return <ErrorLine>Leads left could not be read: {data.runwayError}</ErrorLine>;
-  const r = data.runway;
-  if (!r) return null;
-  const rows = r.campaigns.filter((c) => c.found);
-  if (!rows.length) return null;
-  const line = (c) => {
-    if (!c.sending) return `${c.status}: not sending`;
-    if (c.perDay == null) return "emails per day not known";
-    if (c.left === 0) return "none left to contact";
-    const plan =
-      c.inboxLimit != null && c.inboxLimit === c.perDay
-        ? `${fmtNum(c.perDay)} a day (${fmtNum(c.inboxes)} inboxes)`
-        : `${fmtNum(c.perDay)} a day`;
-    return `${plan} · ${fmtDays(c.days)}${c.lastDay ? ` · lasts through ${fmtDay(c.lastDay)}` : ""}`;
-  };
-  return (
-    <div className={`rounded-md border px-3 py-2 ${r.alert ? "border-destructive bg-destructive/5" : "border-border"}`}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="text-xs text-muted-foreground">Leads left</p>
-        <p className="text-base font-semibold tabular-nums">{fmtNum(r.left)}</p>
-        {r.alert ? <Pill tone="bad">Add leads</Pill> : r.days != null ? <Pill tone="good">Enough</Pill> : null}
-        {rows.length === 1 ? <p className="min-w-0 text-[11px] text-muted-foreground">{line(rows[0])}</p> : null}
-      </div>
-      {rows.length > 1 ? (
-        <ul className="mt-1 space-y-0.5">
-          {rows.map((c) => (
-            <li key={c.id} className={`text-[11px] ${c.alert ? "font-medium text-destructive" : "text-muted-foreground"}`}>
-              {c.name || c.id}: {fmtNum(c.left)} left · {line(c)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <p className="mt-1 text-[11px] text-muted-foreground">
-        {r.alert ? `${r.alertDays} sending days or fewer. ` : ""}
-        Not yet contacted, since the start. Leads waiting in a holding list are not counted until Refresh leads moves them in.
-        {rows.some((c) => c.followUps) ? " Follow-ups share the daily limit, so it lasts longer than shown." : ""}
-      </p>
-    </div>
-  );
-}
-
-/** A number over a bar, only on the points labelEvery keeps (so labels never overlap). */
-function BarLabel({ x, y, width, value, index, show }) {
-  if (!show(index) || !value) return null;
-  return (
-    <text x={Number(x) + Number(width) / 2} y={Number(y) - 4} textAnchor="middle" fontSize={10} className="fill-foreground tabular-nums">
-      {fmtNum(value)}
-    </text>
-  );
-}
-
-/** The cumulative reply rate over a point, as a whole percent (the tooltip has the exact value). */
-function RateLabel({ x, y, value, index, show }) {
-  if (!show(index) || value == null) return null;
-  return (
-    <text x={Number(x)} y={Number(y) - 8} textAnchor="middle" fontSize={10} fill="var(--color-cumRate)" className="tabular-nums">
-      {fmtPct(value, 0)}
-    </text>
   );
 }
 
@@ -196,98 +74,55 @@ function DailyChart({ data }) {
   if (data.dailyError) return <ErrorLine>{data.dailyError}</ErrorLine>;
   const rows = (data.daily || []).map((d) => ({ ...d, date: d.day }));
   if (!rows.some((r) => r.sent || r.replied)) {
-    return <p className="text-xs text-muted-foreground">Nothing sent in this period.</p>;
+    return <p className="text-xs text-muted-foreground">Nothing sent.</p>;
   }
-  const show = labelEvery(rows.length);
-  const hasRate = rows.some((r) => r.cumRate != null);
   return (
-    <ChartContainer config={DAILY_CONFIG} className="aspect-auto h-full min-h-[14rem] w-full">
-      <ComposedChart data={rows} margin={{ top: 22, right: 4, bottom: 0, left: 0 }}>
+    <ChartContainer config={DAILY_CONFIG} className="aspect-auto h-56 w-full">
+      <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="date" tickFormatter={fmtDay} tickLine={false} axisLine={false} minTickGap={16} />
         <YAxis yAxisId="left" tickLine={false} axisLine={false} width={36} allowDecimals={false} />
-        {hasRate ? (
-          <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={36} tickFormatter={(v) => fmtPct(v, 0)} domain={[0, "auto"]} />
-        ) : null}
+        <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} width={28} allowDecimals={false} />
         <ChartTooltip
           content={
             <ChartTooltipContent
               labelFormatter={(_, p) => fmtDay(p?.[0]?.payload?.date)}
-              formatter={(value, name, item) => (
+              formatter={(value, name) => (
                 <div className="flex w-full items-center justify-between gap-3">
                   <span className="text-muted-foreground">{DAILY_CONFIG[name]?.label || name}</span>
-                  <span className="font-mono font-medium tabular-nums text-foreground">
-                    {name === "cumRate"
-                      ? `${fmtPct(value)} (${fmtNum(item?.payload?.cumReplied)} of ${fmtNum(item?.payload?.cumSent)})`
-                      : fmtNum(value)}
-                  </span>
+                  <span className="font-mono font-medium tabular-nums text-foreground">{fmtNum(value)}</span>
                 </div>
               )}
             />
           }
         />
-        <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-4 gap-y-1" />} />
-        <Bar yAxisId="left" dataKey="sent" fill="var(--color-sent)" radius={[2, 2, 0, 0]} maxBarSize={36}>
-          <LabelList dataKey="sent" content={(p) => <BarLabel {...p} show={show} />} />
-        </Bar>
-        {hasRate ? (
-          <Line yAxisId="right" dataKey="cumRate" type="monotone" stroke="var(--color-cumRate)" strokeWidth={2} dot={rows.length <= 31} connectNulls>
-            <LabelList dataKey="cumRate" content={(p) => <RateLabel {...p} show={show} />} />
-          </Line>
-        ) : null}
+        <Bar yAxisId="left" dataKey="sent" fill="var(--color-sent)" radius={[2, 2, 0, 0]} maxBarSize={56} />
+        <Line yAxisId="right" dataKey="replied" type="monotone" stroke="var(--color-replied)" strokeWidth={2} dot={rows.length <= 31 ? { r: 2 } : false} />
       </ComposedChart>
     </ChartContainer>
-  );
-}
-
-/** The chart beside the cards: bars sent per day, line the reply rate since the campaigns started. */
-function DailyPanel({ data }) {
-  const cum = data.cumulative;
-  return (
-    <div className="flex h-full min-w-0 flex-col rounded-md border border-border px-3 py-3">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Emails sent per day</p>
-      <p className="text-[11px] text-muted-foreground">Bars: emails sent. Line: replies ÷ emails sent, counted from the campaign&apos;s start.</p>
-      <div className="mt-2 min-h-[14rem] flex-1">
-        <DailyChart data={data} />
-      </div>
-      {data.cumulativeError ? <p className="mt-1 text-[11px] text-muted-foreground">Reply rate not shown: {data.cumulativeError}</p> : null}
-      {cum?.capped ? (
-        <p className="mt-1 text-[11px] text-muted-foreground">The reply rate counts from {fmtDay(cum.from)} {cum.from.slice(0, 4)}: at most 365 days back.</p>
-      ) : null}
-    </div>
   );
 }
 
 const rateCell = (key) => (row) => fmtPct(row[key]);
 
 const STEP_COLUMNS = [
-  { key: "label", label: "Email" },
+  { key: "label", label: "Email", render: (r) => (r.variantLabel ? `${r.label} · ${r.variantLabel}` : r.label) },
   { key: "sent", label: "Sent", align: "right", render: (r) => fmtNum(r.sent) },
-  { key: "replied", label: "Replies", align: "right", hint: "People who replied to this email, automatic replies excluded.", render: (r) => fmtNum(r.replied) },
+  { key: "replied", label: "Replies", align: "right", render: (r) => fmtNum(r.replied) },
   { key: "replyRate", label: "Reply rate", align: "right", render: rateCell("replyRate") },
   { key: "clicks", label: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
-  { key: "meetings", label: "Meetings", align: "right", hint: "Leads from this email now marked Meeting booked in Instantly.", render: (r) => fmtNum(r.meetings) },
+  { key: "meetings", label: "Meetings", align: "right", render: (r) => fmtNum(r.meetings) },
 ];
 
-const VARIANT_COLUMNS = [
-  { key: "label", label: "Email", render: (r) => `${r.label} · ${r.variantLabel}` },
-  ...STEP_COLUMNS.slice(1),
-];
-
+/** One row per email in the sequence; an email with A/B variants shows a row per variant instead. */
 function Steps({ data }) {
   if (data.stepsError) return <ErrorLine>{data.stepsError}</ErrorLine>;
   const s = data.steps || { steps: [], variants: [] };
-  return (
-    <div className="space-y-4">
-      <DataTable columns={STEP_COLUMNS} rows={s.steps} rowKey={(r) => String(r.step)} empty="Nothing sent in this period." />
-      {s.variants.length ? (
-        <div className="space-y-1">
-          <p className="text-xs font-medium">A/B variants</p>
-          <DataTable columns={VARIANT_COLUMNS} rows={s.variants} rowKey={(r) => `${r.step}-${r.variant}`} />
-        </div>
-      ) : null}
-    </div>
-  );
+  const rows = s.steps.flatMap((step) => {
+    const variants = s.variants.filter((v) => v.step === step.step);
+    return variants.length > 1 ? variants : [step];
+  });
+  return <DataTable columns={STEP_COLUMNS} rows={rows} rowKey={(r) => `${r.step}-${r.variant ?? ""}`} empty="Nothing sent." />;
 }
 
 const STATUS_TONE = { Upcoming: "info", Held: "good", "No-show": "warn", Cancelled: "bad", Unconfirmed: "warn", Rescheduled: "muted" };
@@ -309,65 +144,73 @@ const BOOKING_COLUMNS = [
   {
     key: "match",
     label: "From email",
-    hint: "Lead in campaign: the booker's address is a lead in these campaigns. Same company: another address at their company is. Link from email: the booking carries the campaign's utm_source.",
     render: (r) => (r.match ? <Pill tone="good">{r.match}</Pill> : <span className="text-muted-foreground">{r.source ? `No · ${r.source}` : "No"}</span>),
   },
 ];
 
+/** Cal.com bookings made in the period: those that came from these emails, or all of them. */
 function Bookings({ data }) {
-  if (data.bookingsError) return <ErrorLine>{data.bookingsError}</ErrorLine>;
-  const b = data.bookings;
-  if (!b) {
-    return <p className="text-xs text-muted-foreground">Add a Cal.com API key in Setup, below, to count the calls these emails book.</p>;
-  }
-  const f = b.fromEmail;
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        From email: {fmtNum(f.total)} booked · {fmtNum(f.upcoming)} upcoming · {fmtNum(f.held)} held · {fmtNum(f.noShow)} no-show
-        {b.cancelled ? ` · ${fmtNum(b.cancelled)} cancelled` : ""}. All bookings in the period: {fmtNum(b.all.total)}.
-        {b.unchecked ? ` ${fmtNum(b.unchecked)} bookers not checked against Instantly (over 100).` : ""}
-        {b.lookupFailures ? ` ${fmtNum(b.lookupFailures)} Instantly lookups failed; those bookers may be missing from email.` : ""}
-        {b.truncated ? " Only the latest 1,000 bookings were read." : ""}
-      </p>
-      <BookingTable rows={b.rows} />
-    </div>
-  );
-}
-
-function BookingTable({ rows }) {
   const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.filter((r) => r.fromEmail);
+  const b = data.bookingsError ? null : data.bookings;
+  const rows = b ? (all ? b.rows : b.rows.filter((r) => r.fromEmail)) : [];
+  const warnings = b
+    ? [
+        b.unchecked ? `${fmtNum(b.unchecked)} bookers not checked against Instantly.` : "",
+        b.lookupFailures ? `${fmtNum(b.lookupFailures)} Instantly lookups failed.` : "",
+        b.truncated ? "Only the latest 1,000 bookings were read." : "",
+      ].filter(Boolean)
+    : [];
   return (
-    <div className="space-y-2">
-      <Segmented
-        label="Bookings shown"
-        value={all ? "all" : "email"}
-        onChange={(v) => setAll(v === "all")}
-        options={[
-          { value: "email", label: "From email" },
-          { value: "all", label: "All bookings" },
-        ]}
-      />
-      <DataTable columns={BOOKING_COLUMNS} rows={shown} rowKey={(r) => r.uid} empty={all ? "No bookings in this period." : "No bookings from email in this period."} />
-    </div>
+    <Section
+      title="Calls booked"
+      actions={
+        b ? (
+          <Segmented
+            label="Bookings shown"
+            value={all ? "all" : "email"}
+            onChange={(v) => setAll(v === "all")}
+            options={[
+              { value: "email", label: `From email ${fmtNum(b.fromEmail.total)}` },
+              { value: "all", label: `All ${fmtNum(b.all.total)}` },
+            ]}
+          />
+        ) : null
+      }
+    >
+      {data.bookingsError ? (
+        <ErrorLine>{data.bookingsError}</ErrorLine>
+      ) : !b ? (
+        <p className="text-xs text-muted-foreground">Cal.com is not connected.</p>
+      ) : (
+        <div className="space-y-2">
+          {warnings.length ? <p className="text-[11px] text-muted-foreground">{warnings.join(" ")}</p> : null}
+          <DataTable columns={all ? BOOKING_COLUMNS : BOOKING_COLUMNS.slice(0, 4)} rows={rows} rowKey={(r) => r.uid} limit={8} empty="No bookings." />
+        </div>
+      )}
+    </Section>
   );
 }
 
 const CAMPAIGN_COLUMNS = [
   { key: "name", label: "Campaign", render: (r) => r.name || <span className="font-mono text-muted-foreground">{r.id}</span> },
   { key: "status", label: "Status", render: (r) => <Pill tone={r.statusTone}>{r.status}</Pill> },
-  { key: "leads", label: "Leads", align: "right", hint: "All leads in the campaign.", render: (r) => fmtNum(r.leads) },
-  { key: "contacted", label: "Contacted", align: "right", hint: "Leads whose sequence has started (all time).", render: (r) => fmtNum(r.contacted) },
   { key: "sent", label: "Sent", align: "right", render: (r) => fmtNum(r.sent) },
-  { key: "bounceRate", label: "Bounce rate", align: "right", render: rateCell("bounceRate") },
-  { key: "replied", label: "Replies", align: "right", render: (r) => fmtNum(r.replied) },
+  { key: "bounceRate", label: "Bounce", align: "right", render: rateCell("bounceRate") },
   { key: "replyRate", label: "Reply rate", align: "right", render: rateCell("replyRate") },
+  {
+    key: "left",
+    label: "Leads left",
+    align: "right",
+    render: (r) => (r.left == null ? "—" : <span className={r.leftAlert ? "font-semibold text-destructive" : undefined}>{fmtNum(r.left)}</span>),
+  },
 ];
 
+/** Each campaign for the period, with the leads it has left to contact. */
 function Campaigns({ data }) {
   if (data.campaignsError) return <ErrorLine>{data.campaignsError}</ErrorLine>;
-  return <DataTable columns={CAMPAIGN_COLUMNS} rows={data.campaigns || []} rowKey={(r) => r.id} />;
+  const runway = new Map((data.runwayError ? [] : data.runway?.campaigns || []).filter((c) => c.found).map((c) => [c.id, c]));
+  const rows = (data.campaigns || []).map((c) => ({ ...c, left: runway.get(c.id)?.left ?? null, leftAlert: Boolean(runway.get(c.id)?.alert) }));
+  return <DataTable columns={CAMPAIGN_COLUMNS} rows={rows} rowKey={(r) => r.id} empty="No campaigns." />;
 }
 
 const VISIT_COLUMNS = (first) => [
@@ -377,37 +220,54 @@ const VISIT_COLUMNS = (first) => [
   { key: "keyEvents", label: "Key events", align: "right", render: (r) => fmtNum(r.keyEvents) },
 ];
 
+/** GA4 visits tagged with the campaigns' utm_source, by landing page or by utm_campaign. */
 function Visits({ data, utmSource }) {
-  if (data.visitsError) return <ErrorLine>{data.visitsError}</ErrorLine>;
-  const v = data.visits;
-  if (!v?.connected) {
-    return <p className="text-xs text-muted-foreground">GA4 isn&apos;t connected for this company. Connect it in the Search view&apos;s Setup to see visits from email.</p>;
-  }
-  const example = `?utm_source=${utmSource}&utm_medium=email&utm_campaign=<campaign-name>`;
+  const [by, setBy] = useState("pages");
+  const v = data.visitsError ? null : data.visits;
+  const ready = Boolean(v?.connected && v.sessions > 0);
   return (
-    <div className="space-y-4">
-      {v.sessions === 0 ? (
-        <div className="space-y-1 text-xs text-muted-foreground">
-          <p>No visits tagged utm_source={utmSource} in this period.</p>
-          <p>
-            Add this to every link in the campaign&apos;s emails so GA4 can tell the visits apart:{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">{example}</code>
-          </p>
-        </div>
+    <Section
+      title="Site visits from email"
+      actions={
+        ready ? (
+          <Segmented
+            label="Group by"
+            value={by}
+            onChange={setBy}
+            options={[
+              { value: "pages", label: "Landing page" },
+              { value: "campaigns", label: "Campaign" },
+            ]}
+          />
+        ) : null
+      }
+    >
+      {data.visitsError ? (
+        <ErrorLine>{data.visitsError}</ErrorLine>
+      ) : !v?.connected ? (
+        <p className="text-xs text-muted-foreground">GA4 is not connected.</p>
+      ) : !ready ? (
+        <p className="text-xs text-muted-foreground">
+          No visits tagged{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">utm_source={utmSource}</code>.
+        </p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <DataTable columns={VISIT_COLUMNS("utm_campaign")} rows={v.campaigns} rowKey={(r) => r.name} />
-          <DataTable columns={VISIT_COLUMNS("Landing page")} rows={v.pages} rowKey={(r) => r.name} />
-        </div>
+        <DataTable
+          key={by}
+          columns={VISIT_COLUMNS(by === "pages" ? "Landing page" : "Campaign")}
+          rows={by === "pages" ? v.pages : v.campaigns}
+          rowKey={(r) => r.name}
+          limit={8}
+        />
       )}
-    </div>
+    </Section>
   );
 }
 
 const INBOX_COLUMNS = [
   { key: "email", label: "Inbox", className: "break-all" },
-  { key: "score", label: "Health score", align: "right", hint: "Instantly's warm-up health score (0–100).", render: (r) => (r.score == null ? "—" : fmtNum(r.score)) },
-  { key: "inboxRate", label: "Landed in inbox", align: "right", hint: "Warm-up emails that landed in the inbox, not spam.", render: rateCell("inboxRate") },
+  { key: "score", label: "Health score", align: "right", render: (r) => (r.score == null ? "—" : fmtNum(r.score)) },
+  { key: "inboxRate", label: "Landed in inbox", align: "right", render: rateCell("inboxRate") },
   {
     key: "tone",
     label: "",
@@ -418,27 +278,6 @@ const INBOX_COLUMNS = [
 function Inboxes({ data }) {
   if (data.inboxesError) return <ErrorLine>{data.inboxesError}</ErrorLine>;
   return <DataTable columns={INBOX_COLUMNS} rows={data.inboxes || []} rowKey={(r) => r.email} empty="No sending inboxes found on these campaigns." />;
-}
-
-function Footnotes() {
-  return (
-    <div className="max-w-prose space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-      <p>
-        Numbers come straight from Instantly. Days are UTC days. Delivered is sent minus bounced. Changes compare with the period of the same length just
-        before.
-      </p>
-      <p>
-        <sup className="mr-0.5">1</sup>Replied: people who replied, each email counted separately, out of delivered emails. Automatic replies such as
-        out-of-office notes are not counted.
-      </p>
-      <p>
-        <sup className="mr-0.5">2</sup>With Cal.com connected: calls booked in the period (cancelled and rescheduled-away bookings not counted) whose
-        booker is a lead in these campaigns, works at the same company as one, or arrived through a link tagged with the campaign&apos;s utm_source.
-        A rescheduled call counts once, in the period its new booking was made. Without it: leads marked Meeting booked in Instantly, which only moves when someone sets that status there.
-      </p>
-      <p>Bounced: watch from 3%, problem from 5%, judged once 30 emails are sent.</p>
-    </div>
-  );
 }
 
 function Setup({ companyId, setup, onSaved }) {
@@ -638,12 +477,20 @@ function Setup({ companyId, setup, onSaved }) {
   );
 }
 
-export default function OutreachSection({ companyId }) {
-  const [range, setRange] = useState("7");
+/**
+ * @param {{
+ *   companyId: string,
+ *   range: string,                 "7" | "28" | "90" | "all", from the page header
+ *   reloadKey: number,             a new value reads Instantly again (the header's Refresh)
+ *   controlsOpen: boolean, onControlsOpenChange: (open: boolean) => void,
+ *   setupOpen: boolean, onSetupOpenChange: (open: boolean) => void,
+ *   onState: (state: { configured: boolean, loading: boolean }) => void,
+ * }} props
+ */
+export default function OutreachSection({ companyId, range, reloadKey, controlsOpen, onControlsOpenChange, setupOpen, onSetupOpenChange, onState }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [controlsOpen, setControlsOpen] = useState(false);
   const [dncVersion, setDncVersion] = useState(0);
   const controlsChanged = useRef(false);
   const requestId = useRef(0);
@@ -664,7 +511,12 @@ export default function OutreachSection({ companyId }) {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, reloadKey]);
+
+  const configured = Boolean(result?.setup?.configured);
+  useEffect(() => {
+    onState?.({ configured, loading });
+  }, [onState, configured, loading]);
 
   if (!result) {
     if (loading) return <Loading />;
@@ -680,101 +532,68 @@ export default function OutreachSection({ companyId }) {
   }
 
   const { setup, data } = result;
-  const names = (data?.campaigns || []).map((c) => c.name).filter(Boolean);
   const campaignNames = Object.fromEntries((data?.campaigns || []).map((c) => [c.id, c.name]));
   const replyCampaigns = setup.campaignIds.map((id) => ({ id, name: campaignNames[id] || "" }));
-  const dim = loading ? "pointer-events-none space-y-6 opacity-60 transition-opacity" : "space-y-6 transition-opacity";
-  const replies = <OutreachReplies companyId={companyId} campaigns={replyCampaigns} />;
+  const dim = loading ? "pointer-events-none space-y-4 opacity-60 transition-opacity" : "space-y-4 transition-opacity";
 
   return (
-    <div className="space-y-6">
-      {setup.configured ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">
-            {names.length ? names.join(" · ") : `${setup.campaignIds.length} campaign${setup.campaignIds.length === 1 ? "" : "s"}`} · from Instantly
-            {result.fetchedAt ? ` · loaded ${fmtDate(result.fetchedAt)}` : ""}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented label="Outreach range" value={range} onChange={setRange} options={RANGES} />
-            <Button type="button" size="sm" variant="outline" onClick={() => setControlsOpen(true)}>
-              <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
-              Controls
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={load} disabled={loading}>
-              {loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-              Refresh
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
+    <div className="space-y-4">
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {result.error ? <ErrorLine>{result.error}</ErrorLine> : null}
 
+      {!setup.configured ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-border px-4 py-6">
+          <p className="text-sm text-muted-foreground">Outreach is not set up.</p>
+          <Button type="button" size="sm" onClick={() => onSetupOpenChange(true)}>
+            Open Setup
+          </Button>
+        </div>
+      ) : null}
+
       {setup.configured && data ? (
         <div className={dim} aria-busy={loading}>
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="min-w-0 lg:col-span-2">
-              <Cards data={data} />
-              <div className="mt-3">
-                <LeadsLeft data={data} />
-              </div>
-            </div>
-            <div className="min-w-0">
-              <DailyPanel data={data} />
-            </div>
+          <Cards data={data} />
+
+          <Section
+            title="Sent and replies"
+            actions={
+              <>
+                <Key color={DAILY_CONFIG.sent.color}>Sent</Key>
+                <Key color={DAILY_CONFIG.replied.color}>Replies</Key>
+              </>
+            }
+          >
+            <DailyChart data={data} />
+          </Section>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Section title="Sequence">
+              <Steps data={data} />
+            </Section>
+            <Section title="Campaigns">
+              <Campaigns data={data} />
+            </Section>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Bookings data={data} />
+            <Visits data={data} utmSource={setup.utmSource} />
           </div>
         </div>
       ) : null}
 
       {/* One place in the tree whether or not the counts loaded, so it never mounts twice. */}
-      {setup.configured ? replies : null}
+      {setup.configured ? <OutreachReplies companyId={companyId} campaigns={replyCampaigns} /> : null}
 
-      {setup.configured ? (
-        <Section
-          title="Do Not Contact"
-          description="Everyone Refresh leads keeps out of this company's campaigns: people excluded, and people already contacted."
-          collapsible
-          defaultOpen={false}
-        >
-          <OutreachDnc companyId={companyId} campaignNames={campaignNames} version={dncVersion} />
-        </Section>
-      ) : null}
-
-      {setup.configured && data ? (
-        <div className={dim} aria-busy={loading}>
-          <Section title="Calls booked" description="Cal.com bookings made in the period, and which came from these emails.">
-            <Bookings data={data} />
-          </Section>
-
-          <Section title="By email in the sequence" description="How the first email and each follow-up perform; A/B variants when there are any.">
-            <Steps data={data} />
-          </Section>
-
-          <Section title="Site visits from email" description="GA4 visits whose utm_source matches the campaign's links, and the key events on them.">
-            <Visits data={data} utmSource={setup.utmSource} />
-          </Section>
-
-          <Section title="Campaigns" description="Each campaign in this view, for the period.">
-            <Campaigns data={data} />
-          </Section>
-
-          <Section title="Sending inboxes" description="The inboxes these campaigns send from, with Instantly's warm-up health.">
-            <Inboxes data={data} />
-          </Section>
-
-          <Footnotes />
-        </div>
-      ) : null}
-
-      <Section
-        title="Setup"
-        description="The Instantly API key, the campaigns this company's view shows, and Cal.com for calls booked."
-        collapsible
-        defaultOpen={!setup.configured}
-      >
-        <Setup companyId={companyId} setup={setup} onSaved={load} />
-      </Section>
+      <Dialog open={setupOpen} onOpenChange={onSetupOpenChange}>
+        <DialogContent className="flex max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl flex-col gap-4 overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Outreach setup</DialogTitle>
+            <DialogDescription>The Instantly API key, the campaigns shown, and Cal.com for calls booked.</DialogDescription>
+          </DialogHeader>
+          <Setup companyId={companyId} setup={setup} onSaved={load} />
+        </DialogContent>
+      </Dialog>
 
       {setup.configured ? (
         <OutreachControls
@@ -784,7 +603,7 @@ export default function OutreachSection({ companyId }) {
             controlsChanged.current = true;
           }}
           onOpenChange={(next) => {
-            setControlsOpen(next);
+            onControlsOpenChange(next);
             // Exclusions may have changed: the Do Not Contact list reads again.
             if (!next) setDncVersion((v) => v + 1);
             // Something was changed in Instantly: show the view as it is now.
@@ -793,7 +612,16 @@ export default function OutreachSection({ companyId }) {
               load();
             }
           }}
-        />
+        >
+          <div className="space-y-2 border-t border-border pt-4">
+            <h3 className="text-sm font-semibold">Sending inboxes</h3>
+            {data ? <Inboxes data={data} /> : null}
+          </div>
+          <div className="space-y-2 border-t border-border pt-4">
+            <h3 className="text-sm font-semibold">Do Not Contact</h3>
+            <OutreachDnc companyId={companyId} campaignNames={campaignNames} version={dncVersion} />
+          </div>
+        </OutreachControls>
       ) : null}
     </div>
   );

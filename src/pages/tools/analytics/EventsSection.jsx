@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { ErrorLine, Loading, Section } from "@/components/SectionBlocks";
 import { analyzeEvents, deleteAnalyticsEvent, getAnalyticsEvents, saveAnalyticsEvent, saveAnnotation } from "./api";
 import { fmtDay, fmtNum } from "./format";
-import { DataTable, Pill, Segmented } from "./parts";
+import { DataTable, Pill, Segmented, Tile, Tiles } from "./parts";
 
 const GROUPS = [
   { id: "search", label: "Search" },
@@ -256,9 +256,6 @@ function AnnotationCard({ annotation: a, metric, events, busy, editing, onEdit, 
               {busy === `recheck-${a.id}` ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <RotateCw className="mr-1 h-3 w-3" />}
               Re-check
             </Button>
-            <span className="text-[11px] text-muted-foreground">
-              Events checked from {fmtDay(a.window_from)} to {fmtDay(a.window_to)}
-            </span>
           </div>
         </>
       )}
@@ -341,6 +338,7 @@ export default function EventsSection({ companyId }) {
   const [typeFilter, setTypeFilter] = useState("all");
   const [shown, setShown] = useState(LOG_PAGE);
   const [formKey, setFormKey] = useState(0);
+  const [adding, setAdding] = useState(false);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -422,7 +420,8 @@ export default function EventsSection({ companyId }) {
   const upToDate = view.pendingWeeks === 0 && view.staleCount === 0;
   const logRows = (view.events || []).filter((e) => typeFilter === "all" || e.type === typeFilter);
   const typesPresent = [...new Set((view.events || []).map((e) => e.type))];
-  const lastWeek = view.series[view.series.length - 1]?.week;
+  const verdicts = { explained: 0, partly: 0, unexplained: 0 };
+  for (const a of annotations) verdicts[VERDICT[a.verdict] ? a.verdict : "unexplained"] += 1;
 
   const columns = [
     { key: "date", label: "Date", className: "whitespace-nowrap tabular-nums", render: (e) => fmtDay(e.date) },
@@ -440,7 +439,6 @@ export default function EventsSection({ companyId }) {
     {
       key: "linked",
       label: "Explains",
-      hint: "The numbered moves on this chart that cite this event.",
       className: "whitespace-nowrap",
       render: (e) => (linkedBy.get(e.id) || []).map((n) => `#${n}`).join(", ") || <span className="text-muted-foreground">—</span>,
     },
@@ -481,16 +479,27 @@ export default function EventsSection({ companyId }) {
   const editing = editingEvent ? (view.events || []).find((e) => e.id === editingEvent) : null;
 
   return (
-    <div className={loading ? "space-y-6 opacity-60 transition-opacity" : "space-y-6 transition-opacity"} aria-busy={loading}>
+    <div className={loading ? "space-y-4 opacity-60 transition-opacity" : "space-y-4 transition-opacity"} aria-busy={loading}>
       {actionError ? <ErrorLine>{actionError}</ErrorLine> : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {notice ? <p className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p> : null}
 
+      <Tiles>
+        <Tile label="Moves flagged" value={fmtNum(annotations.length)} />
+        <Tile label="Explained" value={fmtNum(verdicts.explained)} />
+        <Tile label="Partly explained" value={fmtNum(verdicts.partly)} />
+        <Tile label="Unexplained" value={fmtNum(verdicts.unexplained)} />
+        <Tile label="Weeks to analyse" value={fmtNum(view.pendingWeeks)} />
+        <Tile label="Events logged" value={fmtNum((view.events || []).length)} />
+      </Tiles>
+
       <Section
-        title={current?.label || "Chart"}
-        description={`${current?.note || ""} Weekly, complete weeks only${lastWeek ? `, through the week of ${fmtDay(lastWeek)}` : ""}.`}
+        title="Trend"
         actions={
           <>
+            <span className="text-xs text-muted-foreground">
+              {view.analyzedThrough ? `Analysed through ${fmtDay(view.analyzedThrough)}` : "Not analysed"}
+            </span>
             <Select value={view.metric} onValueChange={setMetric}>
               <SelectTrigger className="h-8 w-64 text-xs" aria-label="Chart">
                 <SelectValue />
@@ -520,25 +529,22 @@ export default function EventsSection({ companyId }) {
         {hasData ? (
           <div className="space-y-2">
             <MovesChart data={series} metric={current} annotations={annotations} events={chartEvents} />
-            <p className="text-[11px] text-muted-foreground">
-              Numbers mark weeks that moved more than half away from the average of the 4 weeks before. Dotted lines mark weeks with a logged event.{" "}
-              {view.analyzedThrough
-                ? `Analysed through the week of ${fmtDay(view.analyzedThrough)}.`
-                : "Not analysed yet."}
-              {busy === "analyze" ? " This can take a minute." : ""}
-              {view.aiReady ? "" : " ANTHROPIC_API_KEY is not set, so explanations use a simple rule."}
-            </p>
+{busy === "analyze" || !view.aiReady ? (
+              <p className="text-[11px] text-muted-foreground">
+                {busy === "analyze" ? "This can take a minute. " : ""}
+                {view.aiReady ? "" : "ANTHROPIC_API_KEY is not set: causes come from a simple rule."}
+              </p>
+            ) : null}
           </div>
         ) : (
           <p className="flex h-40 items-center justify-center rounded-md border border-dashed border-border px-4 text-center text-xs text-muted-foreground">
-            No data for this chart yet — check Setup under Search, AI or Traffic.
+            No data for this chart.
           </p>
         )}
       </Section>
 
       <Section
-        title="What moved and why"
-        description="Saved once analysed. A person's edit is kept; a new event reopens the moves it could explain."
+        title="Moves"
       >
         {annotations.length ? (
           <ul className="space-y-3">
@@ -565,15 +571,33 @@ export default function EventsSection({ companyId }) {
         ) : (
           <p className="text-xs text-muted-foreground">
             {view.analyzedThrough
-              ? "No week on this chart moved enough to flag."
-              : "Click Analyze to find the weeks that moved and match them to events."}
+              ? "No moves."
+              : "Not analysed."}
           </p>
         )}
       </Section>
 
       <Section
         title="Event log"
-        description="Publishes, site deploys and sends are logged automatically. Add anything else that could move a chart: posts, listings, launches, search updates."
+        actions={
+          <>
+            {typesPresent.length > 1 ? (
+              <Segmented
+                label="Event type"
+                value={typeFilter}
+                onChange={(v) => {
+                  setTypeFilter(v);
+                  setShown(LOG_PAGE);
+                }}
+                options={[{ value: "all", label: "All" }, ...typesPresent.map((t) => ({ value: t, label: TYPE_LABEL[t] || t }))]}
+              />
+            ) : null}
+            <Button type="button" size="sm" onClick={() => setAdding((v) => !v)} disabled={Boolean(editing)}>
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              Add event
+            </Button>
+          </>
+        }
       >
         <div className="space-y-4">
           {editing ? (
@@ -587,31 +611,24 @@ export default function EventsSection({ companyId }) {
                 if (await run("event", () => saveAnalyticsEvent(companyId, form), "Event saved.")) setEditingEvent("");
               }}
             />
-          ) : (
+          ) : adding ? (
             <EventForm
               key={formKey}
               types={view.eventTypes}
               saving={busy === "event"}
+              onCancel={() => setAdding(false)}
               onSave={async (form) => {
-                if (await run("event", () => saveAnalyticsEvent(companyId, form), "Event added.")) setFormKey((k) => k + 1);
+                if (await run("event", () => saveAnalyticsEvent(companyId, form), "Event added.")) {
+                  setFormKey((k) => k + 1);
+                  setAdding(false);
+                }
               }}
             />
-          )}
+          ) : null}
           {view.collect?.deploys && !view.collect.deploys.ok ? (
             <p className="text-[11px] text-muted-foreground">Site deploys not logged: {view.collect.deploys.message}</p>
           ) : null}
           {view.collect?.error ? <ErrorLine>{view.collect.error}</ErrorLine> : null}
-          {typesPresent.length > 1 ? (
-            <Segmented
-              label="Event type"
-              value={typeFilter}
-              onChange={(v) => {
-                setTypeFilter(v);
-                setShown(LOG_PAGE);
-              }}
-              options={[{ value: "all", label: "All" }, ...typesPresent.map((t) => ({ value: t, label: TYPE_LABEL[t] || t }))]}
-            />
-          ) : null}
           <DataTable columns={columns} rows={logRows.slice(0, shown)} rowKey={(e) => e.id} empty="No events logged yet." />
           {logRows.length > shown ? (
             <Button type="button" size="sm" variant="ghost" onClick={() => setShown((n) => n + 100)}>
