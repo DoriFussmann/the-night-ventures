@@ -339,3 +339,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Decided (CEO):** no new mechanism. The low-risk rule of 2026-12-17 is the definition (winning page, or Google clicks / impressions over `lowrisk_clicks` / `lowrisk_impressions` in 90 days, read again on every "Work out the actions"). Only a label was added: "Protected page" on the action card and the board card where `spec.risk.verdict` is `high`.
 - **Declined for now (CEO):** applying the rule to the article-update rewrite tool, which can still rewrite a protected article.
 - **Rejected:** a fixed top-10 list (needs upkeep; the threshold already covers 8 of Rupert's top 10 by Google clicks).
+
+## 2026-12-26 · Fan-Out: the engines' actions are not merged (CEO)
+- **Decided (CEO):** actions for Gemini and actions for ChatGPT stay apart; no single list. What is needed is a guardrail so the two do not cannibalize each other. This replaces "one action list, tagged by engine" (Claude's plan of the same day).
+- **Built:** a page cited where either engine recommends the company is never rewritten for the other: add only. The CEO also asked for each Gemini result to be laid out under titles (Result, Evidence, Recommendation).
+- **Left open:** Gemini's recommendations have no done/dismissed state and are not sent to the article tools.
+
