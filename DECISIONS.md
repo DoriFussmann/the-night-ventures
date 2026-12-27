@@ -333,3 +333,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 ## 2026-12-26 · Fan-Out: engine priority (CEO)
 - **Decided (CEO):** ChatGPT and Gemini weigh the same. Between an action that helps only one and an action that helps only the other, the engine with the bigger gap goes first; an action that helps both goes before either.
 
+
+## 2026-12-26 · Fan-Out: "Protected page" label (CEO)
+- **Asked (CEO):** pages that bring the traffic are "Protected"; an action that would modify one must say so; the list refreshes by itself.
+- **Decided (CEO):** no new mechanism. The low-risk rule of 2026-12-17 is the definition (winning page, or Google clicks / impressions over `lowrisk_clicks` / `lowrisk_impressions` in 90 days, read again on every "Work out the actions"). Only a label was added: "Protected page" on the action card and the board card where `spec.risk.verdict` is `high`.
+- **Declined for now (CEO):** applying the rule to the article-update rewrite tool, which can still rewrite a protected article.
+- **Rejected:** a fixed top-10 list (needs upkeep; the threshold already covers 8 of Rupert's top 10 by Google clicks).
