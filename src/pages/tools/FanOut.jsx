@@ -984,28 +984,39 @@ export default function FanOut() {
   useEffect(() => setActionsWork({ progress: "", missing: [], note: "" }), [situation?.id]);
 
   // Done, Decided, Dismiss, Reopen. A failure is shown in plain words; a reopen that meets an open entry with the same key merges into it.
-  const changeAction = (id, patch) => guard("action-edit", async () => {
+  // Answers what happened ({ ok, text }) so the entry that was clicked can say it in place: the note and the error of the page sit far above it.
+  const changeAction = async (id, patch) => {
+    let said = null;
+    await guard("action-edit", async () => {
     try {
       if (patch.brief) {
         const made = await makeActionBrief(companyId, id, patch.top);
         if (made.actions) setActions(made.actions);
-        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its brief in AEO Generation." : `Brief made in AEO Generation, under "Fan-Out": ${made.brief?.title || ""} (${made.brief?.pillar || ""}). Read it there, complete it and write the article.${patch.top && !made.existed ? " It is marked for the top of the pipeline: that is pre-selected when you schedule it." : ""}` }));
+        const note = made.existed ? "This action already has its brief in AEO Generation." : `Brief made in AEO Generation, under "Fan-Out": ${made.brief?.title || ""} (${made.brief?.pillar || ""}). Read it there, complete it and write the article.${patch.top && !made.existed ? " It is marked for the top of the pipeline: that is pre-selected when you schedule it." : ""}`;
+        setActionsWork((w) => ({ ...w, note }));
+        said = { ok: true, text: note };
         return;
       }
       if (patch.modify) {
         const made = await makeActionAdditions(companyId, id);
         if (made.actions) setActions(made.actions);
         const n = made.modification?.additions || 0;
-        setActionsWork((w) => ({ ...w, note: made.existed ? "This action already has its additions in AEO Generation." : `${n} ${n === 1 ? "addition" : "additions"} written for "${made.modification?.title || ""}", in AEO Generation under Modifications. Read them there, change or drop any, then publish them to the site.${(made.refused || []).length ? ` ${made.refused.length} more ${made.refused.length === 1 ? "was" : "were"} left out because ${made.refused.length === 1 ? "it" : "they"} would not only add.` : ""}` }));
+        const note = made.existed ? "This action already has its additions in AEO Generation." : `${n} ${n === 1 ? "addition" : "additions"} written for "${made.modification?.title || ""}", in AEO Generation under Modifications. Read them there, change or drop any, then publish them to the site.${(made.refused || []).length ? ` ${made.refused.length} more ${made.refused.length === 1 ? "was" : "were"} left out because ${made.refused.length === 1 ? "it" : "they"} would not only add.` : ""}`;
+        setActionsWork((w) => ({ ...w, note }));
+        said = { ok: true, text: note };
         return;
       }
       const out = await setActionStatus(companyId, id, patch.status);
       if (out.actions) setActions(out.actions);
       setActionsWork((w) => ({ ...w, note: out.merged ? out.message : w.note }));
     } catch (err) {
-      throw new Error(err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : patch.brief ? "The brief could not be made. Try again." : patch.modify ? "The additions could not be written. Try again." : "This change could not be saved. Try again.");
+      const text = err?.message && !/violates|duplicate key|constraint|relation|syntax/i.test(err.message) ? err.message : patch.brief ? "The brief could not be made. Try again." : patch.modify ? "The additions could not be written. Try again." : "This change could not be saved. Try again.";
+      said = { ok: false, text: /failed to fetch|networkerror|load failed/i.test(text) ? "The connection dropped before an answer came back. Reload the page: if the work finished, it shows here." : text };
+      throw new Error(said.text);
     }
-  });
+    });
+    return said;
+  };
 
   /*
    * Run all: from the saved Situation, every step on its own, each one confirmed, up to the Results (step 5) or

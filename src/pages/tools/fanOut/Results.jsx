@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Fold, SearchTable, SummaryCard } from "./Score";
@@ -644,6 +644,26 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
   const { companyId } = useParams();
   const [open, setOpen] = useState(startOpen);
   const [top, setTop] = useState(false);
+  // What this entry's own button is doing and what came of it, said next to the button.
+  const [said, setSaid] = useState(null); // { state: "working" | "ok" | "error", text }
+  const [secs, setSecs] = useState(0);
+  const mine = said?.state === "working";
+  useEffect(() => {
+    if (!mine) return undefined;
+    setSecs(0);
+    const t = setInterval(() => setSecs((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [mine]);
+  const ask = async (patch, text) => {
+    setSaid({ state: "working", text });
+    const out = await onChange(a.id, patch);
+    setSaid(out?.text ? { state: out.ok ? "ok" : "error", text: out.text } : null);
+  };
+  const saidLine = said && (
+    <p role="status" className={`basis-full rounded-md px-2 py-1.5 ${said.state === "error" ? "bg-destructive/10 text-destructive" : said.state === "ok" ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}>
+      {said.state === "working" ? `${said.text} ${secs} s so far. Keep this page open.` : said.state === "error" ? `It did not work: ${said.text}` : said.text}
+    </p>
+  );
   const spec = a.spec || {};
   const ai = spec.worded_by === "ai";
   const codes = actionCodes(a);
@@ -704,12 +724,14 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
                   </span>
                   {spec.modification.status === "sent" && spec.modification.pr_url && link({ url: spec.modification.pr_url, title: spec.modification.published ? "The change on GitHub" : "Open the pull request" })}
                   <Link className="underline underline-offset-2 hover:text-foreground" to={`/company/${companyId}/aeo-generation#modifications`}>Open AEO Generation</Link>
+                  {saidLine}
                 </>
               ) : a.status === "open" && !modifiable(a) ? (
                 <>
-                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { modify: true })}>
-                    {working ? "Working…" : "Make the additions in AEO Generation"}
+                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => ask({ modify: true }, "Reading the live article and writing the additions. This takes one to three minutes.")}>
+                    {mine ? "Writing the additions…" : "Make the additions in AEO Generation"}
                   </Button>
+                  {saidLine}
                   <span className="basis-full text-muted-foreground">Reads the live article and writes what to add: sections, a table, questions and answers or a line, each with its place. Nothing of the article is rewritten or removed. Takes about a minute. You read the additions there, change or drop any, then publish them to the site from there.</span>
                 </>
               ) : a.status === "open" ? (
@@ -723,12 +745,14 @@ export function ActionEntry({ a, situationCode, working, onChange, startOpen = f
                 <>
                   <span className="text-foreground">Brief in AEO Generation: {spec.brief.title} · {spec.brief.pillar}</span>
                   <Link className="underline underline-offset-2 hover:text-foreground" to={`/company/${companyId}/aeo-generation`}>Open AEO Generation</Link>
+                  {saidLine}
                 </>
               ) : a.status === "open" ? (
                 <>
-                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => onChange(a.id, { brief: true, top })}>
-                    {working ? "Working…" : "Make the brief in AEO Generation"}
+                  <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => ask({ brief: true, top }, "Writing the brief. This takes about a minute.")}>
+                    {mine ? "Writing the brief…" : "Make the brief in AEO Generation"}
                   </Button>
+                  {saidLine}
                   <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
                     <input type="checkbox" checked={top} disabled={working} onChange={(e) => setTop(e.target.checked)} />
                     Top of the pipeline
