@@ -43,7 +43,8 @@ function Cards({ data }) {
   const c = data.cards;
   if (!c) return null;
   const t = c.totals;
-  const r = data.runwayError ? null : data.runway;
+  // No campaign found in the all-time rows: nothing to count, so the tile stays empty.
+  const r = data.runwayError || !data.runway?.campaigns?.some((c) => c.found) ? null : data.runway;
   return (
     <div className="space-y-2">
       {data.previousError ? <ErrorLine>Changes not shown: {data.previousError}</ErrorLine> : null}
@@ -484,7 +485,7 @@ function Setup({ companyId, setup, onSaved }) {
  *   reloadKey: number,             a new value reads Instantly again (the header's Refresh)
  *   controlsOpen: boolean, onControlsOpenChange: (open: boolean) => void,
  *   setupOpen: boolean, onSetupOpenChange: (open: boolean) => void,
- *   onState: (state: { configured: boolean, loading: boolean }) => void,
+ *   onState: (state: { ready: boolean, configured: boolean, loading: boolean }) => void,
  * }} props
  */
 export default function OutreachSection({ companyId, range, reloadKey, controlsOpen, onControlsOpenChange, setupOpen, onSetupOpenChange, onState }) {
@@ -514,9 +515,10 @@ export default function OutreachSection({ companyId, range, reloadKey, controlsO
   }, [load, reloadKey]);
 
   const configured = Boolean(result?.setup?.configured);
+  const ready = Boolean(result);
   useEffect(() => {
-    onState?.({ configured, loading });
-  }, [onState, configured, loading]);
+    onState?.({ ready, configured, loading });
+  }, [onState, ready, configured, loading]);
 
   if (!result) {
     if (loading) return <Loading />;
@@ -601,11 +603,11 @@ export default function OutreachSection({ companyId, range, reloadKey, controlsO
           open={controlsOpen}
           onChanged={() => {
             controlsChanged.current = true;
+            // Exclusions may have changed: the Do Not Contact list below reads again.
+            setDncVersion((v) => v + 1);
           }}
           onOpenChange={(next) => {
             onControlsOpenChange(next);
-            // Exclusions may have changed: the Do Not Contact list reads again.
-            if (!next) setDncVersion((v) => v + 1);
             // Something was changed in Instantly: show the view as it is now.
             if (!next && controlsChanged.current) {
               controlsChanged.current = false;

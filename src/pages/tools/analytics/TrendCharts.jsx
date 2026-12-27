@@ -101,19 +101,31 @@ export function SearchTrend({ summary }) {
   const { gsc, bing, granularity } = summary;
   const [metric, setMetric] = useState("clicks");
   const data = useMemo(() => {
+    const g = gsc?.series || [];
+    const b = bing?.series || [];
+    // Weekly buckets end on each engine's own latest day, so their dates differ by a few
+    // days: line them up from the newest bucket back, under Google's dates.
+    if (granularity === "week") {
+      const n = Math.max(g.length, b.length);
+      return Array.from({ length: n }, (_, i) => {
+        const gp = g[g.length - n + i];
+        const bp = b[b.length - n + i];
+        return { date: (gp || bp).date, google: gp?.[metric], bing: bp?.[metric] };
+      });
+    }
     const byDate = new Map();
-    for (const [name, block] of [
-      ["google", gsc],
-      ["bing", bing],
+    for (const [name, series] of [
+      ["google", g],
+      ["bing", b],
     ]) {
-      for (const p of block?.series || []) {
+      for (const p of series) {
         const row = byDate.get(p.date) || { date: p.date };
         row[name] = p[metric];
         byDate.set(p.date, row);
       }
     }
-    return [...byDate.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  }, [gsc, bing, metric]);
+    return [...byDate.values()].sort((a, b2) => String(a.date).localeCompare(String(b2.date)));
+  }, [gsc, bing, metric, granularity]);
   const config = Object.fromEntries(Object.entries(SEARCH_CONFIG).filter(([key]) => (key === "google" ? gsc : bing)));
   return (
     <Section

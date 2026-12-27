@@ -87,7 +87,7 @@ export default function Analytics() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [outreachReload, setOutreachReload] = useState(0);
-  const [outreach, setOutreach] = useState({ configured: false, loading: false });
+  const [outreach, setOutreach] = useState({ ready: false, configured: false, loading: false });
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -110,7 +110,7 @@ export default function Analytics() {
   }, [load]);
 
   useEffect(() => {
-    setOutreach({ configured: false, loading: false });
+    setOutreach({ ready: false, configured: false, loading: false });
   }, [companyId]);
 
   async function runAction(kind, fn, successMessage) {
@@ -137,7 +137,7 @@ export default function Analytics() {
 
   const isOutreach = view === "outreach";
   const refreshing = isOutreach ? outreach.loading : busy === "refresh";
-  const setupNeeded = isOutreach ? !outreach.configured && !outreach.loading : needsSetup(summary);
+  const setupNeeded = isOutreach ? outreach.ready && !outreach.configured : needsSetup(summary);
 
   return (
     <div className="space-y-4 pb-16">
@@ -162,7 +162,7 @@ export default function Analytics() {
               Controls
             </Button>
           ) : null}
-          <Button type="button" size="sm" variant={setupNeeded ? "default" : "outline"} onClick={() => setSetupOpen(true)} disabled={!isOutreach && !summary}>
+          <Button type="button" size="sm" variant={setupNeeded ? "default" : "outline"} onClick={() => setSetupOpen(true)} disabled={isOutreach ? !outreach.ready : !summary}>
             <Settings className="mr-1.5 h-3.5 w-3.5" />
             Setup
           </Button>
@@ -187,7 +187,7 @@ export default function Analytics() {
           {!summary.domain ? (
             <ErrorLine>No domain set for this company. Add it in AEO Playbook → Company.</ErrorLine>
           ) : null}
-          <div className={loading ? "pointer-events-none opacity-60 transition-opacity" : "transition-opacity"} aria-busy={loading}>
+          <div className={loading && !isOutreach ? "pointer-events-none opacity-60 transition-opacity" : "transition-opacity"} aria-busy={loading && !isOutreach}>
             <div className="space-y-4">
               {view === "events" ? (
                 <EventsSection key={companyId} companyId={companyId} />

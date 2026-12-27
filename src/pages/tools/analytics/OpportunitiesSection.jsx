@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Section } from "@/components/SectionBlocks";
 import { cn } from "@/lib/utils";
 import { DataTable, PageLink, Pill, Segmented } from "./parts";
-import { fmtNum, fmtPosition, shortUrl } from "./format";
+import { fmtNum, fmtPct, fmtPosition, shortUrl } from "./format";
 
 const TYPES = [
   { value: "striking", label: "Almost there" },
@@ -78,7 +78,21 @@ export default function OpportunitiesSection({ companyId, opportunities }) {
       render: (r) => (r.page ? <PageLink url={r.page}>{shortUrl(r.page)}</PageLink> : <span className="text-muted-foreground">No page</span>),
     },
     { key: "impressions", label: "Impr.", align: "right", render: (r) => num(r.metrics?.impressions) },
-    { key: "clicks", label: "Clicks", align: "right", render: (r) => num(r.metrics?.clicks) },
+    {
+      key: "clicks",
+      label: "Clicks",
+      align: "right",
+      className: "whitespace-nowrap",
+      render: (r) => (r.metrics?.prevClicks != null ? `${fmtNum(r.metrics.prevClicks)} → ${num(r.metrics.clicks)}` : num(r.metrics?.clicks)),
+    },
+    {
+      key: "ctr",
+      label: "CTR",
+      align: "right",
+      className: "whitespace-nowrap",
+      render: (r) =>
+        r.metrics?.ctr == null ? "—" : r.metrics.expectedCtr != null ? `${fmtPct(r.metrics.ctr)} of ${fmtPct(r.metrics.expectedCtr, 0)}` : fmtPct(r.metrics.ctr),
+    },
     { key: "position", label: "Pos.", align: "right", render: (r) => fmtPosition(r.metrics?.position) },
     { key: "action", label: "", align: "right", className: "whitespace-nowrap", render: (r) => <ActionButtons companyId={companyId} item={r} /> },
   ];
