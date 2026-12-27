@@ -330,3 +330,6 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Open with the CEO:** how to order actions when one helps only ChatGPT and another only Gemini. Default until answered: equal weight, the engine with the bigger gap first.
 - **Corrected:** the pilot's "in Gemini, cited means named" does not hold at 90 answers: cited in 53, named in 44 (Quality persona: cited 10, named 5).
 
+## 2026-12-26 · Fan-Out: engine priority (CEO)
+- **Decided (CEO):** ChatGPT and Gemini weigh the same. Between an action that helps only one and an action that helps only the other, the engine with the bigger gap goes first; an action that helps both goes before either.
+
