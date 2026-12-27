@@ -733,6 +733,20 @@ export default function FanOut() {
     }
   };
 
+  // Closes a Run and then asks Gemini. Reading the results can fail after the Run is closed and paid: Gemini is
+  // still asked, and the failure is raised afterwards. A Run that was removed (nothing came back) asks nothing.
+  const endThenGemini = async (run, stopped, say) => {
+    let failed = null;
+    try {
+      await endRun(run, stopped);
+    } catch (err) {
+      if (/it was removed/.test(err?.message || "")) throw err;
+      failed = err;
+    }
+    if (!stopRef.current) await geminiAfter(run.id, say);
+    if (failed) throw failed;
+  };
+
   const doRun = () => guard("run", async () => {
     stopRef.current = false;
     let run = openRun;
@@ -764,14 +778,14 @@ export default function FanOut() {
       await refreshScore(situation.id);
       return;
     }
-    await endRun(run, false);
-    await geminiAfter(run.id, setProgress);
+    await endThenGemini(run, false, setProgress);
   }).finally(() => setProgress(""));
 
   const closeRun = () => guard("run", async () => {
     const planned = (openRun.prompt_ids || []).length * openRun.runs_per_prompt;
     if (!window.confirm(okRuns ? `End this Run with ${okRuns} of ${planned} captures? It will be scored on the runs it has. A smaller Run has a wider margin.` : "Nothing has come back in this Run. Remove it?")) return;
-    await endRun(openRun, true);
+    stopRef.current = false;
+    await endThenGemini(openRun, true, setProgress);
   }).finally(() => setProgress(""));
 
   const doLabel = (scenarioRunId) => guard("label", async () => {
@@ -1099,12 +1113,8 @@ export default function FanOut() {
         const missing = planRuns(ids, run.runs_per_prompt, fresh.runs.filter((r) => r.scenario_run_id === run.id)).length > 0;
         // Step 5 follows inside: labeling, then the pages behind each result are read.
         setAllStage("Step 5: labeling and reading the results…");
-        await endRun(run, missing);
-        if (!stopped()) {
-          setAllStage("Step 5: asking Gemini…");
-          await geminiAfter(run.id, setProgress);
-          setProgress("");
-        }
+        await endThenGemini(run, missing, (t) => { if (/Gemini/.test(t)) setAllStage("Step 5: asking Gemini…"); setProgress(t); });
+        setProgress("");
       } else if (!read) {
         setAllStage("Step 5: reading the results…");
         await analyze(last.id);

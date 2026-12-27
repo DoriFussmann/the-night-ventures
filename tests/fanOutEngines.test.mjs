@@ -89,19 +89,28 @@ test('a Run on Gemini: the same prompts and run numbers; answers, then likely se
   assert.ok(SERP_MAX >= 20)
 })
 
-test('the engine\'s baseline is the first Run of the Scenario it was asked in', async () => {
-  const other = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', situation_id: RUN.situation_id, status: 'done' }
-  const row = (run, prompt, answer, at) => ({ scenario_run_id: run.id, situation_id: run.situation_id, engine: 'gemini', prompt_id: prompt, run_no: 1, status: 'ok', model: 'm', answer, cited: [], ran_at: at })
+test('the engine\'s baseline: the earliest Run, from the Scenario\'s baseline on, that has its answers; by Run number, not by when it was asked', async () => {
+  const S = RUN.situation_id
+  const r1 = { id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', situation_id: S, seq: 1, started_at: '2026-12-01T00:00:00Z', status: 'done' }
+  const r2 = { ...RUN, seq: 2, started_at: '2026-12-10T00:00:00Z' }
+  const r3 = { id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd3', situation_id: S, seq: 3, started_at: '2026-12-20T00:00:00Z', status: 'done' }
+  const row = (run, prompt, answer, at) => ({ scenario_run_id: run.id, situation_id: S, engine: 'gemini', prompt_id: prompt, run_no: 1, status: 'ok', model: 'm', answer, cited: [], ran_at: at })
   const tables = {
-    fo_runs: [RUN, other].flatMap((r) => P.map((id) => ({ scenario_run_id: r.id, prompt_id: id, run_no: 1, status: 'ok', answer: '', cited: [] }))),
+    fo_scenario_runs: [r1, r2, r3],
+    fo_situations: [{ id: S, baseline_run_id: r1.id }],
+    fo_runs: [r1, r2, r3].flatMap((r) => P.map((id) => ({ scenario_run_id: r.id, prompt_id: id, run_no: 1, status: 'ok', answer: '', cited: [] }))),
     fo_prompts: prompts.map((p) => ({ ...p })),
     pt_brands: brands.map((b) => ({ ...b, company_id: C })),
-    fo_engine_runs: [row(RUN, P[0], 'Rupert', '2026-12-01T00:00:00Z'), row(RUN, P[1], 'Waveup', '2026-12-01T00:01:00Z'), row(other, P[0], 'Rupert', '2026-12-20T00:00:00Z'), row(other, P[1], 'Rupert too', '2026-12-20T00:01:00Z')],
+    // Run 3 was asked first, Run 2 later: Run 2 is still the baseline of Run 3, and has none itself.
+    fo_engine_runs: [row(r3, P[0], 'Rupert', '2026-12-21T00:00:00Z'), row(r3, P[1], 'Rupert too', '2026-12-21T00:01:00Z'), row(r2, P[0], 'Rupert', '2026-12-25T00:00:00Z'), row(r2, P[1], 'Waveup', '2026-12-25T00:01:00Z')],
     fo_engine_searches: [], fo_engine_serps: [],
   }
   const db = fakeDb(tables)
-  const first = await engineSummary(db, C, RUN)
-  assert.deepEqual([first.isBaseline, first.baseline, first.counts.named], [true, null, 1])
-  const later = await engineSummary(db, C, other)
-  assert.deepEqual([later.isBaseline, later.counts.named, later.baseline], [false, 2, { scenarioRunId: RUN.id, at: '2026-12-01T00:00:00Z', answers: 2, named: 1, cited: 0 }])
+  const second = await engineSummary(db, C, r2)
+  assert.deepEqual([second.isBaseline, second.baseline, second.counts.named], [true, null, 1])
+  const third = await engineSummary(db, C, r3)
+  assert.deepEqual([third.isBaseline, third.counts.named, third.baseline], [false, 2, { scenarioRunId: r2.id, seq: 2, at: '2026-12-10T00:00:00Z', answers: 2, named: 1, cited: 0 }])
+  // The Scenario's baseline moved to Run 3 (its prompts were rewritten): Run 2 no longer counts.
+  tables.fo_situations[0].baseline_run_id = r3.id
+  assert.deepEqual([(await engineSummary(db, C, r3)).isBaseline, (await engineSummary(db, C, r2)).baseline], [true, null])
 })

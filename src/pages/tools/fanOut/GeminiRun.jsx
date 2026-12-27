@@ -90,7 +90,13 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
         <p className="text-sm text-foreground">
           <span className="font-medium">{own} named in {of(c.named, c.answers)} answers</span>
           {g && <span className="text-muted-foreground"> · ChatGPT, same Run: {of(g.named, g.answers)}</span>}
-          {summary.baseline && <span className="text-muted-foreground"> · Gemini baseline ({new Date(summary.baseline.at).toLocaleDateString()}): {of(summary.baseline.named, summary.baseline.answers)}, {c.named - summary.baseline.named >= 0 ? "+" : ""}{c.named - summary.baseline.named} since</span>}
+          {summary.baseline && (
+            <span className="text-muted-foreground">
+              {" "}· Gemini baseline (Run {summary.baseline.seq}{summary.baseline.at ? `, ${new Date(summary.baseline.at).toLocaleDateString()}` : ""}): {of(summary.baseline.named, summary.baseline.answers)}
+              {/* A change in count only between Runs of the same size. */}
+              {summary.baseline.answers === c.answers && <>, {c.named - summary.baseline.named >= 0 ? "+" : ""}{c.named - summary.baseline.named} since</>}
+            </span>
+          )}
           {summary.isBaseline && <span className="text-muted-foreground"> · this Run is Gemini's baseline for the Scenario</span>}
         </p>
       )}
