@@ -198,3 +198,24 @@ test('the diagnosis of the engine: a rung is diagnosed from a third of a persona
   assert.match(engineDiagnosis({ answers: [a('p1', 'No brand here.', [mine])], prompts: ps, brands: bs, searches: [], serps: [] })[0].rungs[0].why, /in 1 answer and did not name Rupert\.$/)
   assert.deepEqual(engineDiagnosis({ answers, prompts: ps, brands: bs.filter((b) => !b.is_own), searches, serps }), [])
 })
+
+test('the guardrail between the engines: a page that wins in ChatGPT is flagged on every Gemini result that touches it', async () => {
+  const { engineDiagnosis, winsOf } = await import('../lib/fan-out/engines.js')
+  const bs = brands.map((b, i) => ({ ...b, id: `b${i}` }))
+  const page = 'https://www.heyrupert.com/articles/fixed-fee/'
+  const gpt = [
+    { answer: 'Go with Rupert.', cited: [cite(`${page}#:~:text=x`), cite('https://runwayteam.co/a')], mention_labels: { b0: { label: 'recommended' } } },
+    { answer: 'Go with Rupert.', cited: [cite(page)], mention_labels: { b0: { label: 'recommended' } } },
+    { answer: 'Rupert is one option.', cited: [cite('https://www.heyrupert.com/pricing/')], mention_labels: { b0: { label: 'listed' } } },
+  ]
+  const wins = winsOf(gpt, bs)
+  assert.deepEqual(wins, { 'heyrupert.com/articles/fixed-fee': 2 })
+  // Gemini cited the same page without www and without its closing slash, and three other pages of the company more often.
+  const seen = 'https://heyrupert.com/articles/fixed-fee'
+  const more = ['a', 'b', 'c'].map((x) => cite(`https://www.heyrupert.com/${x}/`))
+  const answers = [1, 2].map((i) => ({ prompt_id: 'p1', answer: 'Use Waveup.', cited: i === 1 ? [cite(seen), ...more] : more, mention_labels: {} }))
+  const d = (otherWins) => engineDiagnosis({ answers, prompts: [{ id: 'p1', persona: 'cost' }], brands: bs, searches: [], serps: [], otherWins })[0].rungs[0]
+  assert.deepEqual([d(wins).rung, d(wins).evidence.ownPages.length, d(wins).guards], ['cited', 3, [{ page: seen, answers: 2 }]])
+  assert.equal(d({}).guards, undefined)
+  assert.deepEqual(winsOf(gpt, bs.filter((b) => !b.is_own)), {})
+})

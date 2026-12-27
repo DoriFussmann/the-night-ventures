@@ -159,13 +159,13 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
         <details open>
           <summary className="cursor-pointer text-sm font-medium text-foreground">What to fix in Gemini, by persona</summary>
           <p className="mt-2 text-xs text-muted-foreground">
-            Worked out by fixed rules from the answers, the pages Gemini cited and the likely searches on Google. A result is diagnosed where it holds a third of a persona's answers; smaller ones are listed with no recommendation.
+            For Gemini only: these are kept apart from the actions worked out from ChatGPT's answers. Worked out by fixed rules from the answers, the pages Gemini cited and the likely searches on Google. A result is diagnosed where it holds a third of a persona's answers; smaller ones are listed with no recommendation. A page that wins in one engine is never rewritten for the other.
           </p>
           <div className="mt-2 space-y-3">
             {summary.diagnosis.map((p) => (
               <div key={p.persona || "other"} className="rounded-md border border-border/70 p-3">
                 <p className="text-sm font-medium text-foreground">{PERSONA_BY_KEY[p.persona]?.label || p.persona || "Other prompts"} <span className="font-normal text-muted-foreground">· {p.n} answers</span></p>
-                <ul className="mt-1 space-y-2">
+                <ul className="mt-2 space-y-2">
                   {p.rungs.filter((r) => r.active).map((r) => <DiagnosedRung key={r.rung} r={r} n={p.n} />)}
                 </ul>
                 {p.unlabeled > 0 && <p className="mt-2 text-xs text-amber-800">{p.unlabeled} answer{p.unlabeled === 1 ? " names" : "s name"} you and {p.unlabeled === 1 ? "has" : "have"} no label yet, so the named results above are short by that many. Use "Label the answers" at the top of this card.</p>}
@@ -218,31 +218,66 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
 const short = (u) => String(u || "").replace(/^https?:\/\/(www\.)?/, "");
 const KIND = { new_page: "New page", modify: "Add to a page", modify_core: "Add to the core page", decision: "Your decision", protect: "Protect", mixed: "New page and additions" };
 
-/** One diagnosed result of a persona: what happened, why, what to do, and the evidence behind it. */
+const Row = ({ title, children }) => (
+  <div className="grid grid-cols-1 gap-x-3 gap-y-0.5 py-1 sm:grid-cols-[7.5rem_1fr]">
+    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{title}</p>
+    <div className="min-w-0 space-y-1 text-sm text-foreground">{children}</div>
+  </div>
+);
+
+/**
+ * One diagnosed result of a persona, in four titled parts: the result, the evidence, the recommendation and, where
+ * a page that wins in ChatGPT is touched, the guardrail.
+ */
 function DiagnosedRung({ r, n }) {
   const e = r.evidence || {};
   const namesOf = (rows) => rows.map((x) => `${short(x.name)} (${x.n})`).join(", ");
+  const evidence = [
+    e.checked > 0 && `Likely searches checked on Google: ${e.checked}. First page: ${e.top10}. Places 11 to 20: ${e.low}. Not found: ${e.absent}.${e.unchecked > 0 ? ` Not checked: ${e.unchecked}.` : ""}`,
+    e.citedInstead?.length > 0 && `Pages Gemini cited in these answers: ${namesOf(e.citedInstead)}`,
+    e.namedInstead?.length > 0 && `Brands named in these answers: ${namesOf(e.namedInstead)}`,
+    e.recommendedInstead?.length > 0 && `Brands recommended in these answers: ${namesOf(e.recommendedInstead)}`,
+    e.namedFirst?.length > 0 && `Named first: ${namesOf(e.namedFirst)}`,
+    e.ownPages?.length > 0 && `Your pages among the sources: ${namesOf(e.ownPages)}`,
+  ].filter(Boolean);
   return (
-    <li className="break-words text-sm">
-      <p className="text-foreground"><span className="font-medium">{r.label} · {r.count} of {n}.</span> {r.why}</p>
-      {r.action && <p className="text-foreground"><span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">{KIND[r.action.kind] || r.action.kind}</span> {r.action.text}{r.action.page && <> Page: <a className="underline" href={r.action.page} target="_blank" rel="noreferrer">{short(r.action.page)}</a></>}</p>}
-      <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-        {r.action?.searches?.length > 0 && <p>Wording to write for: {r.action.searches.map((q) => `“${q}”`).join(", ")}</p>}
-        {e.searches?.length > 0 && (
-          <details>
-            <summary className="cursor-pointer">Likely searches and where you stand on Google · {e.checked} checked{e.unchecked > 0 && <>, {e.unchecked} not checked</>}</summary>
-            <ul className="mt-1 space-y-0.5">
-              {e.searches.map((q) => <li key={q.query}>{q.query}: {!q.checked ? "not checked" : q.ours ? `#${q.ours}` : `not in the first ${q.depth >= 15 ? 20 : q.depth || 10}`}{q.checked && q.top3?.length > 0 && <> (first: {q.top3.join(", ")})</>}</li>)}
-            </ul>
-          </details>
+    <li className="break-words rounded-md border border-border/60 bg-background px-3 py-2">
+      <Row title="Result">
+        <p><span className="font-medium">{r.label} · {r.count} of {n} answers</span></p>
+        <p className="text-muted-foreground">{r.why}</p>
+      </Row>
+      {(evidence.length > 0 || e.quotes?.length > 0 || e.searches?.length > 0) && (
+        <Row title="Evidence">
+          <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+            {evidence.map((t) => <li key={t}>{t}</li>)}
+            {e.quotes?.length > 0 && <li>How Gemini put it: {e.quotes.map((q) => `“${q}”`).join(" · ")}</li>}
+          </ul>
+          {e.searches?.length > 0 && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">The searches, one by one</summary>
+              <ul className="mt-1 space-y-0.5">
+                {e.searches.map((q) => <li key={q.query}>{q.query}: {!q.checked ? "not checked" : q.ours ? `#${q.ours}` : `not in the first ${q.depth >= 15 ? 20 : q.depth || 10}`}{q.checked && q.top3?.length > 0 && <> (first: {q.top3.join(", ")})</>}</li>)}
+              </ul>
+            </details>
+          )}
+        </Row>
+      )}
+      <Row title="Recommendation">
+        {r.action ? (
+          <>
+            <p><span className="mr-1 rounded bg-muted px-1.5 py-0.5 text-xs font-medium">{KIND[r.action.kind] || r.action.kind}</span>{r.action.text}</p>
+            {r.action.page && <p className="text-muted-foreground">Page: <a className="underline" href={r.action.page} target="_blank" rel="noreferrer">{short(r.action.page)}</a></p>}
+            {r.action.searches?.length > 0 && <p className="text-muted-foreground">Wording to write for: {r.action.searches.map((q) => `“${q}”`).join(", ")}</p>}
+          </>
+        ) : (
+          <p className="text-muted-foreground">{r.cause === "unknown" ? "None yet: the likely searches of these prompts need their Google check first (Continue, at the top of this card)." : "None: Gemini answered these without sources, so nothing on your pages can be shown to change them."}</p>
         )}
-        {e.citedInstead?.length > 0 && <p>Pages Gemini cited in these answers: {namesOf(e.citedInstead)}</p>}
-        {e.namedInstead?.length > 0 && <p>Named in these answers: {namesOf(e.namedInstead)}</p>}
-        {e.recommendedInstead?.length > 0 && <p>Recommended in these answers: {namesOf(e.recommendedInstead)}</p>}
-        {e.namedFirst?.length > 0 && <p>Named first: {namesOf(e.namedFirst)}</p>}
-        {e.ownPages?.length > 0 && <p>Your pages among the sources: {namesOf(e.ownPages)}</p>}
-        {e.quotes?.length > 0 && <p>How Gemini put it: {e.quotes.map((q) => `“${q}”`).join(" · ")}</p>}
-      </div>
+      </Row>
+      {r.guards?.length > 0 && (
+        <Row title="Guardrail">
+          <p className="text-amber-800">ChatGPT recommends you with {r.guards.length === 1 ? "this page" : "these pages"} as a source: {r.guards.map((g) => `${short(g.page)} (${g.answers} answer${g.answers === 1 ? "" : "s"})`).join(", ")}. Add to {r.guards.length === 1 ? "it" : "them"} only; never rewrite, retitle or remove what is there.</p>
+        </Row>
+      )}
     </li>
   );
 }
