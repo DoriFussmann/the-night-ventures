@@ -324,3 +324,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Decided (Claude):** Google's redirect links fixed first (#181), since the likely-searches layer and every existing rank check read Google's results.
 - **Not raised:** Rupert's monthly cap stays $25 (spent this month: about $2). A Gemini Run adds about $0.60.
 
+## 2026-12-26 · Fan-Out: Gemini through the whole engine (plan with the CEO)
+- **Decided (CEO):** every Run asks Gemini automatically (about $1 a Run in all). No Gemini baselines backfilled for F001 and F002. Two numbers, one per engine: no combined "AI visibility" score.
+- **Decided (Claude):** the engines merge only in the action list (tagged by engine, actions that help both first; a page that wins in either engine is add-only). Gemini's ladder is shorter than ChatGPT's: its app shows no retrieved pages.
+- **Open with the CEO:** how to order actions when one helps only ChatGPT and another only Gemini. Default until answered: equal weight, the engine with the bigger gap first.
+- **Corrected:** the pilot's "in Gemini, cited means named" does not hold at 90 answers: cited in 53, named in 44 (Quality persona: cited 10, named 5).
+
