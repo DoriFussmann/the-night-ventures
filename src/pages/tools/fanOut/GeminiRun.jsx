@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PERSONA_BY_KEY } from "../../../../lib/fan-out/core.js";
-import { engineStatus, engineStep, engineSummary } from "./api";
+import { engineStatus, engineSummary } from "./api";
+import { askGemini } from "./geminiLoop";
 
 const of = (n, total) => `${n} of ${total}`;
 const th = "py-1.5 pr-3 font-normal";
@@ -13,7 +14,7 @@ const td = "py-1.5 pr-3 align-top";
  * then the likely searches: what Gemini's model searches for these prompts through its API, each checked on
  * Google. The tab drives it a few steps at a time; a closed tab loses nothing.
  */
-export default function GeminiRun({ companyId, runId, disabled }) {
+export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
   const [status, setStatus] = useState(null);
   const [summary, setSummary] = useState(null);
   const [running, setRunning] = useState(false);
@@ -31,30 +32,14 @@ export default function GeminiRun({ companyId, runId, disabled }) {
     stop.current = false;
     load().catch((err) => setNote(err?.message || "Could not load Gemini"));
     return () => { stop.current = true; };
-  }, [load]);
+    // `tick` moves when the page itself has just asked Gemini for this Run: the card reads the result again.
+  }, [load, tick]);
 
   const run = async () => {
     setRunning(true);
     setNote("");
     try {
-      let s = await engineStatus(companyId, runId);
-      // Each answer, search and check gets two tries in all: one that fails twice is left for a later click.
-      const tries = {};
-      const pick = (items, key, n) => {
-        const out = items.filter((x) => (tries[key(x)] || 0) < 2).slice(0, n);
-        for (const x of out) tries[key(x)] = (tries[key(x)] || 0) + 1;
-        return out;
-      };
-      for (let i = 0; i < 400 && !stop.current; i += 1) {
-        const captures = pick(s.captures.left, (c) => `c|${c.promptId}|${c.runNo}`, 4);
-        const searches = captures.length || !s.searches.ready ? [] : pick(s.searches.left, (id) => `s|${id}`, 6);
-        const serps = captures.length || searches.length || !s.serps.ready ? [] : pick(s.serps.left, (q) => `q|${q}`, 6);
-        if (!captures.length && !searches.length && !serps.length) break;
-        s = (await engineStep(companyId, runId, { captures, searches, serps })).status;
-        setStatus(s);
-      }
-      const left = s.captures.left.length + s.searches.left.length + s.serps.left.length;
-      if (left) setNote(`${left} step${left === 1 ? "" : "s"} did not go through. Continue to try them again.`);
+      await askGemini(companyId, runId, { onStatus: setStatus, stopped: () => stop.current });
     } catch (err) {
       setNote(err?.message || "Gemini stopped. Continue to pick it up.");
     } finally {
@@ -93,7 +78,22 @@ export default function GeminiRun({ companyId, runId, disabled }) {
         </p>
       )}
       {note && <p className="text-xs text-destructive">{note}</p>}
-      {!running && (captures.error || searches.error || serps.error) && left > 0 && <p className="text-xs text-destructive">{captures.error || searches.error || serps.error}</p>}
+      {!running && status.started && left > 0 && (
+        <p className="text-xs text-muted-foreground" title={captures.error || searches.error || serps.error || undefined}>
+          {captures.left.length > 0 && <>{captures.left.length} answer{captures.left.length === 1 ? "" : "s"} could not be fetched. </>}
+          {searches.left.length > 0 && <>{searches.left.length} likely search{searches.left.length === 1 ? "" : "es"} could not be fetched. </>}
+          {serps.left.length > 0 && <>{serps.left.length} Google check{serps.left.length === 1 ? "" : "s"} could not be fetched; the results below use the {serps.done} that were. </>}
+          Continue tries them again.
+        </p>
+      )}
+      {c && c.answers > 0 && (
+        <p className="text-sm text-foreground">
+          <span className="font-medium">{own} named in {of(c.named, c.answers)} answers</span>
+          {g && <span className="text-muted-foreground"> · ChatGPT, same Run: {of(g.named, g.answers)}</span>}
+          {summary.baseline && <span className="text-muted-foreground"> · Gemini baseline ({new Date(summary.baseline.at).toLocaleDateString()}): {of(summary.baseline.named, summary.baseline.answers)}, {c.named - summary.baseline.named >= 0 ? "+" : ""}{c.named - summary.baseline.named} since</span>}
+          {summary.isBaseline && <span className="text-muted-foreground"> · this Run is Gemini's baseline for the Scenario</span>}
+        </p>
+      )}
 
       {c && c.answers > 0 && (
         <>

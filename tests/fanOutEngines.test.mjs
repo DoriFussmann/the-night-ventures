@@ -88,3 +88,20 @@ test('a Run on Gemini: the same prompts and run numbers; answers, then likely se
   assert.deepEqual([sum.searches.distinct, sum.searches.checked, sum.searches.returning, sum.searches.oursTop10, sum.searches.oursAbsent], [3, 3, 3, 3, 0])
   assert.ok(SERP_MAX >= 20)
 })
+
+test('the engine\'s baseline is the first Run of the Scenario it was asked in', async () => {
+  const other = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', situation_id: RUN.situation_id, status: 'done' }
+  const row = (run, prompt, answer, at) => ({ scenario_run_id: run.id, situation_id: run.situation_id, engine: 'gemini', prompt_id: prompt, run_no: 1, status: 'ok', model: 'm', answer, cited: [], ran_at: at })
+  const tables = {
+    fo_runs: [RUN, other].flatMap((r) => P.map((id) => ({ scenario_run_id: r.id, prompt_id: id, run_no: 1, status: 'ok', answer: '', cited: [] }))),
+    fo_prompts: prompts.map((p) => ({ ...p })),
+    pt_brands: brands.map((b) => ({ ...b, company_id: C })),
+    fo_engine_runs: [row(RUN, P[0], 'Rupert', '2026-12-01T00:00:00Z'), row(RUN, P[1], 'Waveup', '2026-12-01T00:01:00Z'), row(other, P[0], 'Rupert', '2026-12-20T00:00:00Z'), row(other, P[1], 'Rupert too', '2026-12-20T00:01:00Z')],
+    fo_engine_searches: [], fo_engine_serps: [],
+  }
+  const db = fakeDb(tables)
+  const first = await engineSummary(db, C, RUN)
+  assert.deepEqual([first.isBaseline, first.baseline, first.counts.named], [true, null, 1])
+  const later = await engineSummary(db, C, other)
+  assert.deepEqual([later.isBaseline, later.counts.named, later.baseline], [false, 2, { scenarioRunId: RUN.id, at: '2026-12-01T00:00:00Z', answers: 2, named: 1, cited: 0 }])
+})

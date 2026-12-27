@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import GeminiPilot from "./fanOut/GeminiPilot";
 import GeminiRun from "./fanOut/GeminiRun";
+import { askGemini, geminiProgress } from "./fanOut/geminiLoop";
 import { ArrowLeft, Check, ChevronRight, Download, FastForward, Loader2, Lock, Play, Plus, RefreshCw, Square, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -373,6 +374,8 @@ export default function FanOut() {
   const [situations, setSituations] = useState([]);
   const [map, setMap] = useState({ pillars: [], groups: [], ownNames: [], allNames: [], brands: [], ignored: [] });
   const [pickedRun, setPickedRun] = useState("");
+  // Moves when the page has asked Gemini for a Run by itself, so the Gemini card reads the result again.
+  const [geminiTick, setGeminiTick] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -718,6 +721,18 @@ export default function FanOut() {
     await analyze(run.id);
   };
 
+  // Every Run asks Gemini too, once ChatGPT's part is closed and read (CEO, 2026-12-26). Never fatal to the Run:
+  // what Gemini did not answer stays behind "Continue" in its card.
+  const geminiAfter = async (runId, say) => {
+    try {
+      await askGemini(companyId, runId, { onStatus: (s) => say(geminiProgress(s)), stopped: () => stopRef.current });
+    } catch (err) {
+      setError(`Gemini stopped: ${err?.message || "unknown error"}. The Run itself is complete; continue Gemini from its card.`);
+    } finally {
+      setGeminiTick((n) => n + 1);
+    }
+  };
+
   const doRun = () => guard("run", async () => {
     stopRef.current = false;
     let run = openRun;
@@ -750,6 +765,7 @@ export default function FanOut() {
       return;
     }
     await endRun(run, false);
+    await geminiAfter(run.id, setProgress);
   }).finally(() => setProgress(""));
 
   const closeRun = () => guard("run", async () => {
@@ -1084,6 +1100,11 @@ export default function FanOut() {
         // Step 5 follows inside: labeling, then the pages behind each result are read.
         setAllStage("Step 5: labeling and reading the results…");
         await endRun(run, missing);
+        if (!stopped()) {
+          setAllStage("Step 5: asking Gemini…");
+          await geminiAfter(run.id, setProgress);
+          setProgress("");
+        }
       } else if (!read) {
         setAllStage("Step 5: reading the results…");
         await analyze(last.id);
@@ -1497,8 +1518,8 @@ export default function FanOut() {
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
+                {scoredRun && scoredRun.status !== "running" && <GeminiRun key={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} companyId={companyId} runId={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} disabled={working} tick={geminiTick} />}
                 {scoredRun && scoredRun.status !== "running" && <TopKeywords run={score.runs.find((r) => r.id === pickedRun) || scoredRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
-                {scoredRun && scoredRun.status !== "running" && <GeminiRun key={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} companyId={companyId} runId={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} disabled={working} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
                 {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
