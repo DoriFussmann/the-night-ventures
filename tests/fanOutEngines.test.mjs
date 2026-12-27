@@ -162,23 +162,39 @@ test('the diagnosis of the engine: a rung is diagnosed from a third of a persona
   const cost = d.find((x) => x.persona === 'cost'), speed = d.find((x) => x.persona === 'speed')
   assert.deepEqual(cost.rungs.map((r) => [r.rung, r.count, r.active, r.cause || '']), [['cited', 2, true, 'read_not_named'], ['listed', 4, true, 'no_reason']])
   const listed = cost.rungs[1]
-  assert.match(listed.why, /as one option in 4 answers.*recommends Waveup/)
+  assert.match(listed.why, /as one option among others in 4 answers, without favouring it; it recommends Waveup/)
   assert.match(listed.action.text, /price: what it costs/)
   assert.deepEqual([listed.evidence.quotes, listed.evidence.recommendedInstead], [['Rupert is another option'], [{ name: 'Waveup', n: 4 }]])
   assert.deepEqual([cost.rungs[0].action.page, cost.rungs[0].evidence.namedInstead], ['https://www.heyrupert.com/articles/fixed-fee/', [{ name: 'Waveup', n: 2 }, { name: 'OpenVC', n: 1 }]])
   // Speed: not cited is diagnosed (4 of 6); first place and "no sources" hold too few answers and get no recommendation.
   assert.deepEqual(speed.rungs.map((r) => [r.rung, r.count, r.active]), [['not_cited', 4, true], ['memory', 1, false], ['top', 1, false]])
   const nc = speed.rungs[0]
-  // One search absent, one at #14: neither way holds most of them.
-  assert.deepEqual([nc.cause, nc.evidence.checked, nc.evidence.absent, nc.evidence.top10, nc.action.kind, nc.action.searches], ['mixed', 2, 1, 0, 'mixed', ['flat fee consultants']])
-  const gone = engineDiagnosis({ answers, prompts: ps, brands: bs, searches, serps: serps.map((x) => ({ ...x, results: [{ position: 1, domain: 'runwayteam.co' }] })) }).find((x) => x.persona === 'speed').rungs[0]
-  assert.deepEqual([gone.cause, gone.action.kind, gone.action.searches], ['not_on_google', 'new_page', ['flat fee consultants', 'fixed fee advisory']])
+  // One search absent, one at #14: no cause holds most of them. Each part is said with its count, none with zero.
+  assert.deepEqual([nc.cause, nc.evidence.checked, nc.evidence.unchecked, nc.evidence.absent, nc.evidence.low, nc.evidence.top10, nc.action.kind, nc.action.searches], ['mixed', 2, 1, 1, 1, 0, 'mixed', ['flat fee consultants']])
+  assert.match(nc.why, /^Rupert is in places 11 to 20 for 1, not in the results Google returned \(10 to 20 a search\) for 1 of the 2 likely searches checked for the prompts behind these answers\.$/)
+  assert.ok(/Where you are absent/.test(nc.action.text) && /places 11 to 20: a ranking matter/.test(nc.action.text) && !/first page and still not cited/.test(nc.action.text))
   assert.deepEqual(nc.evidence.searches.map((q) => [q.query, q.checked, q.ours ?? null]), [['flat fee consultants', true, null], ['fixed fee advisory', true, 14], ['not checked one', false, null]])
   assert.deepEqual(nc.evidence.citedInstead, [{ name: 'https://runwayteam.co/post/top', n: 4 }])
-  // On Google's first page for most of the searches and still not cited: the page loses to the ones cited.
-  const onPage = engineDiagnosis({ answers, prompts: ps, brands: bs, searches, serps: serps.map((x) => ({ ...x, results: [{ position: 3, domain: 'heyrupert.com' }] })) }).find((x) => x.persona === 'speed').rungs[0]
+  const speedWith = (rows, extra = searches) => engineDiagnosis({ answers, prompts: ps, brands: bs, searches: extra, serps: rows }).find((x) => x.persona === 'speed').rungs[0]
+  const twenty = (domain, position) => Array.from({ length: 20 }, (_, i) => ({ position: i + 1, domain: i + 1 === position ? domain : `site${i}.example` }))
+  // Absent from twenty results on both: a new page, and "the first 20" is said.
+  const gone = speedWith(serps.map((x) => ({ ...x, results: twenty('', 0) })))
+  assert.deepEqual([gone.cause, gone.action.kind, gone.action.searches], ['not_on_google', 'new_page', ['flat fee consultants', 'fixed fee advisory']])
+  assert.match(gone.why, /not in the first 20 results for 2 of the 2/)
+  // On Google's first page for both and still not cited: the page loses to the ones cited.
+  const onPage = speedWith(serps.map((x) => ({ ...x, results: twenty('heyrupert.com', 3) })))
   assert.deepEqual([onPage.cause, onPage.action.kind], ['passed_over', 'modify'])
-  // Nothing checked on Google: said so, no recommendation.
-  assert.deepEqual((({ cause, action }) => [cause, action])(engineDiagnosis({ answers, prompts: ps, brands: bs, searches, serps: [] }).find((x) => x.persona === 'speed').rungs[0]), ['unknown', null])
+  // Both in places 11 to 20: said as that, with no advice about absences or the first page.
+  const second = speedWith(serps.map((x) => ({ ...x, results: twenty('heyrupert.com', 14) })))
+  assert.deepEqual([second.cause, second.action.searches], ['mixed', []])
+  assert.ok(!/absent/.test(second.action.text) && /ranking matter/.test(second.action.text) && /^Rupert is in places 11 to 20 for 2 of the 2/.test(second.why))
+  // One search checked, or none: said so, no recommendation. The same search in another case counts once.
+  assert.deepEqual((({ cause, action }) => [cause, action])(speedWith(serps.slice(0, 1))), ['unknown', null])
+  assert.deepEqual((({ cause, action }) => [cause, action])(speedWith([])), ['unknown', null])
+  assert.equal(speedWith(serps, [{ prompt_id: 'p2', status: 'ok', queries: ['Flat Fee Consultants', 'flat fee consultants', 'fixed fee advisory'] }]).evidence.checked, 2)
+  // Most of a persona's answers without sources: said, with no recommendation. Answers not labeled yet are counted apart.
+  const mem = engineDiagnosis({ answers: [1, 2, 3].map(() => a('p2', 'OpenVC, from memory.', [])).concat([a('p2', 'Rupert.', [])]), prompts: ps, brands: bs, searches: [], serps: [] })[0]
+  assert.deepEqual([mem.unlabeled, mem.rungs.map((r) => [r.rung, r.active, r.cause, r.action])], [1, [['memory', true, 'no_sources', null]]])
+  assert.match(engineDiagnosis({ answers: [a('p1', 'No brand here.', [mine])], prompts: ps, brands: bs, searches: [], serps: [] })[0].rungs[0].why, /in 1 answer and did not name Rupert\.$/)
   assert.deepEqual(engineDiagnosis({ answers, prompts: ps, brands: bs.filter((b) => !b.is_own), searches, serps }), [])
 })

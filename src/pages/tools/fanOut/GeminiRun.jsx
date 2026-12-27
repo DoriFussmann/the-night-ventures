@@ -155,7 +155,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
         </>
       )}
 
-      {summary?.diagnosis?.some((p) => p.rungs.some((r) => r.active)) && (
+      {summary?.diagnosis?.some((p) => p.rungs.some((r) => r.active) || p.unlabeled > 0) && (
         <details open>
           <summary className="cursor-pointer text-sm font-medium text-foreground">What to fix in Gemini, by persona</summary>
           <p className="mt-2 text-xs text-muted-foreground">
@@ -168,6 +168,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
                 <ul className="mt-1 space-y-2">
                   {p.rungs.filter((r) => r.active).map((r) => <DiagnosedRung key={r.rung} r={r} n={p.n} />)}
                 </ul>
+                {p.unlabeled > 0 && <p className="mt-2 text-xs text-amber-800">{p.unlabeled} answer{p.unlabeled === 1 ? " names" : "s name"} you and {p.unlabeled === 1 ? "has" : "have"} no label yet, so the named results above are short by that many. Use "Label the answers" at the top of this card.</p>}
                 {p.rungs.some((r) => !r.active) && <p className="mt-2 text-xs text-muted-foreground">Too few to act on: {p.rungs.filter((r) => !r.active).map((r) => `${r.label} ${r.count}`).join(" · ")}.</p>}
               </div>
             ))}
@@ -222,16 +223,16 @@ function DiagnosedRung({ r, n }) {
   const e = r.evidence || {};
   const namesOf = (rows) => rows.map((x) => `${short(x.name)} (${x.n})`).join(", ");
   return (
-    <li className="text-sm">
+    <li className="break-words text-sm">
       <p className="text-foreground"><span className="font-medium">{r.label} · {r.count} of {n}.</span> {r.why}</p>
       {r.action && <p className="text-foreground"><span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">{KIND[r.action.kind] || r.action.kind}</span> {r.action.text}{r.action.page && <> Page: <a className="underline" href={r.action.page} target="_blank" rel="noreferrer">{short(r.action.page)}</a></>}</p>}
       <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
         {r.action?.searches?.length > 0 && <p>Wording to write for: {r.action.searches.map((q) => `“${q}”`).join(", ")}</p>}
         {e.searches?.length > 0 && (
           <details>
-            <summary className="cursor-pointer">Likely searches and where you stand on Google · {e.checked} checked</summary>
+            <summary className="cursor-pointer">Likely searches and where you stand on Google · {e.checked} checked{e.unchecked > 0 && <>, {e.unchecked} not checked</>}</summary>
             <ul className="mt-1 space-y-0.5">
-              {e.searches.map((q) => <li key={q.query}>{q.query}: {!q.checked ? "not checked" : q.ours ? `#${q.ours}` : "not in the first 20"}{q.checked && q.top3?.length > 0 && <> (first: {q.top3.join(", ")})</>}</li>)}
+              {e.searches.map((q) => <li key={q.query}>{q.query}: {!q.checked ? "not checked" : q.ours ? `#${q.ours}` : `not in the first ${q.depth >= 15 ? 20 : q.depth || 10}`}{q.checked && q.top3?.length > 0 && <> (first: {q.top3.join(", ")})</>}</li>)}
             </ul>
           </details>
         )}
