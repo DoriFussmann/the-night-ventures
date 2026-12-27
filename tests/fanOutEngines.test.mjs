@@ -209,10 +209,13 @@ test('the guardrail between the engines: a page that wins in ChatGPT is flagged 
     { answer: 'Rupert is one option.', cited: [cite('https://www.heyrupert.com/pricing/')], mention_labels: { b0: { label: 'listed' } } },
   ]
   const wins = winsOf(gpt, bs)
-  assert.deepEqual(wins, { [page]: 2 })
-  const answers = [1, 2].map(() => ({ prompt_id: 'p1', answer: 'Use Waveup.', cited: [cite(page)], mention_labels: {} }))
+  assert.deepEqual(wins, { 'heyrupert.com/articles/fixed-fee': 2 })
+  // Gemini cited the same page without www and without its closing slash, and three other pages of the company more often.
+  const seen = 'https://heyrupert.com/articles/fixed-fee'
+  const more = ['a', 'b', 'c'].map((x) => cite(`https://www.heyrupert.com/${x}/`))
+  const answers = [1, 2].map((i) => ({ prompt_id: 'p1', answer: 'Use Waveup.', cited: i === 1 ? [cite(seen), ...more] : more, mention_labels: {} }))
   const d = (otherWins) => engineDiagnosis({ answers, prompts: [{ id: 'p1', persona: 'cost' }], brands: bs, searches: [], serps: [], otherWins })[0].rungs[0]
-  assert.deepEqual([d(wins).rung, d(wins).guards], ['cited', [{ page, answers: 2 }]])
+  assert.deepEqual([d(wins).rung, d(wins).evidence.ownPages.length, d(wins).guards], ['cited', 3, [{ page: seen, answers: 2 }]])
   assert.equal(d({}).guards, undefined)
   assert.deepEqual(winsOf(gpt, bs.filter((b) => !b.is_own)), {})
 })

@@ -219,7 +219,7 @@ const short = (u) => String(u || "").replace(/^https?:\/\/(www\.)?/, "");
 const KIND = { new_page: "New page", modify: "Add to a page", modify_core: "Add to the core page", decision: "Your decision", protect: "Protect", mixed: "New page and additions" };
 
 const Row = ({ title, children }) => (
-  <div className="grid grid-cols-[7.5rem_1fr] gap-x-3 py-1">
+  <div className="grid grid-cols-1 gap-x-3 gap-y-0.5 py-1 sm:grid-cols-[7.5rem_1fr]">
     <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{title}</p>
     <div className="min-w-0 space-y-1 text-sm text-foreground">{children}</div>
   </div>
@@ -270,7 +270,7 @@ function DiagnosedRung({ r, n }) {
             {r.action.searches?.length > 0 && <p className="text-muted-foreground">Wording to write for: {r.action.searches.map((q) => `“${q}”`).join(", ")}</p>}
           </>
         ) : (
-          <p className="text-muted-foreground">None: nothing on your pages can be shown to change this from what was measured.</p>
+          <p className="text-muted-foreground">{r.cause === "unknown" ? "None yet: the likely searches of these prompts need their Google check first (Continue, at the top of this card)." : "None: Gemini answered these without sources, so nothing on your pages can be shown to change them."}</p>
         )}
       </Row>
       {r.guards?.length > 0 && (
