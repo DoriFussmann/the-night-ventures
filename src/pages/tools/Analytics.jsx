@@ -84,6 +84,7 @@ export default function Analytics() {
   const [busy, setBusy] = useState(""); // "" | "refresh" | "ai" | "save"
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [searchMetric, setSearchMetric] = useState("google_clicks"); // the Search tile on the chart
   const [setupOpen, setSetupOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [outreachReload, setOutreachReload] = useState(0);
@@ -204,12 +205,12 @@ export default function Analytics() {
                   onState={setOutreach}
                 />
               ) : (
-                <Scorecard summary={summary} view={view} />
+                <Scorecard summary={summary} view={view} metric={searchMetric} onMetric={setSearchMetric} />
               )}
 
               {view === "search" ? (
                 <>
-                  <SearchTrend summary={summary} />
+                  <SearchTrend summary={summary} metric={searchMetric} />
                   <PagesSection key={`${companyId}-${days}`} pages={summary.pages} />
                   <OpportunitiesSection key={`${companyId}-${days}-search`} companyId={companyId} opportunities={summary.opportunities} />
                 </>

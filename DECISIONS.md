@@ -351,3 +351,6 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Rejected:** folding Events into the other views as chart annotations (CEO asked for a dashboard per category); a 7-day range on Events (one point per chart).
 - **Cut from the page, still returned by the server:** Test cycles, `ai.mentions`, most-read crawler paths, opportunity "reason" text.
 
+## 2026-12-27 · Analytics tiles: how-it-is-calculated tooltips, clickable Search tiles (CEO)
+- **Decided (CEO):** a tooltip beside each KPI saying how it is calculated; in Search, clicking a tile shows it over time in the chart below.
+- **Claude's calls:** the chart shows the selected tile alone, so the Google + Bing chart and its Clicks / Impressions toggle are gone (Bing clicks has its own tile); position is drawn with 1 on top.

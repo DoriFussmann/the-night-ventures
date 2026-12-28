@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Info as InfoIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { deltaInfo } from "./format";
@@ -27,11 +28,60 @@ export function Delta({ value, invert = false, absolute = false, className }) {
   );
 }
 
-/** Scorecard tile: a label, a number, its change. `alert` outlines it in red; `children` sit beside the number. */
-export function Tile({ label, value, delta, invert, absolute, alert = false, children = null }) {
+/** The small "i" beside a tile's label: how the number is calculated, on hover, focus or tap. */
+function Info({ label, children }) {
   return (
-    <div className={cn("min-w-0 rounded-md border px-3 py-2.5", alert ? "border-destructive" : "border-border")}>
-      <p className="truncate text-xs text-muted-foreground">{label}</p>
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={`How ${label} is calculated`}
+            className="shrink-0 rounded-full text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <InfoIcon className="h-3 w-3" aria-hidden="true" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start" className="max-w-xs whitespace-normal text-left font-normal leading-relaxed">
+          {children}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+/**
+ * Scorecard tile: a label, a number, its change. `info` says how the number is calculated
+ * (shown from the "i"); `alert` outlines the tile in red; `children` sit beside the number.
+ * With `onSelect` the whole tile is a button (it picks what the chart below shows) and
+ * `selected` marks the one in use.
+ */
+export function Tile({ label, value, delta, invert, absolute, info = "", alert = false, onSelect = null, selected = false, children = null }) {
+  return (
+    <div
+      className={cn(
+        "relative min-w-0 rounded-md border px-3 py-2.5",
+        alert ? "border-destructive" : selected ? "border-primary ring-1 ring-primary" : "border-border",
+        onSelect && !selected ? "hover:border-foreground/40" : ""
+      )}
+    >
+      {onSelect ? (
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={selected}
+          aria-label={`Show ${label} over time`}
+          className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      ) : null}
+      <div className="flex items-center gap-1">
+        <p className="truncate text-xs text-muted-foreground">{label}</p>
+        {info ? (
+          <span className="relative z-10 inline-flex">
+            <Info label={label}>{info}</Info>
+          </span>
+        ) : null}
+      </div>
       <div className="flex flex-wrap items-baseline gap-1.5">
         <p className="text-xl font-semibold tabular-nums">{value ?? "—"}</p>
         <Delta value={delta} invert={invert} absolute={absolute} />

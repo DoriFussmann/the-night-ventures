@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Section } from "@/components/SectionBlocks";
 import { fmtDay, fmtNum } from "./format";
-import { Key, Segmented } from "./parts";
+import { Key } from "./parts";
 
 // The trend block of the Search, AI and Traffic views: one card per chart, the key in its header.
 
@@ -86,71 +86,60 @@ function Bars({ data, config, granularity }) {
   );
 }
 
-const SEARCH_CONFIG = {
-  google: { label: "Google", color: C1 },
-  bing: { label: "Bing", color: C4 },
+// What each Search tile puts on the chart: where its points come from and how they read.
+const SEARCH_METRICS = {
+  google_clicks: { label: "Google clicks", source: "gsc", value: (p) => p.clicks },
+  google_impressions: { label: "Google impressions", source: "gsc", value: (p) => p.impressions },
+  google_ctr: { label: "Google CTR", source: "gsc", value: (p) => (p.impressions > 0 ? (p.clicks / p.impressions) * 100 : null), unit: "%" },
+  google_position: { label: "Google position", source: "gsc", value: (p) => p.position ?? null, reversed: true, decimals: true },
+  bing_clicks: { label: "Bing clicks", source: "bing", value: (p) => p.clicks },
+  organic_visits: { label: "Organic visits", source: "traffic", value: (p) => p.organic },
 };
+const NOT_CONNECTED = { gsc: "Search Console is not connected.", bing: "Bing is not connected.", traffic: "GA4 is not connected." };
 
-const SEARCH_METRICS = [
-  { value: "clicks", label: "Clicks" },
-  { value: "impressions", label: "Impressions" },
-];
-
-/** Google and Bing on one chart, for clicks or impressions. */
-export function SearchTrend({ summary }) {
-  const { gsc, bing, granularity } = summary;
-  const [metric, setMetric] = useState("clicks");
-  const data = useMemo(() => {
-    const g = gsc?.series || [];
-    const b = bing?.series || [];
-    // Weekly buckets end on each engine's own latest day, so their dates differ by a few
-    // days: line them up from the newest bucket back, under Google's dates.
-    if (granularity === "week") {
-      const n = Math.max(g.length, b.length);
-      return Array.from({ length: n }, (_, i) => {
-        const gp = g[g.length - n + i];
-        const bp = b[b.length - n + i];
-        return { date: (gp || bp).date, google: gp?.[metric], bing: bp?.[metric] };
-      });
-    }
-    const byDate = new Map();
-    for (const [name, series] of [
-      ["google", g],
-      ["bing", b],
-    ]) {
-      for (const p of series) {
-        const row = byDate.get(p.date) || { date: p.date };
-        row[name] = p[metric];
-        byDate.set(p.date, row);
-      }
-    }
-    return [...byDate.values()].sort((a, b2) => String(a.date).localeCompare(String(b2.date)));
-  }, [gsc, bing, metric, granularity]);
-  const config = Object.fromEntries(Object.entries(SEARCH_CONFIG).filter(([key]) => (key === "google" ? gsc : bing)));
+/** The Search tile that is selected, over time. */
+export function SearchTrend({ summary, metric = "google_clicks" }) {
+  const m = SEARCH_METRICS[metric] || SEARCH_METRICS.google_clicks;
+  const block = summary[m.source];
+  const data = useMemo(() => (block?.series || []).map((p) => ({ date: p.date, value: m.value(p) })), [block, m]);
+  const config = { value: { label: m.label, color: C1 } };
+  const fmt = (v) => (v == null ? "—" : m.unit === "%" ? `${Number(v).toFixed(1)}%` : m.decimals ? Number(v).toFixed(1) : fmtNum(v));
   return (
-    <Section
-      title={metric === "clicks" ? "Clicks" : "Impressions"}
-      actions={
-        <>
-          <Keys config={config} />
-          <Segmented label="Metric" value={metric} onChange={setMetric} options={SEARCH_METRICS} />
-        </>
-      }
-    >
-      {data.length ? (
+    <Section title={m.label}>
+      {!block ? (
+        <Empty>{NOT_CONNECTED[m.source]}</Empty>
+      ) : data.some((p) => p.value != null) ? (
         <ChartContainer config={config} className="aspect-auto h-56 w-full">
           <LineChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} />
             <XAxis dataKey="date" tickFormatter={fmtDay} tickLine={false} axisLine={false} minTickGap={24} />
-            <YAxis tickLine={false} axisLine={false} width={44} allowDecimals={false} />
-            {tooltip(config, granularity)}
-            {Object.keys(config).map((key) => (
-              <Line key={key} dataKey={key} type="monotone" stroke={`var(--color-${key})`} strokeWidth={2} dot={data.length <= 14 ? { r: 2 } : false} connectNulls />
-            ))}
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              width={44}
+              allowDecimals={Boolean(m.unit || m.decimals)}
+              reversed={Boolean(m.reversed)}
+              domain={m.reversed ? [1, "auto"] : [0, "auto"]}
+              tickFormatter={(v) => (m.unit === "%" ? `${v}%` : v)}
+            />
+            <ChartTooltip
+              content={
+                <ChartTooltipContent
+                  labelFormatter={(_, payload) => bucketLabel(summary.granularity)(payload?.[0]?.payload?.date)}
+                  formatter={(value) => (
+                    <div className="flex w-full items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{m.label}</span>
+                      <span className="font-mono font-medium tabular-nums text-foreground">{fmt(value)}</span>
+                    </div>
+                  )}
+                />
+              }
+            />
+            <Line dataKey="value" type="monotone" stroke="var(--color-value)" strokeWidth={2} dot={data.length <= 14 ? { r: 2 } : false} connectNulls />
           </LineChart>
         </ChartContainer>
       ) : (
-        <Empty>Search Console and Bing are not connected.</Empty>
+        <Empty>No data.</Empty>
       )}
     </Section>
   );
