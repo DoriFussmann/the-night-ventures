@@ -27,7 +27,8 @@ function SearchTiles({ summary, metric, onMetric }) {
   );
 }
 
-function AiTiles({ summary }) {
+function AiTiles({ summary, metric, onMetric }) {
+  const pick = (id) => (onMetric ? { onSelect: () => onMetric(id), selected: metric === id } : {});
   const { traffic, bots, ai } = summary;
   const a = ai.answers;
   const shown = ai.checks.filter((c) => !c.error && c.has_ai_overview);
@@ -36,51 +37,56 @@ function AiTiles({ summary }) {
     <>
       <Tile
         label="Named in answers"
+        {...pick("named")}
         info="Prompts whose answer names your brand ÷ prompts tested, in Prompt Tests. A prompt counts if any of its runs names you. The badge compares the latest test cycle with the one before, on prompts run in both."
         value={a ? fmtPct(a.named / a.tested, 0) : null}
         delta={a?.compare ? rel(a.compare.named.now, a.compare.named.before) : null}
       />
       <Tile
         label="Cited as a source"
+        {...pick("cited")}
         info="Prompts whose answer links to your site as a source ÷ prompts tested, in Prompt Tests. A prompt counts if any of its runs cites you. The badge compares the latest test cycle with the one before."
         value={a ? fmtPct(a.cited / a.tested, 0) : null}
         delta={a?.compare ? rel(a.compare.cited.now, a.compare.cited.before) : null}
       />
-      <Tile label="AI Overviews citing you" info="Of your core keywords where Google showed an AI Overview at the last check, how many cite your site. Keywords with no Overview or a failed check are left out." value={ai.checks.length ? `${overviewCited} of ${shown.length}` : null} />
-      <Tile label="AI visits" info="GA4 sessions that arrived from an AI assistant (ChatGPT, Perplexity, Gemini, Claude and others). The badge compares with the same number of days just before." value={traffic ? fmtNum(traffic.current.aiSessions) : null} delta={traffic?.change.aiSessions} />
-      <Tile label="Live reads" info="Requests from an assistant fetching a page to answer someone right now (for example ChatGPT-User). Counted by the crawler tracking on the site. The badge compares with the same number of days just before." value={bots.installed ? fmtNum(bots.current.liveReads) : null} delta={bots.installed ? bots.change.liveReads : null} />
-      <Tile label="Crawler hits" info="All requests from AI crawlers: training, AI search and live reads. Ordinary search-engine crawlers are left out. The badge compares with the same number of days just before." value={bots.installed ? fmtNum(bots.current.aiHits) : null} delta={bots.installed ? bots.change.aiHits : null} />
+      <Tile label="AI Overviews citing you" {...pick("overviews")} info="Of your core keywords where Google showed an AI Overview at the last check, how many cite your site. Keywords with no Overview or a failed check are left out." value={ai.checks.length ? `${overviewCited} of ${shown.length}` : null} />
+      <Tile label="AI visits" {...pick("ai_visits")} info="GA4 sessions that arrived from an AI assistant (ChatGPT, Perplexity, Gemini, Claude and others). The badge compares with the same number of days just before." value={traffic ? fmtNum(traffic.current.aiSessions) : null} delta={traffic?.change.aiSessions} />
+      <Tile label="Live reads" {...pick("live_reads")} info="Requests from an assistant fetching a page to answer someone right now (for example ChatGPT-User). Counted by the crawler tracking on the site. The badge compares with the same number of days just before." value={bots.installed ? fmtNum(bots.current.liveReads) : null} delta={bots.installed ? bots.change.liveReads : null} />
+      <Tile label="Crawler hits" {...pick("crawler_hits")} info="All requests from AI crawlers: training, AI search and live reads. Ordinary search-engine crawlers are left out. The badge compares with the same number of days just before." value={bots.installed ? fmtNum(bots.current.aiHits) : null} delta={bots.installed ? bots.change.aiHits : null} />
     </>
   );
 }
 
 const CHANNELS = [
-  ["Organic search", ["organic"], "GA4 sessions in the Organic Search channel."],
-  ["AI assistants", ["ai"], "GA4 sessions that arrived from an AI assistant, whatever channel GA4 put them in."],
-  ["Direct", ["direct"], "GA4 sessions with no known source: a typed address, a bookmark, or a link that passes no referrer."],
-  ["Other sources", ["referral", "social", "other"], "GA4 sessions from referral links, social, email, paid and anything else. Visits minus the three tiles before this one."],
+  ["organic", "Organic search", ["organic"], "GA4 sessions in the Organic Search channel."],
+  ["ai", "AI assistants", ["ai"], "GA4 sessions that arrived from an AI assistant, whatever channel GA4 put them in."],
+  ["direct", "Direct", ["direct"], "GA4 sessions with no known source: a typed address, a bookmark, or a link that passes no referrer."],
+  ["other", "Other sources", ["referral", "social", "other"], "GA4 sessions from referral links, social, email, paid and anything else. Visits minus the three tiles before this one."],
 ];
 
-function TrafficTiles({ summary }) {
+function TrafficTiles({ summary, metric, onMetric }) {
+  const pick = (id) => (onMetric ? { onSelect: () => onMetric(id), selected: metric === id } : {});
   const { traffic } = summary;
   const sum = (groups, keys) => keys.reduce((acc, k) => acc + (groups?.[k]?.sessions || 0), 0);
   return (
     <>
-      <Tile label="Visits" info="GA4 sessions from every source. The badge compares with the same number of days just before." value={traffic ? fmtNum(traffic.current.sessions) : null} delta={traffic?.change.sessions} />
+      <Tile label="Visits" {...pick("visits")} info="GA4 sessions from every source. The badge compares with the same number of days just before." value={traffic ? fmtNum(traffic.current.sessions) : null} delta={traffic?.change.sessions} />
       <Tile
         label="Engaged"
+        {...pick("engaged")}
         info="Engaged sessions ÷ sessions, as GA4 counts them: a visit of 10 seconds or more, with 2 or more page views, or with a key event. The badge is the change in percentage points."
         value={traffic ? fmtPct(traffic.current.engagedRate, 0) : null}
         delta={traffic?.previous?.engagedRate != null && traffic?.current?.engagedRate != null ? (traffic.current.engagedRate - traffic.previous.engagedRate) * 100 : null}
         absolute
       />
-      {CHANNELS.map(([label, keys, info]) => {
+      {CHANNELS.map(([id, label, keys, info]) => {
         const cur = traffic?.groups?.current;
         const now = sum(cur, keys);
         return (
           <Tile
-            key={label}
+            key={id}
             label={label}
+            {...pick(id)}
             info={`${info} The badge compares with the same number of days just before.`}
             value={cur ? fmtNum(now) : null}
             delta={cur ? rel(now, sum(traffic.groups.previous, keys)) : null}
@@ -91,11 +97,12 @@ function TrafficTiles({ summary }) {
   );
 }
 
-/** The tiles on top; one set per view. In Search a tile is a button: `metric` is the one on the chart. */
+/** The tiles on top; one set per view. A tile is a button: `metric` is the one on the chart below. */
 export default function Scorecard({ summary, view, metric, onMetric }) {
+  const Set = view === "ai" ? AiTiles : view === "traffic" ? TrafficTiles : SearchTiles;
   return (
     <Tiles>
-      {view === "ai" ? <AiTiles summary={summary} /> : view === "traffic" ? <TrafficTiles summary={summary} /> : <SearchTiles summary={summary} metric={metric} onMetric={onMetric} />}
+      <Set summary={summary} metric={metric} onMetric={onMetric} />
     </Tiles>
   );
 }
