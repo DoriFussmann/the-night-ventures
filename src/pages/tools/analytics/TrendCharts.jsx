@@ -14,7 +14,6 @@ import { Key } from "./parts";
 //   points   (summary) => the points, when they are not `summary[source].series`
 
 const C1 = "hsl(var(--chart-1))";
-const C2 = "hsl(var(--chart-2))";
 const C5 = "hsl(var(--chart-5))";
 
 const NOT_CONNECTED = {
@@ -121,15 +120,14 @@ const cyclePoints = (summary) => [...(summary.ai?.answers?.cycles || [])].revers
 const AI_METRICS = {
   named: { label: "Named in answers, per test cycle", source: "answers", points: cyclePoints, value: (c) => pct(c.named, c.prompts), unit: "%", weekly: false },
   cited: { label: "Cited as a source, per test cycle", source: "answers", points: cyclePoints, value: (c) => pct(c.cited, c.prompts), unit: "%", weekly: false },
-  overviews: { label: "AI Overviews citing you", source: "bots", points: (s) => s.bots?.series || [], value: (p) => p.cited ?? null },
+  overviews: { label: "Google AI Overview: keywords citing you, per weekly check", source: "bots", points: (s) => s.bots?.series || [], value: (p) => p.cited ?? null },
   ai_visits: { label: "AI visits", source: "traffic", value: (p) => p.ai_sessions },
-  live_reads: { label: "Live reads", source: "bots", value: (p) => p.ai_user },
+  live_reads: { label: "Live AI reads", source: "bots", value: (p) => p.ai_user },
   crawler_hits: {
-    label: "Crawler hits",
+    label: "AI indexing + training",
     source: "bots",
     lines: [
-      { key: "ai_search", label: "Search", color: C1, value: (p) => p.ai_search },
-      { key: "ai_user", label: "Live reads", color: C2, value: (p) => p.ai_user },
+      { key: "ai_search", label: "Indexing", color: C1, value: (p) => p.ai_search },
       { key: "ai_training", label: "Training", color: C5, value: (p) => p.ai_training },
     ],
   },

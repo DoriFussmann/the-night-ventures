@@ -27,6 +27,9 @@ function SearchTiles({ summary, metric, onMetric }) {
   );
 }
 
+// AI bot requests that are not live reads: indexing and training.
+const background = (b) => Math.max(0, (b?.aiHits || 0) - (b?.liveReads || 0));
+
 function AiTiles({ summary, metric, onMetric }) {
   const pick = (id) => (onMetric ? { onSelect: () => onMetric(id), selected: metric === id } : {});
   const { traffic, bots, ai } = summary;
@@ -49,10 +52,27 @@ function AiTiles({ summary, metric, onMetric }) {
         value={a ? fmtPct(a.cited / a.tested, 0) : null}
         delta={a?.compare ? rel(a.compare.cited.now, a.compare.cited.before) : null}
       />
-      <Tile label="AI Overviews citing you" {...pick("overviews")} info="Of your core keywords where Google showed an AI Overview at the last check, how many cite your site. Keywords with no Overview or a failed check are left out." value={ai.checks.length ? `${overviewCited} of ${shown.length}` : null} />
+      <Tile
+        label="Google AI Overview"
+        {...pick("overviews")}
+        info="Of your core keywords where Google showed an AI Overview at the last check, how many cite your site. Checked once a week with the daily sync, and on Check now. Keywords with no Overview or a failed check are left out."
+        value={ai.checks.length ? `${overviewCited} of ${shown.length}` : null}
+      />
       <Tile label="AI visits" {...pick("ai_visits")} info="GA4 sessions that arrived from an AI assistant (ChatGPT, Perplexity, Gemini, Claude and others). The badge compares with the same number of days just before." value={traffic ? fmtNum(traffic.current.aiSessions) : null} delta={traffic?.change.aiSessions} />
-      <Tile label="Live reads" {...pick("live_reads")} info="Requests from an assistant fetching a page to answer someone right now (for example ChatGPT-User). Counted by the crawler tracking on the site. The badge compares with the same number of days just before." value={bots.installed ? fmtNum(bots.current.liveReads) : null} delta={bots.installed ? bots.change.liveReads : null} />
-      <Tile label="Crawler hits" {...pick("crawler_hits")} info="All requests from AI crawlers: training, AI search and live reads. Ordinary search-engine crawlers are left out. The badge compares with the same number of days just before." value={bots.installed ? fmtNum(bots.current.aiHits) : null} delta={bots.installed ? bots.change.aiHits : null} />
+      <Tile
+        label="Live AI reads"
+        {...pick("live_reads")}
+        info="Times an assistant fetched one of your pages to answer someone right now (for example ChatGPT-User). Counted by the crawler tracking on the site. The badge compares with the same number of days just before."
+        value={bots.installed ? fmtNum(bots.current.liveReads) : null}
+        delta={bots.installed ? bots.change.liveReads : null}
+      />
+      <Tile
+        label="AI indexing + training"
+        {...pick("crawler_hits")}
+        info="Requests from AI bots building a search index (for example OAI-SearchBot, PerplexityBot) or collecting training data (for example GPTBot). Live AI reads are not included; they have their own tile. Ordinary search-engine crawlers are left out. The badge compares with the same number of days just before."
+        value={bots.installed ? fmtNum(background(bots.current)) : null}
+        delta={bots.installed ? rel(background(bots.current), background(bots.previous)) : null}
+      />
     </>
   );
 }

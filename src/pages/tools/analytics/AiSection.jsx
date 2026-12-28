@@ -54,7 +54,7 @@ function CitedPages({ citations }) {
             },
           },
           { key: "visits", label: "Visits", align: "right", sortValue: (r) => r.visits || 0, render: (r) => (r.visits ? fmtNum(r.visits) : dash) },
-          { key: "reads", label: "Live reads", align: "right", sortValue: (r) => r.liveReads || 0, render: (r) => (r.liveReads ? fmtNum(r.liveReads) : dash) },
+          { key: "reads", label: "Live AI reads", align: "right", sortValue: (r) => r.liveReads || 0, render: (r) => (r.liveReads ? fmtNum(r.liveReads) : dash) },
         ]}
       />
     </Section>
@@ -67,7 +67,7 @@ function Overviews({ summary, companyId, onCheckAi, checkingAi }) {
   const gaps = new Map((summary.opportunities?.ai_gap || []).map((item) => [item.query, item]));
   return (
     <Section
-      title="Actions · Google AI Overviews"
+      title="Actions · Google AI Overview"
       actions={
         <>
           {setup.aiCheckedAt ? <span className="text-xs text-muted-foreground">Checked {fmtDate(setup.aiCheckedAt)}</span> : null}
@@ -166,7 +166,7 @@ export default function AiSection({ summary, companyId, onCheckAi, checkingAi })
             ]}
           />
         </Section>
-        <Section title="Crawlers">
+        <Section title="AI bots">
           <DataTable
             rowKey={(r) => r.bot}
             rows={bots.installed ? bots.byBot : []}

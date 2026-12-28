@@ -354,3 +354,5 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 ## 2026-12-27 · Analytics tiles: how-it-is-calculated tooltips, clickable Search tiles (CEO)
 - **Decided (CEO):** a tooltip beside each KPI saying how it is calculated; in Search, clicking a tile shows it over time in the chart below.
 - **Claude's calls:** the chart shows the selected tile alone, so the Google + Bing chart and its Clicks / Impressions toggle are gone (Bing clicks has its own tile); position is drawn with 1 on top.
+- **Later the same day (CEO):** AI and Traffic tiles pick the chart too, as smooth lines. "Live reads" is "Live AI reads"; "Crawler hits" became "AI indexing + training" and no longer counts live reads; "AI Overviews citing you" is "Google AI Overview", weekly.
+- **Ideas declined (CEO, 2026-12-27):** an AI wins feed; read-to-visit rate per page; Fan-Out results on the AI page; crawl coverage against the sitemap. Also still open, not raised with the CEO as a choice: dropping the unused cumulative reply-rate fetch in Outreach.
