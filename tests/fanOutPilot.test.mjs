@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeDb } from './fixtures/fanOutFakeDb.mjs'
-import { PILOT_API_MODELS, SEARCH_INSTRUCTION, parseGeminiApi, pilotPlan, pilotSerpStep, pilotStatus, pilotStep, serpQueries, serpRows } from '../lib/fan-out/pilot.js'
+import { AI_MODE_PATH, PILOT_API_MODELS, PILOT_SETS, SEARCH_INSTRUCTION, captureAiMode, parseAiMode, parseGeminiApi, pilotPlan, pilotSerpStep, pilotStatus, pilotStep, serpQueries, serpRows } from '../lib/fan-out/pilot.js'
 
 const TEXT = 'Start with OpenVC. Rupert writes the emails for you.'
 const reply = {
@@ -147,4 +147,64 @@ test('pilot 2: the app\'s model, once as it comes and once told to search; then 
   await pilotSerpStep(db, C, S, ['shared search'], deps, 'gemini2')
   assert.equal(serps.length, 2)
   assert.deepEqual(serpRows(null), [])
+})
+
+// ---------- Google AI Mode (pilot aimode-1, 2026-12-28) ----------
+
+const GOTO_LINK = 'https://google.com/goto?url=CAESiAEBxCJF16IR&gsessionid=vm1L'
+const aiModeResult = {
+  items: [{
+    type: 'ai_overview',
+    markdown: 'Rupert and [Waveup](https://waveup.com/) both help. ![logo](https://x.test/a.png)',
+    items: [
+      { type: 'ai_overview_element', markdown: 'ignored: the block has its own text', references: [{ type: 'ai_overview_reference', source: 'Rupert', domain: 'www.heyrupert.com', url: 'https://www.heyrupert.com/pricing/?utm_source=google#fees', title: 'Pricing', text: 'Fixed  fee\nper round' }] },
+      { type: 'ai_overview_expanded_element', components: [{ markdown: 'more', references: [{ source: 'runwayteam.co', domain: 'google.com', url: GOTO_LINK, title: 'Top consultants' }] }] },
+    ],
+    references: [
+      { source: 'Rupert', domain: 'www.heyrupert.com', url: 'https://www.heyrupert.com/pricing/', title: 'Pricing', text: 'again' },
+      { source: 'A name, not a site', domain: 'google.com', url: GOTO_LINK, title: 'Unknown' },
+    ],
+  }],
+}
+
+test('an AI Mode reply: the answer, each cited page once, and the references still behind Google\'s redirect', () => {
+  const p = parseAiMode(aiModeResult)
+  assert.equal(p.answer, 'Rupert and [Waveup](https://waveup.com/) both help.')
+  assert.deepEqual(p.cited, [
+    { domain: 'heyrupert.com', url: 'https://www.heyrupert.com/pricing/', title: 'Pricing', snippet: 'again' },
+    { domain: 'runwayteam.co', url: '', title: 'Top consultants', snippet: '', approx: true },
+  ])
+  // Four references read; two were redirects, one of them with no site to read (left out of `cited`).
+  assert.equal(p.references, 4)
+  assert.equal(p.unresolved, 2)
+  // No text of its own: the block's elements are read, components too.
+  const bare = parseAiMode({ items: [{ type: 'ai_overview', items: [{ text: 'One.' }, { components: [{ markdown: 'Two.' }] }] }] })
+  assert.equal(bare.answer, 'One.\n\nTwo.')
+  assert.deepEqual(parseAiMode(null), { answer: '', cited: [], references: 0, unresolved: 0 })
+})
+
+test('an AI Mode capture: the prompt is the search, escaped and within the limit; no answer is a failure', async () => {
+  const sent = []
+  const deps = { dfsCall: async (path, o) => { sent.push({ path, ...o.task }); return { ok: true, cost: 0.004, result: [aiModeResult] } } }
+  const got = await captureAiMode('A 5% fee + equity?', { location_code: 2840, language_code: 'en' }, deps)
+  assert.equal(sent[0].path, AI_MODE_PATH)
+  assert.equal(sent[0].keyword, 'A 5%25 fee %2B equity?')
+  assert.equal(sent[0].resolve_goto_urls, true)
+  assert.equal(got.ok, true)
+  assert.equal(got.cost, 0.004)
+  assert.deepEqual(got.row.queries, [])
+  assert.deepEqual(got.row.usage, { references: 4, unresolved: 2, cut: false })
+  const long = await captureAiMode(`${'x'.repeat(698)}%`, { location_code: 2840, language_code: 'en' }, deps)
+  assert.equal(sent[1].keyword, 'x'.repeat(698))
+  assert.equal(long.row.usage.cut, true)
+  const none = await captureAiMode('q', {}, { dfsCall: async () => ({ ok: true, cost: 0.004, result: [{ items: [{ type: 'organic', url: 'https://a.test/' }] }] }) })
+  assert.deepEqual([none.ok, none.cost, none.error], [false, 0.004, 'No AI Mode answer returned'])
+  const failed = await captureAiMode('q', {}, { dfsCall: async () => ({ ok: false, cost: 0, result: [], error: 'Internal SE Server Error' }) })
+  assert.deepEqual([failed.ok, failed.error], [false, 'Internal SE Server Error'])
+})
+
+test('the AI Mode set: one capture a prompt, paid, and nothing of the Gemini sets', () => {
+  const prompts = [{ id: 'p1' }, { id: 'p2' }]
+  assert.deepEqual(pilotPlan(prompts, [{ pilot: 'aimode-1', prompt_id: 'p1', engine: 'ai_mode', status: 'ok' }, { pilot: 'gemini-1', prompt_id: 'p2', engine: 'gemini_app', status: 'ok' }], 'aimode'), [{ pilot: 'aimode-1', promptId: 'p2', engine: 'ai_mode' }])
+  assert.deepEqual(PILOT_SETS.aimode, { pilots: ['aimode-1'], serp: false })
 })

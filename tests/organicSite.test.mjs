@@ -53,3 +53,19 @@ test('a top-10 place read from the breadcrumb is of the site, not of a known pag
   assert.deepEqual([ranksTop(approx), ranksTopExact(approx)], [true, false])
   assert.equal(ranksTopExact({ google: { ok: true, ours: { position: 4 } }, bing: { ok: true, ours: null } }), true)
 })
+
+test('the audit\'s Google AI check: a reference behind the redirect counts by its site, never as a known page', async () => {
+  const { parseGoogleAi } = await import('../lib/audit/checks/aiVisibility.js')
+  const result = { items: [
+    { type: 'ai_overview', references: [{ url: GOTO, domain: 'google.com', source: 'heyrupert.com' }, { url: 'https://waveup.com/blog/', domain: 'waveup.com' }] },
+    wrapped(4, 'https://www.heyrupert.com › pricing', 'Pricing'),
+  ] }
+  const read = parseGoogleAi(result, 'heyrupert.com', [{ name: 'Waveup', apex: 'waveup.com' }], { mode: 'overview' })
+  assert.equal(read.cited, true)
+  assert.deepEqual(read.citedUrls, [])
+  assert.deepEqual(read.competitorsCited, ['Waveup'])
+  assert.deepEqual(read.sourceDomains, ['heyrupert.com', 'waveup.com'])
+  assert.equal(read.organicPosition, 4)
+  const resolved = parseGoogleAi({ items: [{ type: 'ai_overview', references: [{ url: 'https://www.heyrupert.com/pricing/', domain: 'www.heyrupert.com' }] }] }, 'heyrupert.com', [], { mode: 'ai_mode' })
+  assert.deepEqual(resolved.citedUrls, ['https://www.heyrupert.com/pricing/'])
+})

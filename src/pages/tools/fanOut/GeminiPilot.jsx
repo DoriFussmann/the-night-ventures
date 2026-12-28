@@ -8,11 +8,14 @@ const SERP_STEP = 6;
 const TEXT = {
   gemini: "Every prompt of this Scenario, once on the Gemini app and once on the Gemini API.",
   gemini2: "Every prompt of this Scenario on the Gemini API with the app's own model, once as it comes and once told to search. Then each search it ran is checked on Google.",
+  aimode: "Every prompt of this Scenario, once on Google AI Mode: the answer and the pages it cites.",
 };
+const TITLE = { gemini: "Gemini pilot", gemini2: "Gemini pilot 2", aimode: "Google AI Mode pilot" };
 const idOf = (c) => `${c.pilot}|${c.promptId}|${c.engine}`;
 
 /**
- * A Gemini pilot of one Scenario, shown only with `?pilot=gemini` or `?pilot=gemini2` in the address. The tab
+ * A pilot of one Scenario (Gemini, or Google AI Mode), shown only with `?pilot=gemini`, `?pilot=gemini2` or
+ * `?pilot=aimode` in the address. The tab
  * drives it, a few captures at a time; a closed tab loses nothing.
  */
 export default function GeminiPilot({ companyId, situationId, set }) {
@@ -64,7 +67,7 @@ export default function GeminiPilot({ companyId, situationId, set }) {
   const done = status && status.planned > 0 && (status.serp ? status.serp.ready && status.serp.left.length === 0 && status.done > 0 : status.left.length === 0);
   return (
     <section className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4">
-      <h2 className="text-sm font-medium text-foreground">Gemini pilot{set === "gemini2" ? " 2" : ""}</h2>
+      <h2 className="text-sm font-medium text-foreground">{TITLE[set] || TITLE.gemini}</h2>
       <p className="text-xs text-muted-foreground">{TEXT[set] || TEXT.gemini} Nothing here changes a Run or its results. Keep this tab open while it runs.</p>
       {status && (
         <p className="text-sm text-foreground">

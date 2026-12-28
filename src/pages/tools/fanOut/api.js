@@ -296,7 +296,7 @@ export const loadScale = (companyId) => post("scale", companyId);
 /** A Situation and an Intent written for a spot on the scale, from its two neighbors. Nothing is saved. */
 export const writeBetween = (companyId, target) => post("between", companyId, { target });
 
-/** A Gemini pilot of a Scenario (`set`: "gemini" or "gemini2"): where it stands, one step of up to four captures, one step of Google checks. */
+/** A pilot of a Scenario (`set`: "gemini", "gemini2" or "aimode"): where it stands, one step of up to four captures, one step of Google checks. */
 export const pilotStatus = (companyId, situationId, set) => post("pilot_status", companyId, { situationId, set });
 export const pilotStep = (companyId, situationId, set, calls) => post("pilot_step", companyId, { situationId, set, calls });
 export const pilotSerp = (companyId, situationId, set, queries) => post("pilot_serp", companyId, { situationId, set, queries });
