@@ -6,12 +6,14 @@ import { cn } from "@/lib/utils";
 import { DataTable, PageLink, Pill, Segmented } from "./parts";
 import { fmtNum, fmtPct, fmtPosition, shortUrl } from "./format";
 
+// `means` is the rule in lib/analytics/opportunities.js, in plain words; shown on hover.
 const TYPES = [
-  { value: "striking", label: "Almost there" },
-  { value: "low_ctr", label: "Low CTR" },
-  { value: "decaying", label: "Decaying" },
-  { value: "gap", label: "Gap" },
+  { value: "striking", label: "Almost there", means: "A query where you rank 4 to 20 with real impressions: close to the top. Refresh the page that ranks." },
+  { value: "low_ctr", label: "Low CTR", means: "A page in the top 10 that gets under half the clicks its position usually earns. Rewrite its title and description." },
+  { value: "decaying", label: "Decaying", means: "A page that lost 30% or more of its clicks against the period before. Refresh it." },
+  { value: "gap", label: "Gap", means: "A query that brings impressions but where you rank below 20: no page really answers it. Write one." },
 ];
+const TYPE_MEANS = Object.fromEntries(TYPES.map((t) => [t.value, t.means]));
 const TYPE_LABEL = Object.fromEntries(TYPES.map((t) => [t.value, t.label]));
 
 function composeHref(companyId, mode, { query, page }) {
@@ -69,7 +71,25 @@ export default function OpportunitiesSection({ companyId, opportunities }) {
   ];
   const rows = type === "all" ? all : opportunities?.[type] || [];
   const columns = [
-    { key: "type", label: "Type", className: "whitespace-nowrap", render: (r) => <Pill>{TYPE_LABEL[r.type] || r.type}</Pill> },
+    {
+      key: "type",
+      label: "Type",
+      className: "whitespace-nowrap",
+      hint: (
+        <span className="block space-y-1">
+          {TYPES.map((t) => (
+            <span key={t.value} className="block">
+              <span className="font-semibold">{t.label}:</span> {t.means}
+            </span>
+          ))}
+        </span>
+      ),
+      render: (r) => (
+        <span title={TYPE_MEANS[r.type]} className="cursor-help">
+          <Pill>{TYPE_LABEL[r.type] || r.type}</Pill>
+        </span>
+      ),
+    },
     { key: "query", label: "Query", className: "break-words", render: (r) => r.query || <span className="text-muted-foreground">—</span> },
     {
       key: "page",

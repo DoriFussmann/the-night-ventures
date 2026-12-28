@@ -485,12 +485,12 @@ export default function EventsSection({ companyId }) {
       {notice ? <p className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p> : null}
 
       <Tiles>
-        <Tile label="Moves flagged" value={fmtNum(annotations.length)} />
-        <Tile label="Explained" value={fmtNum(verdicts.explained)} />
-        <Tile label="Partly explained" value={fmtNum(verdicts.partly)} />
-        <Tile label="Unexplained" value={fmtNum(verdicts.unexplained)} />
-        <Tile label="Weeks to analyse" value={fmtNum(view.pendingWeeks)} />
-        <Tile label="Events logged" value={fmtNum((view.events || []).length)} />
+        <Tile label="Moves flagged" info="Weeks on this chart that differ from the average of the four weeks before by half or more, and by at least the chart's minimum change." value={fmtNum(annotations.length)} />
+        <Tile label="Explained" info="Flagged moves where a logged event in the weeks before is judged the likely cause." value={fmtNum(verdicts.explained)} />
+        <Tile label="Partly explained" info="Flagged moves where an event accounts for some of the change, not all of it." value={fmtNum(verdicts.partly)} />
+        <Tile label="Unexplained" info="Flagged moves with no logged event that fits." value={fmtNum(verdicts.unexplained)} />
+        <Tile label="Weeks to analyse" info="Complete weeks on this chart that Analyze has not looked at yet." value={fmtNum(view.pendingWeeks)} />
+        <Tile label="Events logged" info="Publishes, site deploys and sends logged automatically, plus events added by hand, across all charts." value={fmtNum((view.events || []).length)} />
       </Tiles>
 
       <Section

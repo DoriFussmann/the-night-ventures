@@ -9,7 +9,7 @@ import { getAnalyticsSummary, refreshAnalytics, saveAnalyticsSettings } from "./
 import { fmtDate } from "./analytics/format";
 import { Pill, Segmented } from "./analytics/parts";
 import Scorecard from "./analytics/Scorecard";
-import { AiTrends, SearchTrend, TrafficTrend } from "./analytics/TrendCharts";
+import { AiTrend, DEFAULT_METRIC, SearchTrend, TrafficTrend } from "./analytics/TrendCharts";
 import SourcesSection from "./analytics/SourcesSection";
 import PagesSection from "./analytics/PagesSection";
 import AiSection from "./analytics/AiSection";
@@ -84,6 +84,7 @@ export default function Analytics() {
   const [busy, setBusy] = useState(""); // "" | "refresh" | "ai" | "save"
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [metrics, setMetrics] = useState(DEFAULT_METRIC); // per view, the tile that is on the chart
   const [setupOpen, setSetupOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [outreachReload, setOutreachReload] = useState(0);
@@ -204,12 +205,12 @@ export default function Analytics() {
                   onState={setOutreach}
                 />
               ) : (
-                <Scorecard summary={summary} view={view} />
+                <Scorecard summary={summary} view={view} metric={metrics[view]} onMetric={(id) => setMetrics((m) => ({ ...m, [view]: id }))} />
               )}
 
               {view === "search" ? (
                 <>
-                  <SearchTrend summary={summary} />
+                  <SearchTrend summary={summary} metric={metrics.search} />
                   <PagesSection key={`${companyId}-${days}`} pages={summary.pages} />
                   <OpportunitiesSection key={`${companyId}-${days}-search`} companyId={companyId} opportunities={summary.opportunities} />
                 </>
@@ -217,7 +218,7 @@ export default function Analytics() {
 
               {view === "ai" ? (
                 <>
-                  <AiTrends summary={summary} />
+                  <AiTrend summary={summary} metric={metrics.ai} />
                   <AnswersSection answers={summary.ai.answers} companyId={companyId} />
                   <AiSection summary={summary} companyId={companyId} onCheckAi={onCheckAi} checkingAi={busy === "ai"} />
                 </>
@@ -225,7 +226,7 @@ export default function Analytics() {
 
               {view === "traffic" ? (
                 <>
-                  <TrafficTrend summary={summary} />
+                  <TrafficTrend summary={summary} metric={metrics.traffic} />
                   <SourcesSection key={`${companyId}-${days}`} traffic={summary.traffic} />
                 </>
               ) : null}

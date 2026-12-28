@@ -38,6 +38,9 @@ export default function AnswersSection({ answers, companyId }) {
   }
   const { tested } = answers;
   const maxNamed = Math.max(0, ...answers.brands.map((b) => b.named));
+  // Ranked by prompts named in, then by prompts cited in; brands level on both share a rank.
+  const order = [...answers.brands].sort((a, b) => b.named - a.named || b.cited - a.cited || a.name.localeCompare(b.name));
+  const ranked = order.map((b) => ({ ...b, rank: 1 + order.findIndex((o) => o.named === b.named && o.cited === b.cited) }));
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Section
@@ -80,12 +83,12 @@ export default function AnswersSection({ answers, companyId }) {
         />
       </Section>
 
-      <Section title="You vs competitors" actions={link}>
+      <Section title="You vs competitors, ranked by named" actions={link}>
         <DataTable
           rowKey={(r) => r.name}
-          rows={answers.brands}
-          defaultSort={{ key: "named", dir: "desc" }}
+          rows={ranked}
           columns={[
+            { key: "rank", label: "#", className: "w-8 text-muted-foreground", render: (r) => r.rank },
             {
               key: "name",
               label: "Brand",
@@ -96,8 +99,8 @@ export default function AnswersSection({ answers, companyId }) {
               ),
             },
             { key: "bar", label: "", className: "w-1/4", render: (r) => <CountBar n={r.named} max={maxNamed} strong={r.own} /> },
-            { key: "named", label: "Named", align: "right", sortValue: (r) => r.named, render: (r) => fmtPct(r.named / tested, 0) },
-            { key: "cited", label: "Cited", align: "right", sortValue: (r) => r.cited, render: (r) => fmtPct(r.cited / tested, 0) },
+            { key: "named", label: "Named", align: "right", render: (r) => fmtPct(r.named / tested, 0) },
+            { key: "cited", label: "Cited", align: "right", render: (r) => fmtPct(r.cited / tested, 0) },
           ]}
         />
       </Section>

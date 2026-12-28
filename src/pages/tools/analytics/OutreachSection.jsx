@@ -50,20 +50,24 @@ function Cards({ data }) {
       {data.previousError ? <ErrorLine>Changes not shown: {data.previousError}</ErrorLine> : null}
       {data.runwayError ? <ErrorLine>Leads left could not be read: {data.runwayError}</ErrorLine> : null}
       <Tiles>
-        <Tile label="Sent" value={fmtNum(t.sent)} delta={c.change?.sent} />
-        <Tile label="Delivered" value={fmtPct(c.rates.delivered)} />
-        <Tile label="Reply rate" value={fmtPct(c.rates.replied)} />
+        <Tile label="Sent" info="Emails sent in the range, first emails and follow-ups, as Instantly counts them. Days are UTC days. The badge compares with the same number of days just before." value={fmtNum(t.sent)} delta={c.change?.sent} />
+        <Tile label="Delivered" info="(Sent − bounced) ÷ sent." value={fmtPct(c.rates.delivered)} />
+        <Tile label="Reply rate" info="People who replied ÷ delivered emails. Each email in the sequence counts separately; automatic replies such as out-of-office notes are not counted." value={fmtPct(c.rates.replied)} />
         {data.bookingsError ? (
           <Tile label="Calls booked" value="—" />
         ) : data.bookings ? (
-          <Tile label="Calls booked" value={fmtNum(data.bookings.fromEmail.total)} />
+          <Tile
+            label="Calls booked"
+            value={fmtNum(data.bookings.fromEmail.total)}
+            info="Cal.com bookings made in the range by someone these emails reached: a lead in the campaigns, a colleague at the same company, or a visitor through a link tagged with the campaigns' utm_source. Cancelled bookings are not counted; a rescheduled call counts once."
+          />
         ) : (
-          <Tile label="Meetings booked" value={fmtNum(t.meetings)} delta={c.change?.meetings} />
+          <Tile label="Meetings booked" info="Leads marked Meeting booked in Instantly in the range. It only moves when someone sets that status there. Connect Cal.com in Setup to count real bookings." value={fmtNum(t.meetings)} delta={c.change?.meetings} />
         )}
-        <Tile label="Bounce rate" value={fmtPct(c.rates.bounced)} alert={c.bounceTone === "bad"}>
+        <Tile label="Bounce rate" info="Bounced ÷ sent. Watch from 3%, problem from 5%, judged once 30 emails are sent." value={fmtPct(c.rates.bounced)} alert={c.bounceTone === "bad"}>
           {c.bounceTone && c.bounceTone !== "ok" ? <Pill tone={TONE_PILL[c.bounceTone]}>{TONE_LABEL[c.bounceTone]}</Pill> : null}
         </Tile>
-        <Tile label="Leads left" value={r ? fmtNum(r.left) : null} alert={Boolean(r?.alert)}>
+        <Tile label="Leads left" info="Leads in the campaigns not yet emailed, counted from the campaigns' start whatever the range. Days = leads left ÷ emails planned per sending day, for the campaign that runs out first. Red at the alert line." value={r ? fmtNum(r.left) : null} alert={Boolean(r?.alert)}>
           {r?.days != null ? <Pill tone={r.alert ? "bad" : "muted"}>{fmtDays(r.days)}</Pill> : null}
         </Tile>
       </Tiles>
