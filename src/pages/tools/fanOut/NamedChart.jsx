@@ -7,19 +7,24 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "
 /**
  * The one number of a Scenario: % Named, the share of ChatGPT's answers that name the company, for the Baseline and
  * every later Run on the page (the score's "Mentioned"). One bar a Run; the latest is the headline, with its change
- * from the Baseline and whether that change is a real move or within noise.
+ * from the Baseline and whether that change is a real move or within noise. A mini run (every prompt once) is drawn
+ * in its place in time as a dashed, hollow bar: seen, and never the headline, the Baseline or part of the move.
  */
 export default function NamedChart({ score, baselineId, onResults }) {
   const runName = (run) => (run.id === baselineId ? "Baseline" : baseName(run));
   const [hover, setHover] = useState("");
-  // Full Runs only: a mini run (one answer a prompt) is not a point of the trend.
-  const runs = (score?.runs || []).filter((r) => !r.mini && r.score?.runs > 0);
+  const runs = (score?.runs || []).filter((r) => r.score?.runs > 0);
   if (!score) return <p className="text-xs text-muted-foreground">Loading the results…</p>;
   if (!runs.length) return <p className="text-xs text-muted-foreground">No Run yet. The chart starts with the Baseline, the first Run of this Scenario.</p>;
   if (!score.hasOwnBrand) return <p className="text-xs text-muted-foreground">Mark the company&apos;s own brand in AEO Playbook › Prompt Tests to see % Named.</p>;
-  const rows = runs.map((r) => ({ run: r, value: r.score.own?.mentioned || { pct: 0, margin: 0, x: 0, n: r.score.runs }, baseline: r.id === baselineId }));
-  const base = rows.find((r) => r.baseline) || rows[0];
-  const latest = rows[rows.length - 1];
+  const rows = runs.map((r) => ({ run: r, mini: Boolean(r.mini), value: r.score.own?.mentioned || { pct: 0, margin: 0, x: 0, n: r.score.runs }, baseline: r.id === baselineId }));
+  // The headline, the Baseline and the move are of full Runs: a mini run (one answer a prompt) is shown, not measured
+  // against. With only mini runs so far, the latest of them is the headline, named as one.
+  const full = rows.filter((r) => !r.mini);
+  const measured = full.length ? full : rows;
+  const base = measured.find((r) => r.baseline) || measured[0];
+  const latest = measured[measured.length - 1];
+  const minis = rows.filter((r) => r.mini);
   const move = latest !== base ? verdict(base.value, latest.value, score.realMove || 15) : null;
   const leader = latest.run.score.leader;
   return (
@@ -56,7 +61,7 @@ export default function NamedChart({ score, baselineId, onResults }) {
               <div key={r.run.id} className="relative flex h-full max-w-[5rem] flex-1 flex-col items-center justify-end" onMouseEnter={() => setHover(r.run.id)} onMouseLeave={() => setHover("")} onFocus={() => setHover(r.run.id)} onBlur={() => setHover("")} tabIndex={0}>
                 {(label || active) && <span className="mb-1 text-xs font-medium tabular-nums text-foreground">{r.value.pct}%</span>}
                 <div
-                  className={`w-full max-w-[2.5rem] rounded-t ${r === latest ? "bg-emerald-600" : "bg-emerald-600/45"} ${active ? "ring-2 ring-emerald-600/30" : ""}`}
+                  className={`w-full max-w-[2.5rem] rounded-t ${r.mini ? "border border-b-0 border-dashed border-emerald-600 bg-emerald-600/10" : r === latest ? "bg-emerald-600" : "bg-emerald-600/45"} ${active ? "ring-2 ring-emerald-600/30" : ""}`}
                   style={{ height: `${Math.max(r.value.pct, 0.75) * 0.8}%` }}
                 />
                 {active && (
@@ -64,6 +69,7 @@ export default function NamedChart({ score, baselineId, onResults }) {
                     <p className="font-medium text-foreground">{runName(r.run)} · {day(r.run.started_at)}</p>
                     <p className="text-muted-foreground">{r.value.pct}% named (±{r.value.margin})</p>
                     <p className="text-muted-foreground">{r.value.x} of {r.value.n} answers</p>
+                    {r.mini && <p className="mt-1 text-muted-foreground">Each prompt once: a quick look, not a measurement.</p>}
                   </div>
                 )}
               </div>
@@ -78,6 +84,12 @@ export default function NamedChart({ score, baselineId, onResults }) {
             </div>
           ))}
         </div>
+        {minis.length > 0 && full.length > 0 && (
+          <p className="pl-8 pt-2 text-[11px] text-muted-foreground">
+            <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-emerald-600 bg-emerald-600/10 align-middle" />
+            Dashed: a mini run, each prompt once (±{minis[minis.length - 1].value.margin}). Shown in its place in time; the headline and the change from the Baseline are of full Runs.
+          </p>
+        )}
       </div>
     </div>
   );
