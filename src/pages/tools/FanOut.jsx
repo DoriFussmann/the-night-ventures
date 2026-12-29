@@ -484,7 +484,12 @@ export default function FanOut() {
   const openRun = latestRun?.status === "running" ? latestRun : null;
   const runs = useMemo(() => (latestRun ? (data?.runs || []).filter((r) => r.scenario_run_id === latestRun.id) : []), [data, latestRun]);
   const results = useMemo(() => data?.results || [], [data]);
-  const scoredRun = score?.runs?.length ? score.runs[score.runs.length - 1] : null;
+  // The Run the Scenario is read, diagnosed and acted on: the latest full Run. A mini run (every prompt once) is
+  // shown when picked and drives nothing: not the reading, not the actions.
+  const scoredRun = [...(score?.runs || [])].reverse().find((r) => !r.mini) || null;
+  // The Run on screen in the cards that show one Run's answers (Gemini, keywords, discovered brands): the picked
+  // one, else the latest full Run, else a mini run when there is nothing else yet.
+  const viewRun = score?.runs?.find((r) => r.id === pickedRun) || scoredRun || (score?.runs?.length ? score.runs[score.runs.length - 1] : null);
   // Read: the pages behind the latest Run's results have been read and the estimates written.
   const read = Boolean(scoredRun) && scoredRun.prompts.some((p) => results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId && readingCurrent(r, p)));
   const myActions = useMemo(() => actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === situation?.id)), [actions, situation?.id]);
@@ -719,7 +724,7 @@ export default function FanOut() {
     setProgress("");
     // Step 5 follows on its own: the pages behind each prompt's result are read. Not for a mini run: one answer a
     // prompt is a quick look at who is named, with nothing to read into.
-    if (run.mini) return;
+    if (run.mini) { setPickedRun(run.id); return; }
     await analyze(run.id);
   };
 
@@ -1094,8 +1099,12 @@ export default function FanOut() {
       if (stopped()) return;
       const runsOf = (dd) => dd.scenarioRuns || [];
       let run = runsOf(d).find((r) => r.status === "running") || null;
-      const last = runsOf(d)[runsOf(d).length - 1];
-      const lastOk = last && d.runs.some((r) => r.scenario_run_id === last.id && r.status === "ok");
+      // The last full Run: a mini run made since does not stand in for the Run that Run all needs.
+      const last = [...runsOf(d)].reverse().find((r) => !r.mini);
+      // Only the captures of the very latest Run are loaded. When a mini run came after the last full Run, that
+      // full Run is finished, and a finished Run always returned something (one that did not is removed).
+      const newest = runsOf(d)[runsOf(d).length - 1];
+      const lastOk = last && (d.runs.some((r) => r.scenario_run_id === last.id && r.status === "ok") || (newest?.id !== last.id && last.status !== "running"));
       if (run || !lastOk || staleBy(d, "run")) {
         if (!run) {
           setAllStage("Step 4: starting the Run…");
@@ -1518,7 +1527,7 @@ export default function FanOut() {
                   {has.prompts && needsConfirm && <span className="text-xs text-muted-foreground">Confirm the prompts in step 3 first: a Run uses frozen prompts.</span>}
                   {!openRun && busy !== "run" && has.prompts && !needsConfirm && <span className="basis-full text-xs text-muted-foreground">A mini run asks every prompt once: a quick look at who is named, in a few minutes. It is never the Baseline and is left out of the scale, the keywords and the actions, since one answer a prompt is too few to decide anything.</span>}
                   {blocked && <span className="text-xs text-destructive">A prompt cannot run yet; see the note under it.</span>}
-                  {!openRun && !hasBaseline && scenarioRuns.length > 0 && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
+                  {!openRun && !hasBaseline && scenarioRuns.some((r) => !r.mini) && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
                 </div>
                 {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
                 {runs.length > 0 && (
@@ -1549,10 +1558,10 @@ export default function FanOut() {
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
-                {scoredRun && scoredRun.status !== "running" && <GeminiRun key={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} companyId={companyId} runId={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} disabled={working} tick={geminiTick} />}
-                {scoredRun && scoredRun.status !== "running" && <TopKeywords run={score.runs.find((r) => r.id === pickedRun) || scoredRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
+                {viewRun && viewRun.status !== "running" && <GeminiRun key={viewRun.id} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} />}
+                {viewRun && viewRun.status !== "running" && <TopKeywords run={viewRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
-                {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
+                {viewRun && <DiscoveredCard run={viewRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 

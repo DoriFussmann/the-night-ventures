@@ -84,7 +84,8 @@ export async function saveEngineSettings(values) {
 
 /** When each Scenario of a company was last run (its latest Run that returned anything), for the re-run reminder. */
 export async function lastRuns(companyId) {
-  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
+  // Full Runs only: a mini run does not put off the reminder to run the Scenario again.
+  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).eq("mini", false).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
   const out = {};
   for (const r of rows) if (!out[r.situation_id]) out[r.situation_id] = r.finished_at || r.started_at;
   return out;

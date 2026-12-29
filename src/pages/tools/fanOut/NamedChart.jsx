@@ -12,7 +12,8 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "
 export default function NamedChart({ score, baselineId, onResults }) {
   const runName = (run) => (run.id === baselineId ? "Baseline" : baseName(run));
   const [hover, setHover] = useState("");
-  const runs = (score?.runs || []).filter((r) => r.score?.runs > 0);
+  // Full Runs only: a mini run (one answer a prompt) is not a point of the trend.
+  const runs = (score?.runs || []).filter((r) => !r.mini && r.score?.runs > 0);
   if (!score) return <p className="text-xs text-muted-foreground">Loading the results…</p>;
   if (!runs.length) return <p className="text-xs text-muted-foreground">No Run yet. The chart starts with the Baseline, the first Run of this Scenario.</p>;
   if (!score.hasOwnBrand) return <p className="text-xs text-muted-foreground">Mark the company&apos;s own brand in AEO Playbook › Prompt Tests to see % Named.</p>;

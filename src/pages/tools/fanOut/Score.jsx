@@ -195,7 +195,8 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
   const runs = (data?.runs || []).filter((r) => r.score.runs > 0).map((r) => ({ ...r, baseline: r.id === baselineId }));
   if (!data) return <SummaryCard title="Summary"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Calculating the score…</p></SummaryCard>;
   if (!runs.length) return <SummaryCard title="Summary"><p className="text-xs text-muted-foreground">No score yet: no Run has returned an answer.</p></SummaryCard>;
-  const run = runs.find((r) => r.id === pick) || runs[runs.length - 1];
+  // Shown by default: the latest full Run. A mini run is shown when it is picked (the page picks it when it ends).
+  const run = runs.find((r) => r.id === pick) || [...runs].reverse().find((r) => !r.mini) || runs[runs.length - 1];
   const s = run.score;
   const own = s.own;
   // A split by prompt type says something only when the answers are of more than one type. Prompts written from
@@ -205,7 +206,8 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
   const types = allTypes.length > 1 ? allTypes : [];
   const named = s.brands.filter((b) => b.own || b.mentioned.x > 0);
   const silent = s.brands.length - named.length;
-  const isLatest = run.id === runs[runs.length - 1].id;
+  // "Latest" is the latest full Run: a mini run made since does not make the last measurement an old one.
+  const isLatest = run.id === ([...runs].reverse().find((r) => !r.mini) || runs[runs.length - 1]).id;
   return (
     <SummaryCard
       title="Summary"
