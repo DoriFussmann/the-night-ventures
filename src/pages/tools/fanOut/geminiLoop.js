@@ -38,6 +38,29 @@ export async function askGemini(companyId, runId, o = {}) {
   return s;
 }
 
+/**
+ * Asks an engine that has answers only (Google AI Mode) for a Run, four at a time, until nothing is left or
+ * everything left has failed twice. The tab drives it; what is made is kept if it stops.
+ * @param {{ onStatus?: (s: object) => void, stopped?: () => boolean }} [o]
+ * @returns {Promise<object>} the last status
+ */
+export async function askEngine(companyId, runId, engine, o = {}) {
+  let s = await engineStatus(companyId, runId, engine);
+  o.onStatus?.(s);
+  const tries = {};
+  for (let i = 0; i < 200 && !o.stopped?.(); i += 1) {
+    const captures = s.captures.left.filter((c) => (tries[`${c.promptId}|${c.runNo}`] || 0) < 2).slice(0, 4);
+    if (!captures.length) break;
+    for (const c of captures) tries[`${c.promptId}|${c.runNo}`] = (tries[`${c.promptId}|${c.runNo}`] || 0) + 1;
+    s = (await engineStep(companyId, runId, { captures }, engine)).status;
+    o.onStatus?.(s);
+  }
+  return s;
+}
+
+/** One line on where an answers-only engine stands in a Run, for a progress note. */
+export const engineProgress = (s) => (s ? `Asking ${s.label}: answers ${s.captures.done} of ${s.captures.planned}. Keep this tab open.` : "Asking…");
+
 /** One line on where Gemini stands in a Run, for a progress note. */
 export function geminiProgress(s) {
   if (!s) return "Asking Gemini…";

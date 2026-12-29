@@ -371,3 +371,9 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Asked (CEO):** show mini runs in the chart too.
 - **Claude's call:** a dashed, hollow bar in its place in time, with a legend line. The headline, the Baseline and the change from the Baseline stay of full Runs: with 18 answers the margin is about twice a full Run's. This narrows the rule of the same day ("a mini run is shown and drives nothing"): it is now shown on the chart, and still drives nothing.
 
+## 2026-12-28 · Google AI Mode as a third engine; an engine switch on the % Named chart (CEO)
+- **Decided (CEO):** after the pilot (Rupert named in 6 of 18, against ChatGPT 16 and Gemini 8 on the same prompts), every Run asks Google AI Mode too. The chart can be switched between all (average), ChatGPT, Gemini and AI Mode.
+- **Changes an earlier decision:** on 2026-12-26 the engines were "never blended: two numbers, no combined score". The average now exists, on the chart only. Results, actions, the scale and the keywords stay one engine at a time.
+- **Claude's calls:** AI Mode is answers only (its capture has no searches): no likely searches, diagnosis or actions yet. ChatGPT stays the chart's default view, since the rest of the page works from it. The average weighs every engine the same (as decided 2026-12-26 for actions), is of the engines each Run asked, and is compared only between Runs of the same engines: an old Run that asked ChatGPT alone is not a "drop" against a Run of three engines. No backfill of earlier Runs: one can be asked from its card.
+- **Rejected:** a weighted average (by usage of each engine): there is no usage data to weigh by.
+

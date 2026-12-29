@@ -14,7 +14,7 @@ const td = "py-1.5 pr-3 align-top";
  * then the likely searches: what Gemini's model searches for these prompts through its API, each checked on
  * Google. The tab drives it a few steps at a time; a closed tab loses nothing.
  */
-export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
+export default function GeminiRun({ companyId, runId, disabled, tick = 0, onAsked }) {
   const [status, setStatus] = useState(null);
   const [summary, setSummary] = useState(null);
   const [running, setRunning] = useState(false);
@@ -46,6 +46,8 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
       // What was already asked and paid for is shown, whatever stopped the rest.
       await load().catch(() => {});
       setRunning(false);
+      // The page's chart reads Gemini's share again.
+      onAsked?.();
     }
   };
 

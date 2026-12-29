@@ -3,7 +3,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeDb } from './fixtures/fanOutFakeDb.mjs'
-import { SERP_MAX, countAnswers, engineStatus, engineStep, engineSummary, likelySearches, readSearches } from '../lib/fan-out/engines.js'
+import { SERP_MAX, countAnswers, engineOf, engineShares, engineStatus, engineStep, engineSummary, engineTrend, likelySearches, readSearches } from '../lib/fan-out/engines.js'
+import { share } from '../lib/fan-out/score.js'
+import { CHART_VIEWS, sameEngines, viewValue } from '../lib/fan-out/trend.js'
 
 const brands = [
   { name: 'Rupert', is_own: true, domains: ['heyrupert.com'], name_patterns: ['Rupert'], exclude_patterns: [] },
@@ -218,4 +220,69 @@ test('the guardrail between the engines: a page that wins in ChatGPT is flagged 
   assert.deepEqual([d(wins).rung, d(wins).evidence.ownPages.length, d(wins).guards], ['cited', 3, [{ page: seen, answers: 2 }]])
   assert.equal(d({}).guards, undefined)
   assert.deepEqual(winsOf(gpt, bs.filter((b) => !b.is_own)), {})
+})
+
+// ---------- Google AI Mode, the third engine (2026-12-28) ----------
+
+test('a Run on Google AI Mode: answers only, its own rows beside Gemini\'s, counted and never diagnosed', async () => {
+  const tables = {
+    fo_runs: [0, 1].flatMap((i) => [1, 2].map((n) => ({ scenario_run_id: RUN.id, prompt_id: P[i], run_no: n, status: 'ok', answer: 'Rupert and Waveup', cited: [] }))),
+    fo_prompts: prompts.map((p) => ({ ...p })),
+    pt_brands: brands.map((b) => ({ ...b, company_id: C })),
+    fo_scenario_runs: [{ ...RUN, company_id: C, seq: 1 }],
+    fo_situations: [{ id: RUN.situation_id, baseline_run_id: RUN.id }],
+    // A Gemini answer of the same Run: not AI Mode's, and left alone.
+    fo_engine_runs: [{ scenario_run_id: RUN.id, company_id: C, situation_id: RUN.situation_id, engine: 'gemini', prompt_id: P[0], run_no: 1, status: 'ok', answer: 'Rupert', cited: [], cost: 0.004 }],
+    fo_engine_searches: [], fo_engine_serps: [],
+  }
+  const db = fakeDb(tables)
+  const sent = []
+  const deps = {
+    settings: { location_code: 2840, language_code: 'en' },
+    dfsCall: async (path, o) => {
+      sent.push([path, o.task.keyword, o.task.resolve_goto_urls])
+      const named = o.task.keyword === 'first'
+      return { ok: true, cost: 0.004, result: [{ items: [{ type: 'ai_overview', markdown: named ? 'Rupert charges a fixed fee.' : 'Check the SEC rules.', references: [named ? { url: 'https://www.heyrupert.com/pricing/', domain: 'www.heyrupert.com', title: 'Pricing' } : { url: 'https://www.sec.gov/finders', domain: 'www.sec.gov', title: 'Finders' }] }] }] }
+    },
+    fetch: async () => { throw new Error('the Gemini API is never asked for AI Mode') },
+  }
+  let s = await engineStatus(db, C, RUN, 'ai_mode')
+  assert.deepEqual([s.engine, s.label, s.started, s.captures.planned, s.captures.left.length, s.searches.planned, s.serps.planned, s.estCost], ['ai_mode', 'Google AI Mode', false, 4, 4, 0, 0, 0.016])
+  // Searches and Google checks asked of it do nothing: it has no such layer.
+  let out = await engineStep(db, C, RUN, { captures: s.captures.left, searches: P, serps: ['x'] }, deps, 'ai_mode')
+  assert.deepEqual(out.did, { captures: 4, searches: 0, serps: 0 })
+  assert.equal(sent.every(([path, , resolve]) => /ai_mode\/live\/advanced$/.test(path) && resolve === true), true)
+  s = out.status
+  assert.deepEqual([s.captures.done, s.captures.left.length, s.searches.ready, s.serps.ready, s.done, s.cost], [4, 0, false, false, true, 0.016])
+  assert.deepEqual((await engineStep(db, C, RUN, { captures: [{ promptId: P[0], runNo: 1 }] }, deps, 'ai_mode')).did, { captures: 0, searches: 0, serps: 0 })
+  assert.equal(tables.fo_engine_runs.filter((r) => r.engine === 'ai_mode').length, 4)
+  assert.equal(tables.fo_engine_runs.filter((r) => r.engine === 'gemini').length, 1)
+  // Gemini's status still reads Gemini's rows alone.
+  assert.equal((await engineStatus(db, C, RUN)).captures.done, 1)
+  const sum = await engineSummary(db, C, RUN, 'ai_mode')
+  assert.deepEqual([sum.engine, sum.label, sum.layered, sum.counts.answers, sum.counts.named, sum.counts.cited, sum.isBaseline], ['ai_mode', 'Google AI Mode', false, 4, 2, 2, true])
+  assert.deepEqual(sum.diagnosis, [])
+  assert.deepEqual(sum.searches.rows, [])
+  assert.equal(sum.counts.pages.find((p) => p.own).url, 'https://www.heyrupert.com/pricing/')
+  // The chart's shares: one an engine, by the same test.
+  assert.deepEqual(await engineTrend(db, C, RUN.situation_id, [RUN.id, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd']), { [RUN.id]: { gemini: share(1, 1), ai_mode: share(2, 4) } })
+  assert.deepEqual(engineShares([{ engine: 'ai_mode', answer: 'Rupert' }, { engine: 'unknown', answer: 'Rupert' }], null), { ai_mode: share(0, 1) })
+  assert.equal(engineOf('claude'), 'gemini')
+})
+
+test('the chart\'s views: one engine\'s own share, or the average of the engines a Run asked', () => {
+  const shares = { chatgpt: share(82, 90), gemini: share(44, 90), ai_mode: share(30, 90) }
+  assert.deepEqual(viewValue('gemini', shares), share(44, 90))
+  assert.equal(viewValue('ai_mode', { chatgpt: share(82, 90) }), null)
+  const all = viewValue('all', shares)
+  // 91, 49 and 33: each engine weighs the same.
+  assert.deepEqual([all.pct, all.x, all.n, all.engines], [58, 156, 270, ['chatgpt', 'gemini', 'ai_mode']])
+  const alone = viewValue('all', { chatgpt: share(82, 90) })
+  assert.deepEqual([alone.pct, alone.engines], [91, ['chatgpt']])
+  assert.equal(viewValue('all', {}), null)
+  // An average is a move only from an average of the same engines.
+  assert.equal(sameEngines(all, alone), false)
+  assert.equal(sameEngines(all, viewValue('all', { ...shares, gemini: share(50, 90) })), true)
+  assert.equal(sameEngines(share(1, 2), share(2, 2)), true)
+  assert.deepEqual(CHART_VIEWS.map((v) => v.key), ['all', 'chatgpt', 'gemini', 'ai_mode'])
 })
