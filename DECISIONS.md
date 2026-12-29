@@ -357,6 +357,11 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Later the same day (CEO):** AI and Traffic tiles pick the chart too, as smooth lines. "Live reads" is "Live AI reads"; "Crawler hits" became "AI indexing + training" and no longer counts live reads; "AI Overviews citing you" is "Google AI Overview", weekly.
 - **Ideas declined (CEO, 2026-12-27):** an AI wins feed; read-to-visit rate per page; Fan-Out results on the AI page; crawl coverage against the sitemap. Also still open, not raised with the CEO as a choice: dropping the unused cumulative reply-rate fetch in Outreach.
 
+## 2026-12-28 · Google AI Mode pilot; Google's redirect links followed (CEO)
+- **Decided (CEO):** run a Google AI Mode pilot on Rupert F003, after DataForSEO's update of 2026-12-24 (AI Mode returns the destination of Google's redirect links).
+- **Claude's calls:** the pilot reuses the Gemini pilot's table, actions and panel (pilot `aimode-1`, `?pilot=aimode`) and is kept apart from Runs; the prompt is sent as the search, unchanged. `resolve_goto_urls: true` on every Google request; the breadcrumb reading stays as the fallback, since a live request does not always follow the redirect. A result still behind the redirect is left out of external-link suggestions.
+- **Rejected for now:** rank checks through DataForSEO's Standard queue (every link resolved, but post-then-poll in a flow that is live today): first see how often live requests come back resolved. DataForSEO's 30-day re-fetch of earlier tasks: our requests are live, there is no task to fetch again.
+
 ## 2026-12-28 · Fan-Out: a mini run (CEO)
 - **Decided (CEO):** an option inside a Scenario to run a mini run: every prompt once, documented as a mini run.
 - **Decided (Claude):** a mini run is shown and drives nothing. With one answer a prompt (three a persona) every result would count as one to act on, so it is never the Baseline, is not read or diagnosed, and the scale, keywords, actions, guardrail, comparisons and reminder keep reading the latest full Run. Rejected: treating it as an ordinary Run with 1 run per prompt (already possible by hand; it replaces the Scenario's measurement with 18 answers).
