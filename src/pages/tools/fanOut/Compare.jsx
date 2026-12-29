@@ -17,7 +17,8 @@ function Verdict({ real, good }) {
  */
 export default function CompareBlock({ data, baselineId, actions = [] }) {
   const [against, setAgainst] = useState("baseline");
-  const runs = (data?.runs || []).filter((r) => !r.legacy && r.status !== "running" && r.score.runs > 0).map((r) => ({ ...r, baseline: r.id === baselineId }));
+  // Full Runs only: a mini run (one answer a prompt) is neither "now" nor "the Run before".
+  const runs = (data?.runs || []).filter((r) => !r.legacy && !r.mini && r.status !== "running" && r.score.runs > 0).map((r) => ({ ...r, baseline: r.id === baselineId }));
   const now = runs[runs.length - 1];
   const baseline = runs.find((r) => r.baseline);
   const previous = runs[runs.length - 2];

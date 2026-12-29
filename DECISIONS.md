@@ -362,3 +362,8 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Claude's calls:** the pilot reuses the Gemini pilot's table, actions and panel (pilot `aimode-1`, `?pilot=aimode`) and is kept apart from Runs; the prompt is sent as the search, unchanged. `resolve_goto_urls: true` on every Google request; the breadcrumb reading stays as the fallback, since a live request does not always follow the redirect. A result still behind the redirect is left out of external-link suggestions.
 - **Rejected for now:** rank checks through DataForSEO's Standard queue (every link resolved, but post-then-poll in a flow that is live today): first see how often live requests come back resolved. DataForSEO's 30-day re-fetch of earlier tasks: our requests are live, there is no task to fetch again.
 
+## 2026-12-28 · Fan-Out: a mini run (CEO)
+- **Decided (CEO):** an option inside a Scenario to run a mini run: every prompt once, documented as a mini run.
+- **Decided (Claude):** a mini run is shown and drives nothing. With one answer a prompt (three a persona) every result would count as one to act on, so it is never the Baseline, is not read or diagnosed, and the scale, keywords, actions, guardrail, comparisons and reminder keep reading the latest full Run. Rejected: treating it as an ordinary Run with 1 run per prompt (already possible by hand; it replaces the Scenario's measurement with 18 answers).
+- **Decided (Claude):** on Gemini a mini run stops at the answers. The likely searches and their Google checks would cost three times the mini run itself and explain a diagnosis it does not get.
+

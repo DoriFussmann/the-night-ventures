@@ -17,7 +17,8 @@ const SIGNAL_TONE = { Strong: "border-emerald-300 bg-emerald-50 text-emerald-800
 /** "Baseline", "Run 3", or "Earlier runs" for captures made before Runs existed. */
 export function runName(run) {
   if (run.legacy) return "Earlier runs";
-  return run.baseline ? "Baseline" : `Run ${run.seq}`;
+  // A mini run asked every prompt once: named as one wherever a Run is named.
+  return run.baseline ? "Baseline" : run.mini ? `Mini run ${run.seq}` : `Run ${run.seq}`;
 }
 
 /** One card of the summary: a title, one line under it, and the content. */
@@ -194,7 +195,8 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
   const runs = (data?.runs || []).filter((r) => r.score.runs > 0).map((r) => ({ ...r, baseline: r.id === baselineId }));
   if (!data) return <SummaryCard title="Summary"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Calculating the score…</p></SummaryCard>;
   if (!runs.length) return <SummaryCard title="Summary"><p className="text-xs text-muted-foreground">No score yet: no Run has returned an answer.</p></SummaryCard>;
-  const run = runs.find((r) => r.id === pick) || runs[runs.length - 1];
+  // Shown by default: the latest full Run. A mini run is shown when it is picked (the page picks it when it ends).
+  const run = runs.find((r) => r.id === pick) || [...runs].reverse().find((r) => !r.mini) || runs[runs.length - 1];
   const s = run.score;
   const own = s.own;
   // A split by prompt type says something only when the answers are of more than one type. Prompts written from
@@ -204,7 +206,8 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
   const types = allTypes.length > 1 ? allTypes : [];
   const named = s.brands.filter((b) => b.own || b.mentioned.x > 0);
   const silent = s.brands.length - named.length;
-  const isLatest = run.id === runs[runs.length - 1].id;
+  // "Latest" is the latest full Run: a mini run made since does not make the last measurement an old one.
+  const isLatest = run.id === ([...runs].reverse().find((r) => !r.mini) || runs[runs.length - 1]).id;
   return (
     <SummaryCard
       title="Summary"
@@ -270,6 +273,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
 
       <div className="space-y-1.5">
         <RunSearches rec={run.searchRecord} />
+        {run.mini && <Fold title="A mini run" figure="every prompt asked once" tone="border-amber-300"><p className="text-foreground">A quick look, not a measurement: with one answer a prompt, a change of a few answers either way is chance. It is not the Baseline, and the scale, the keywords and the actions keep reading the last full Run.</p></Fold>}
         {run.legacy && <Fold title="Not a Baseline" figure="these runs were made before Baselines existed"><p className="text-foreground">They are scored here for reference, but they are not a Baseline: the next Run is.</p></Fold>}
         {run.status === "running" && <Fold title="This Run is not finished" figure={`the numbers cover the ${s.runs} runs that have returned`} tone="border-sky-300"><p className="text-foreground">Continue or end the Run in step 4. The summary is complete once it is closed.</p></Fold>}
         {data.intent === "discovery" && <Fold title="Intent is Discovery" figure="answers often name no companies"><p className="text-foreground">These prompts ask what the options are and how people solve this. ChatGPT often answers that without naming companies, and that shows as &quot;no companies recommended&quot;. A low Mentioned score for every brand is expected here.</p></Fold>}

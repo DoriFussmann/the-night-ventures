@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import {
   INTENTS,
   PERSONAS,
+  latestFullRun,
   PERSONA_BY_KEY,
   PERSONA_SETS,
   PROMPT_MAX,
@@ -484,7 +485,12 @@ export default function FanOut() {
   const openRun = latestRun?.status === "running" ? latestRun : null;
   const runs = useMemo(() => (latestRun ? (data?.runs || []).filter((r) => r.scenario_run_id === latestRun.id) : []), [data, latestRun]);
   const results = useMemo(() => data?.results || [], [data]);
-  const scoredRun = score?.runs?.length ? score.runs[score.runs.length - 1] : null;
+  // The Run the Scenario is read, diagnosed and acted on: the latest full Run. A mini run (every prompt once) is
+  // shown when picked and drives nothing: not the reading, not the actions.
+  const scoredRun = latestFullRun(score?.runs);
+  // The Run on screen in the cards that show one Run's answers (Gemini, keywords, discovered brands): the picked
+  // one, else the latest full Run, else a mini run when there is nothing else yet.
+  const viewRun = score?.runs?.find((r) => r.id === pickedRun) || scoredRun || (score?.runs?.length ? score.runs[score.runs.length - 1] : null);
   // Read: the pages behind the latest Run's results have been read and the estimates written.
   const read = Boolean(scoredRun) && scoredRun.prompts.some((p) => results.some((r) => r.scenario_run_id === scoredRun.id && r.prompt_id === p.promptId && readingCurrent(r, p)));
   const myActions = useMemo(() => actions.filter((a) => (a.evidence || []).some((e) => e.situation_id === situation?.id)), [actions, situation?.id]);
@@ -717,7 +723,11 @@ export default function FanOut() {
     await labelRun(companyId, run.id).catch(() => null);
     await refreshScore(situation.id);
     setProgress("");
-    // Step 5 follows on its own: the pages behind each prompt's result are read.
+    // Step 5 follows on its own: the pages behind each prompt's result are read. Not for a mini run: one answer a
+    // prompt is a quick look at who is named, with nothing to read into.
+    if (run.mini) { setPickedRun(run.id); return; }
+    // A full Run just ended: it is the one on screen, whatever Run was picked before (a mini run, an older Run).
+    setPickedRun("");
     await analyze(run.id);
   };
 
@@ -747,12 +757,13 @@ export default function FanOut() {
     if (failed) throw failed;
   };
 
-  const doRun = () => guard("run", async () => {
+  // `mini`: a mini run, every prompt once (it only matters when a new Run is started).
+  const doRun = (mini = false) => guard("run", async () => {
     stopRef.current = false;
     let run = openRun;
     let steps = plan;
     if (!run) {
-      const started = await startRun(companyId, situation.id);
+      const started = await startRun(companyId, situation.id, mini === true);
       if (started.capReached) throw new Error(`This Run is estimated at $${Number(started.estCost).toFixed(2)}, which would pass the monthly cap: $${Number(started.monthSpent).toFixed(2)} of $${Number(started.cap).toFixed(2)} is spent. Raise the cap in AEO Playbook › Prompt Tests.`);
       run = started.run;
       steps = planRuns(prompts, run.runs_per_prompt, []);
@@ -948,7 +959,8 @@ export default function FanOut() {
     say(`Working out the actions of ${situation.code}: checking which personas need a diagnosis…`);
     try {
       const fresh = await refreshScore(situation.id);
-      const run = fresh?.runs?.[fresh.runs.length - 1];
+      // The latest full Run, as the server takes it: a mini run made since is not diagnosed.
+      const run = latestFullRun(fresh?.runs);
       if (run && run.status !== "running") {
         const saved = (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === run.id);
         const todo = run.prompts.filter((p) => p.persona && readingKind(p) && !saved.some((r) => r.prompt_id === p.promptId && readingCurrent(r, p)));
@@ -1028,6 +1040,7 @@ export default function FanOut() {
     stopRef.current = false;
     setModal("");
     const id = situation.id;
+    if (openRun?.mini) throw new Error("A mini run of this Scenario is still open. Continue it or end it in step 4 first, then Run all: Run all needs a full Run.");
     if (personaDirty) throw new Error("The personas in step 2 have edits that are not saved. Save or confirm them first, then Run all.");
     if (unsaved) throw new Error("A prompt in step 3 has an edit that is not saved. Save it first, then Run all.");
     const count = frozen && prompts.length ? prompts.length : PERSONAS.length * 3;
@@ -1091,8 +1104,12 @@ export default function FanOut() {
       if (stopped()) return;
       const runsOf = (dd) => dd.scenarioRuns || [];
       let run = runsOf(d).find((r) => r.status === "running") || null;
-      const last = runsOf(d)[runsOf(d).length - 1];
-      const lastOk = last && d.runs.some((r) => r.scenario_run_id === last.id && r.status === "ok");
+      // The last full Run: a mini run made since does not stand in for the Run that Run all needs.
+      const last = latestFullRun(runsOf(d));
+      // Only the captures of the very latest Run are loaded. When a mini run came after the last full Run, that
+      // full Run is finished, and a finished Run always returned something (one that did not is removed).
+      const newest = runsOf(d)[runsOf(d).length - 1];
+      const lastOk = last && (d.runs.some((r) => r.scenario_run_id === last.id && r.status === "ok") || (newest?.id !== last.id && last.status !== "running"));
       if (run || !lastOk || staleBy(d, "run")) {
         if (!run) {
           setAllStage("Step 4: starting the Run…");
@@ -1479,6 +1496,7 @@ export default function FanOut() {
                           {r.id === situation.baseline_run_id && r.seq > 1 && <span className="text-muted-foreground">(Run {r.seq})</span>}
                           <span className="tabular-nums text-muted-foreground">{day(r.started_at)}{good == null ? "" : ` · ${good} ${r.legacy ? "" : `of ${(r.prompt_ids || []).length * r.runs_per_prompt} `}captures returned`} · ${cost.toFixed(2)} actual{r.legacy ? "" : ` (estimated $${Number(r.est_cost).toFixed(2)})`}</span>
                           {r.status === "running" && <Chip tone="border-sky-300 bg-sky-50 text-sky-800">Open</Chip>}
+                          {r.mini && <Chip>Mini · each prompt once</Chip>}
                           {r.status === "stopped" && <Chip>Ended early</Chip>}
                         </li>
                       );
@@ -1502,13 +1520,19 @@ export default function FanOut() {
                       <Button type="button" size="sm" variant="outline" disabled={working} onClick={closeRun}>{okRuns ? "End the Run here" : "Remove this Run"}</Button>
                     </>
                   ) : (
-                    <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={doRun}>
-                      <Play className="mr-1.5 h-3.5 w-3.5" />{hasBaseline ? "Run again, to compare with the Baseline" : "Run the Baseline"}
-                    </Button>
+                    <>
+                      <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={doRun}>
+                        <Play className="mr-1.5 h-3.5 w-3.5" />{hasBaseline ? "Run again, to compare with the Baseline" : "Run the Baseline"}
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={() => doRun(true)} title="Every prompt asked once, on ChatGPT and on Gemini (answers only: no likely searches, no Google checks). Never the Baseline; left out of the scale, the keywords and the actions.">
+                        <Play className="mr-1.5 h-3.5 w-3.5" />Mini run · {prompts.length} prompts once on ChatGPT and Gemini, about ${(prompts.length * 0.008).toFixed(2)}
+                      </Button>
+                    </>
                   )}
                   {has.prompts && needsConfirm && <span className="text-xs text-muted-foreground">Confirm the prompts in step 3 first: a Run uses frozen prompts.</span>}
+                  {!openRun && busy !== "run" && has.prompts && !needsConfirm && <span className="basis-full text-xs text-muted-foreground">A mini run asks every prompt once: a quick look at who is named, in a few minutes. It is never the Baseline and is left out of the scale, the keywords and the actions, since one answer a prompt is too few to decide anything.</span>}
                   {blocked && <span className="text-xs text-destructive">A prompt cannot run yet; see the note under it.</span>}
-                  {!openRun && !hasBaseline && scenarioRuns.length > 0 && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
+                  {!openRun && !hasBaseline && scenarioRuns.some((r) => !r.mini) && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
                 </div>
                 {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
                 {runs.length > 0 && (
@@ -1539,10 +1563,10 @@ export default function FanOut() {
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
-                {scoredRun && scoredRun.status !== "running" && <GeminiRun key={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} companyId={companyId} runId={(score.runs.find((r) => r.id === pickedRun) || scoredRun).id} disabled={working} tick={geminiTick} />}
-                {scoredRun && scoredRun.status !== "running" && <TopKeywords run={score.runs.find((r) => r.id === pickedRun) || scoredRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
+                {viewRun && viewRun.status !== "running" && <GeminiRun key={viewRun.id} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} />}
+                {viewRun && viewRun.status !== "running" && <TopKeywords run={viewRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
-                {scoredRun && <DiscoveredCard run={score.runs.find((r) => r.id === pickedRun) || scoredRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
+                {viewRun && <DiscoveredCard run={viewRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 
