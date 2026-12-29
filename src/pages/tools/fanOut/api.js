@@ -36,7 +36,8 @@ export const reviewPrompts = (companyId, situationId) => post("review", companyI
 export const writePrompts = (companyId, situationId, promptId = "") => post("prompts", companyId, { situationId, promptId });
 /** Opens a Run (the Baseline if the Scenario has none). Nothing is asked of ChatGPT yet. */
 /** `mini`: a mini run, every prompt asked once. */
-export const startRun = (companyId, situationId, mini = false) => post("start_run", companyId, { situationId, ...(mini ? { mini: true } : {}) });
+/** `engines`: the engines the Run asks (any of "chatgpt", "gemini", "ai_mode"); every engine when left out. */
+export const startRun = (companyId, situationId, mini = false, engines = null) => post("start_run", companyId, { situationId, ...(mini ? { mini: true } : {}), ...(Array.isArray(engines) ? { engines } : {}) });
 export const runStep = (companyId, scenarioRunId, calls) => post("run", companyId, { scenarioRunId, calls });
 /** Ends a Run: records the actual cost and labels the mentions. */
 export const finishRun = (companyId, scenarioRunId, stopped = false) => post("finish_run", companyId, { scenarioRunId, stopped });

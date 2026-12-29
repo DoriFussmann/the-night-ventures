@@ -15,14 +15,16 @@ test('the server keeps a mini run out of the Baseline, the scale, the keywords a
   // The handler reaches the network and the database; these are the lines that carry the rule.
   const src = read('../lib/fan-out/handler.js')
   assert.match(src, /const runsPer = mini \? 1 : /)
-  assert.match(src, /if \(mini\) return \{ capReached: false, run: made, situation: await saveSituation\(supabase, situation\.id, \{ step: 'run' \}\) \}/)
+  // `drives` (core.js) is the rule since Runs can pick their engines: a full Run that asked ChatGPT.
+  assert.match(src, /if \(!drives\(made\)\) return \{ capReached: false, run: made, situation: await saveSituation\(supabase, situation\.id, \{ step: 'run' \}\) \}/)
   // Actions, the guardrail's winning pages and the stale mark all read the latest full Run; a mini run is not read.
-  assert.match(src, /const latest = \(lastRuns \|\| \[\]\)\.find\(\(r\) => !r\.mini\) \|\| null/)
-  assert.match(src, /for \(const r of data \|\| \[\]\) if \(!r\.mini && !latest\.has\(r\.situation_id\)\) latest\.set/)
-  assert.match(src, /\.then\(\(r\) => \(\{ \.\.\.r, data: \(r\.data \|\| \[\]\)\.filter\(\(x\) => !x\.mini\) \}\)\)/)
+  assert.match(src, /const latest = \(lastRuns \|\| \[\]\)\.find\(drives\) \|\| null/)
+  assert.match(src, /for \(const r of data \|\| \[\]\) if \(drives\(r\) && !latest\.has\(r\.situation_id\)\) latest\.set/)
+  assert.match(src, /\.then\(\(r\) => \(\{ \.\.\.r, data: \(r\.data \|\| \[\]\)\.filter\(drives\) \}\)\)/)
   assert.match(src, /if \(run\.mini\) throw new HttpError\('A mini run is a quick look and is not read/)
   assert.match(src, /const keep = new Set\(\[\.\.\.full\.slice\(-SCORED_RUNS\), \.\.\.minis\.slice\(-2\)\]/)
-  assert.match(src, /if \(!r\.mini && !latest\.has\(r\.situation_id\)\) latest\.set/)
+  assert.match(src, /for \(const r of finished \|\| \[\]\) if \(drives\(r\) && !latest\.has\(r\.situation_id\)\) latest\.set/)
+  assert.match(src, /if \(!asksChatgpt\(run\)\) throw new HttpError\('This Run did not ask ChatGPT/)
 })
 
 test('Gemini: a mini run is never its baseline and is not diagnosed', async () => {
@@ -69,4 +71,43 @@ test('Gemini on a mini run stops at the answers: no likely searches, no Google c
   const out = await engineStep(db, C, run, { captures: before.captures.left, searches: [P], serps: ['x'] }, deps)
   assert.deepEqual([out.did, out.status.labelReady, out.status.searches.ready, out.status.serps.ready, out.status.done, paid], [{ captures: 1, searches: 0, serps: 0 }, true, false, false, true, 1])
   assert.deepEqual((await engineStep(db, C, run, { searches: [P], serps: ['x'] }, deps)).did, { captures: 0, searches: 0, serps: 0 })
+})
+
+test('what drives a Scenario: a full Run that asked ChatGPT; a Run names its engines', async () => {
+  const { RUN_ENGINES, asksAll, asksChatgpt, cleanEngines, drives, engineNames, enginesOf, latestFullRun } = await import('../lib/fan-out/core.js')
+  // No list (every Run made before engines could be picked): every engine.
+  assert.deepEqual(enginesOf({}), RUN_ENGINES)
+  assert.deepEqual(enginesOf({ engines: null }), RUN_ENGINES)
+  assert.deepEqual(cleanEngines(['ai_mode', 'bing', 'chatgpt']), ['chatgpt', 'ai_mode'])
+  assert.deepEqual(cleanEngines([]), RUN_ENGINES)
+  assert.deepEqual(cleanEngines('gemini'), RUN_ENGINES)
+  assert.equal(asksAll({ engines: ['gemini', 'chatgpt', 'ai_mode'] }), true)
+  assert.equal(asksChatgpt({ engines: ['gemini'] }), false)
+  assert.equal(engineNames({ engines: ['ai_mode', 'gemini'] }), 'Gemini, Google AI Mode')
+  assert.equal(drives({}), true)
+  assert.equal(drives({ engines: ['chatgpt'] }), true)
+  assert.equal(drives({ mini: true }), false)
+  assert.equal(drives({ engines: ['gemini', 'ai_mode'] }), false)
+  assert.equal(drives(null), false)
+  // The latest Run that drives: not the mini run, not the Gemini-only Run made after it.
+  assert.equal(latestFullRun([{ id: 1 }, { id: 2, engines: ['chatgpt', 'gemini'] }, { id: 3, mini: true }, { id: 4, engines: ['gemini'] }]).id, 2)
+  assert.equal(latestFullRun([{ id: 4, engines: ['gemini'] }]), null)
+})
+
+test('a Run that did not ask ChatGPT: the engines follow the prompts it was started with', async () => {
+  const { fakeDb } = await import('./fixtures/fanOutFakeDb.mjs')
+  const { engineStatus, engineStep } = await import('../lib/fan-out/engines.js')
+  const P = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+  const run = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', situation_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', status: 'running', engines: ['ai_mode'], prompt_ids: P, runs_per_prompt: 2 }
+  const tables = { fo_runs: [], fo_prompts: P.map((id, i) => ({ id, prompt: `prompt ${i}`, persona: 'cost', style: 'polished', sort: i })), pt_brands: [], fo_engine_runs: [], fo_engine_searches: [], fo_engine_serps: [] }
+  const db = fakeDb(tables)
+  const s = await engineStatus(db, 'c', run, 'ai_mode')
+  assert.deepEqual([s.captures.planned, s.captures.left.length], [4, 4])
+  assert.deepEqual(s.captures.left[0], { promptId: P[0], runNo: 1 })
+  const deps = { settings: { location_code: 2840, language_code: 'en' }, dfsCall: async () => ({ ok: true, cost: 0.004, result: [{ items: [{ type: 'ai_overview', markdown: 'An answer.', references: [] }] }] }) }
+  const out = await engineStep(db, 'c', run, { captures: s.captures.left }, deps, 'ai_mode')
+  assert.deepEqual([out.did.captures, out.status.captures.done, out.status.done], [4, 4, true])
+  assert.equal(tables.fo_engine_runs.length, 4)
+  // A Run that asked ChatGPT and has no answer of it yet plans nothing for the other engines.
+  assert.equal((await engineStatus(db, 'c', { ...run, id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', engines: null }, 'ai_mode')).captures.planned, 0)
 })

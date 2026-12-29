@@ -12,6 +12,13 @@ import {
   INTENTS,
   PERSONAS,
   latestFullRun,
+  RUN_ENGINES,
+  RUN_ENGINE_LABELS,
+  asksAll,
+  asksChatgpt,
+  drives,
+  engineNames,
+  enginesOf,
   PERSONA_BY_KEY,
   PERSONA_SETS,
   PROMPT_MAX,
@@ -380,6 +387,8 @@ export default function FanOut() {
   const [geminiTick, setGeminiTick] = useState(0);
   // Moves when an engine was asked from its own card: the % Named chart reads the engines' shares again.
   const [chartTick, setChartTick] = useState(0);
+  // The engines the next Run asks (step 4): every one unless unticked.
+  const [runEngines, setRunEngines] = useState(() => [...RUN_ENGINES]);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -736,8 +745,11 @@ export default function FanOut() {
 
   // Every Run asks Gemini too, once ChatGPT's part is closed and read (CEO, 2026-12-26). Never fatal to the Run:
   // what Gemini did not answer stays behind "Continue" in its card.
-  const geminiAfter = async (runId, say) => {
-    try {
+  const geminiAfter = async (run, say) => {
+    const runId = run.id;
+    // Only the engines this Run was started with (every one, for a Run made before they could be picked).
+    const picked = enginesOf(run);
+    if (picked.includes("gemini")) try {
       await askGemini(companyId, runId, { onStatus: (s) => say(geminiProgress(s)), stopped: () => stopRef.current });
     } catch (err) {
       setError(`Gemini stopped: ${err?.message || "unknown error"}. The Run itself is complete; continue Gemini from its card.`);
@@ -746,7 +758,7 @@ export default function FanOut() {
     }
     // Then Google AI Mode, the third engine (CEO, 2026-12-28): answers only. Never fatal to the Run either: what
     // it did not answer stays behind "Continue" in its card.
-    if (stopRef.current) return;
+    if (stopRef.current || !picked.includes("ai_mode")) return;
     try {
       await askEngine(companyId, runId, "ai_mode", { onStatus: (s) => say(engineProgress(s)), stopped: () => stopRef.current });
     } catch (err) {
@@ -758,7 +770,23 @@ export default function FanOut() {
 
   // Closes a Run and then asks Gemini. Reading the results can fail after the Run is closed and paid: Gemini is
   // still asked, and the failure is raised afterwards. A Run that was removed (nothing came back) asks nothing.
-  const endThenGemini = async (run, stopped, say) => {
+  const endThenGemini = async (run, stopped, say, { ask = true } = {}) => {
+    // A Run that does not ask ChatGPT: its engines are asked first and it is closed on their answers. Nothing of
+    // it is read or diagnosed (the reading is of ChatGPT's answers); it is the Run on screen once it ends.
+    if (!asksChatgpt(run)) {
+      if (ask) await geminiAfter(run, say);
+      // Stopped by hand while the engines were asked: the Run stays open, to continue or to end as it is.
+      if (ask && stopRef.current) return open(situation.id);
+      say("Closing the Run…");
+      const out = await finishRun(companyId, run.id, stopped);
+      await open(situation.id);
+      setScore(null);
+      await refreshScore(situation.id);
+      if (out.removed) throw new Error("Nothing came back from the engines in this Run, so it was removed. Try again in a few minutes.");
+      setPickedRun(run.id);
+      setGeminiTick((n) => n + 1);
+      return undefined;
+    }
     let failed = null;
     try {
       await endRun(run, stopped);
@@ -766,7 +794,7 @@ export default function FanOut() {
       if (/it was removed/.test(err?.message || "")) throw err;
       failed = err;
     }
-    if (!stopRef.current) await geminiAfter(run.id, say);
+    if (!stopRef.current) await geminiAfter(run, say);
     if (failed) throw failed;
   };
 
@@ -774,12 +802,13 @@ export default function FanOut() {
   const doRun = (mini = false) => guard("run", async () => {
     stopRef.current = false;
     let run = openRun;
-    let steps = plan;
+    // An open Run that does not ask ChatGPT has no captures to make: it goes on to its engines.
+    let steps = openRun && !asksChatgpt(openRun) ? [] : plan;
     if (!run) {
-      const started = await startRun(companyId, situation.id, mini === true);
+      const started = await startRun(companyId, situation.id, mini === true, runEngines);
       if (started.capReached) throw new Error(`This Run is estimated at $${Number(started.estCost).toFixed(2)}, which would pass the monthly cap: $${Number(started.monthSpent).toFixed(2)} of $${Number(started.cap).toFixed(2)} is spent. Raise the cap in AEO Playbook › Prompt Tests.`);
       run = started.run;
-      steps = planRuns(prompts, run.runs_per_prompt, []);
+      steps = asksChatgpt(run) ? planRuns(prompts, run.runs_per_prompt, []) : [];
       setData((d) => ({ ...d, situation: started.situation, scenarioRuns: [...d.scenarioRuns, run] }));
     }
     const total = steps.reduce((a, s) => a + s.length, 0);
@@ -796,7 +825,7 @@ export default function FanOut() {
     if (stopRef.current) return open(situation.id);
     // Captures that failed are tried once more by "Continue"; the Run closes only when the user ends it or nothing is missing.
     const fresh = await loadSituation(situation.id);
-    const missing = planRuns((run.prompt_ids || []).map((id) => ({ id })), run.runs_per_prompt, fresh.runs.filter((r) => r.scenario_run_id === run.id));
+    const missing = asksChatgpt(run) ? planRuns((run.prompt_ids || []).map((id) => ({ id })), run.runs_per_prompt, fresh.runs.filter((r) => r.scenario_run_id === run.id)) : [];
     if (missing.length) {
       setData(fresh);
       await refreshScore(situation.id);
@@ -806,6 +835,12 @@ export default function FanOut() {
   }).finally(() => setProgress(""));
 
   const closeRun = () => guard("run", async () => {
+    if (!asksChatgpt(openRun)) {
+      if (!window.confirm("End this Run with the answers its engines have given so far? With none, it is removed.")) return;
+      stopRef.current = false;
+      await endThenGemini(openRun, true, setProgress, { ask: false });
+      return;
+    }
     const planned = (openRun.prompt_ids || []).length * openRun.runs_per_prompt;
     if (!window.confirm(okRuns ? `End this Run with ${okRuns} of ${planned} captures? It will be scored on the runs it has. A smaller Run has a wider margin.` : "Nothing has come back in this Run. Remove it?")) return;
     stopRef.current = false;
@@ -1054,6 +1089,7 @@ export default function FanOut() {
     setModal("");
     const id = situation.id;
     if (openRun?.mini) throw new Error("A mini run of this Scenario is still open. Continue it or end it in step 4 first, then Run all: Run all needs a full Run.");
+    if (openRun && !asksChatgpt(openRun)) throw new Error("A Run of this Scenario that does not ask ChatGPT is still open. Continue it or end it in step 4 first: Run all needs a full Run that asks ChatGPT.");
     if (personaDirty) throw new Error("The personas in step 2 have edits that are not saved. Save or confirm them first, then Run all.");
     if (unsaved) throw new Error("A prompt in step 3 has an edit that is not saved. Save it first, then Run all.");
     const count = frozen && prompts.length ? prompts.length : PERSONAS.length * 3;
@@ -1510,6 +1546,7 @@ export default function FanOut() {
                           <span className="tabular-nums text-muted-foreground">{day(r.started_at)}{good == null ? "" : ` · ${good} ${r.legacy ? "" : `of ${(r.prompt_ids || []).length * r.runs_per_prompt} `}captures returned`} · ${cost.toFixed(2)} actual{r.legacy ? "" : ` (estimated $${Number(r.est_cost).toFixed(2)})`}</span>
                           {r.status === "running" && <Chip tone="border-sky-300 bg-sky-50 text-sky-800">Open</Chip>}
                           {r.mini && <Chip>Mini · each prompt once</Chip>}
+                          {!asksAll(r) && <Chip>{engineNames(r)} only</Chip>}
                           {r.status === "stopped" && <Chip>Ended early</Chip>}
                         </li>
                       );
@@ -1529,23 +1566,38 @@ export default function FanOut() {
                     <Button type="button" size="sm" variant="outline" onClick={() => { stopRef.current = true; setProgress("Stopping after the captures that are under way…"); }}><Square className="mr-1.5 h-3.5 w-3.5" />Stop</Button>
                   ) : openRun ? (
                     <>
-                      <Button type="button" size="sm" disabled={working || callsLeft === 0} onClick={doRun}><Play className="mr-1.5 h-3.5 w-3.5" />Continue: {callsLeft} {callsLeft === 1 ? "capture" : "captures"} missing</Button>
-                      <Button type="button" size="sm" variant="outline" disabled={working} onClick={closeRun}>{okRuns ? "End the Run here" : "Remove this Run"}</Button>
+                      {asksChatgpt(openRun)
+                        ? <Button type="button" size="sm" disabled={working || callsLeft === 0} onClick={doRun}><Play className="mr-1.5 h-3.5 w-3.5" />Continue: {callsLeft} {callsLeft === 1 ? "capture" : "captures"} missing</Button>
+                        : <Button type="button" size="sm" disabled={working} onClick={doRun}><Play className="mr-1.5 h-3.5 w-3.5" />Continue: ask {engineNames(openRun)}</Button>}
+                      <Button type="button" size="sm" variant="outline" disabled={working} onClick={closeRun}>{okRuns || !asksChatgpt(openRun) ? "End the Run here" : "Remove this Run"}</Button>
                     </>
                   ) : (
                     <>
-                      <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={doRun}>
-                        <Play className="mr-1.5 h-3.5 w-3.5" />{hasBaseline ? "Run again, to compare with the Baseline" : "Run the Baseline"}
+                      {/* Which engines the Run asks, then how much: a full Run or a mini run. */}
+                      <fieldset className="flex basis-full flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                        <legend className="sr-only">Engines to ask</legend>
+                        <span className="text-muted-foreground">Ask:</span>
+                        {RUN_ENGINES.map((k) => (
+                          <label key={k} className="flex items-center gap-1.5 text-foreground">
+                            <input type="checkbox" className="h-3.5 w-3.5" checked={runEngines.includes(k)} disabled={working} onChange={(e) => setRunEngines((v) => RUN_ENGINES.filter((x) => (x === k ? e.target.checked : v.includes(x))))} />
+                            {RUN_ENGINE_LABELS[k]}
+                          </label>
+                        ))}
+                        {runEngines.length === 0 && <span className="text-destructive">Tick at least one engine.</span>}
+                        {runEngines.length > 0 && !runEngines.includes("chatgpt") && <span className="text-muted-foreground">Without ChatGPT a Run is shown on the chart and in its engines&apos; cards. It is never the Baseline, and it is not read or acted on: those are of ChatGPT&apos;s answers.</span>}
+                      </fieldset>
+                      <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved || runEngines.length === 0} onClick={() => doRun(false)}>
+                        <Play className="mr-1.5 h-3.5 w-3.5" />{!runEngines.includes("chatgpt") ? "Full Run" : hasBaseline ? "Full Run, to compare with the Baseline" : "Full Run: the Baseline"} · {prompts.length * (situation?.runs || 5)} answers an engine, about ${(prompts.length * (situation?.runs || 5) * 0.004 * runEngines.length + (runEngines.includes("gemini") ? 0.24 : 0)).toFixed(2)}
                       </Button>
-                      <Button type="button" size="sm" variant="outline" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={() => doRun(true)} title="Every prompt asked once, on ChatGPT, on Gemini and on Google AI Mode (answers only: no likely searches, no Google checks). Never the Baseline; left out of the scale, the keywords and the actions.">
-                        <Play className="mr-1.5 h-3.5 w-3.5" />Mini run · {prompts.length} prompts once on ChatGPT, Gemini and Google AI Mode, about ${(prompts.length * 0.012).toFixed(2)}
+                      <Button type="button" size="sm" variant="outline" disabled={working || !has.prompts || needsConfirm || blocked || unsaved || runEngines.length === 0} onClick={() => doRun(true)} title="Every prompt asked once on each engine ticked (answers only: no likely searches, no Google checks). Never the Baseline; left out of the scale, the keywords and the actions.">
+                        <Play className="mr-1.5 h-3.5 w-3.5" />Mini run · {prompts.length} prompts once an engine, about ${(prompts.length * 0.004 * runEngines.length).toFixed(2)}
                       </Button>
                     </>
                   )}
                   {has.prompts && needsConfirm && <span className="text-xs text-muted-foreground">Confirm the prompts in step 3 first: a Run uses frozen prompts.</span>}
                   {!openRun && busy !== "run" && has.prompts && !needsConfirm && <span className="basis-full text-xs text-muted-foreground">A mini run asks every prompt once: a quick look at who is named, in a few minutes. It is never the Baseline and is left out of the scale, the keywords and the actions, since one answer a prompt is too few to decide anything.</span>}
                   {blocked && <span className="text-xs text-destructive">A prompt cannot run yet; see the note under it.</span>}
-                  {!openRun && !hasBaseline && scenarioRuns.some((r) => !r.mini) && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
+                  {!openRun && !hasBaseline && scenarioRuns.some(drives) && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
                 </div>
                 {progress && <p className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"><Loader2 className="h-3.5 w-3.5 animate-spin" />{progress}</p>}
                 {runs.length > 0 && (

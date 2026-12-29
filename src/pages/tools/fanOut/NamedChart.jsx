@@ -48,7 +48,8 @@ export default function NamedChart({ score, baselineId, companyId, situationId, 
     setView(v);
     try { window.localStorage.setItem(STORE, v); } catch { /* the choice is then for this visit only */ }
   };
-  const runs = useMemo(() => (score?.runs || []).filter((r) => r.score?.runs > 0), [score]);
+  // Every Run with answers of ChatGPT, and every Run that asked other engines only (its bars are in their views).
+  const runs = useMemo(() => (score?.runs || []).filter((r) => r.score?.runs > 0 || (Array.isArray(r.engines) && !r.engines.includes("chatgpt"))), [score]);
   const ids = runs.map((r) => r.id).join(",");
 
   // The other engines' shares, Run by Run. ChatGPT's comes with the score.
@@ -66,7 +67,7 @@ export default function NamedChart({ score, baselineId, companyId, situationId, 
   if (!runs.length) return <p className="text-xs text-muted-foreground">No Run yet. The chart starts with the Baseline, the first Run of this Scenario.</p>;
   if (!score.hasOwnBrand) return <p className="text-xs text-muted-foreground">Mark the company&apos;s own brand in AEO Playbook › Prompt Tests to see % Named.</p>;
 
-  const sharesOf = (r) => ({ chatgpt: r.score.own?.mentioned || { pct: 0, margin: 0, x: 0, n: r.score.runs }, ...(trend?.[r.id] || {}) });
+  const sharesOf = (r) => ({ ...(r.score.runs > 0 ? { chatgpt: r.score.own?.mentioned || { pct: 0, margin: 0, x: 0, n: r.score.runs } } : {}), ...(trend?.[r.id] || {}) });
   const switcher = (
     <div className="inline-flex flex-wrap rounded-md border border-border p-0.5 text-xs" role="group" aria-label="Whose answers the chart shows">
       {VIEWS.map((v) => (
