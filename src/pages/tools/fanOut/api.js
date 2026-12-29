@@ -86,9 +86,10 @@ export async function saveEngineSettings(values) {
 /** When each Scenario of a company was last run (its latest Run that returned anything), for the re-run reminder. */
 export async function lastRuns(companyId) {
   // Full Runs only: a mini run does not put off the reminder to run the Scenario again.
-  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).eq("mini", false).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
+  // Nor does a Run that did not ask ChatGPT: the reminder is about the measurement the Scenario is read by.
+  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at, engines").eq("company_id", companyId).eq("mini", false).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
   const out = {};
-  for (const r of rows) if (!out[r.situation_id]) out[r.situation_id] = r.finished_at || r.started_at;
+  for (const r of rows) if (!out[r.situation_id] && (!Array.isArray(r.engines) || r.engines.includes("chatgpt"))) out[r.situation_id] = r.finished_at || r.started_at;
   return out;
 }
 

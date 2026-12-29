@@ -389,6 +389,9 @@ export default function FanOut() {
   const [chartTick, setChartTick] = useState(0);
   // The engines the next Run asks (step 4): every one unless unticked.
   const [runEngines, setRunEngines] = useState(() => [...RUN_ENGINES]);
+  const scenarioKey = params.get("s") || "";
+  // Another Scenario starts with every engine ticked again.
+  useEffect(() => { setRunEngines([...RUN_ENGINES]); }, [scenarioKey]);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -514,14 +517,14 @@ export default function FanOut() {
   const personasFrozen = Boolean(situation?.persona_confirmed_at);
   const frozen = Boolean(situation?.prompts_confirmed_at);
   const runOpen = scenarioRunsOpen(data);
-  const has = useMemo(() => ({ persona: personas.length > 0, prompts: prompts.length > 0, run: runs.length > 0, topics: results.length > 0, push: results.length > 0 }), [personas, prompts, runs, results]);
+  const has = useMemo(() => ({ persona: personas.length > 0, prompts: prompts.length > 0, run: runs.length > 0 || scenarioRuns.some((r) => r.status !== "running" && asksChatgpt(r)), topics: results.length > 0, push: results.length > 0 }), [personas, prompts, runs, results, scenarioRuns]);
 
   const states = useMemo(() => {
     const done = {
       describe: Boolean(situation),
       persona: has.persona,
       prompts: has.prompts,
-      run: okRuns > 0,
+      run: okRuns > 0 || scenarioRuns.some((r) => r.status !== "running" && !asksChatgpt(r)),
       topics: read,
       push: myActions.length > 0,
     };
@@ -749,23 +752,28 @@ export default function FanOut() {
     const runId = run.id;
     // Only the engines this Run was started with (every one, for a Run made before they could be picked).
     const picked = enginesOf(run);
+    // True when an engine stopped on an error: a Run that stands on its engines alone is then left open.
+    let broke = false;
     if (picked.includes("gemini")) try {
       await askGemini(companyId, runId, { onStatus: (s) => say(geminiProgress(s)), stopped: () => stopRef.current });
     } catch (err) {
-      setError(`Gemini stopped: ${err?.message || "unknown error"}. The Run itself is complete; continue Gemini from its card.`);
+      broke = true;
+      setError(asksChatgpt(run) ? `Gemini stopped: ${err?.message || "unknown error"}. The Run itself is complete; continue Gemini from its card.` : `Gemini stopped: ${err?.message || "unknown error"}. The Run is still open: continue it in step 4, or end it there with the answers it has.`);
     } finally {
       setGeminiTick((n) => n + 1);
     }
     // Then Google AI Mode, the third engine (CEO, 2026-12-28): answers only. Never fatal to the Run either: what
     // it did not answer stays behind "Continue" in its card.
-    if (stopRef.current || !picked.includes("ai_mode")) return;
+    if (stopRef.current || !picked.includes("ai_mode")) return broke;
     try {
       await askEngine(companyId, runId, "ai_mode", { onStatus: (s) => say(engineProgress(s)), stopped: () => stopRef.current });
     } catch (err) {
-      setError(`Google AI Mode stopped: ${err?.message || "unknown error"}. The Run itself is complete; continue from its card.`);
+      broke = true;
+      setError(asksChatgpt(run) ? `Google AI Mode stopped: ${err?.message || "unknown error"}. The Run itself is complete; continue from its card.` : `Google AI Mode stopped: ${err?.message || "unknown error"}. The Run is still open: continue it in step 4, or end it there with the answers it has.`);
     } finally {
       setGeminiTick((n) => n + 1);
     }
+    return broke;
   };
 
   // Closes a Run and then asks Gemini. Reading the results can fail after the Run is closed and paid: Gemini is
@@ -774,9 +782,10 @@ export default function FanOut() {
     // A Run that does not ask ChatGPT: its engines are asked first and it is closed on their answers. Nothing of
     // it is read or diagnosed (the reading is of ChatGPT's answers); it is the Run on screen once it ends.
     if (!asksChatgpt(run)) {
-      if (ask) await geminiAfter(run, say);
-      // Stopped by hand while the engines were asked: the Run stays open, to continue or to end as it is.
-      if (ask && stopRef.current) return open(situation.id);
+      const broke = ask ? await geminiAfter(run, say) : false;
+      // Stopped by hand, or an engine stopped on an error (a timeout, the monthly cap) while the engines were
+      // asked: the Run stays open, to continue or to end as it is. It is not closed as complete on a few answers.
+      if (ask && (stopRef.current || broke)) return open(situation.id);
       say("Closing the Run…");
       const out = await finishRun(companyId, run.id, stopped);
       await open(situation.id);
@@ -917,7 +926,8 @@ export default function FanOut() {
 
   /** Steps 1 to 5 of this Scenario, for the Run on the page, as a Markdown file. Nothing is recalculated: it is what the page shows. */
   const downloadReport = () => {
-    const run = shownRun;
+    // The report is of ChatGPT's answers: a Run that did not ask ChatGPT gives the latest full Run's report.
+    const run = shownRun?.score?.runs > 0 ? shownRun : scoredRun;
     if (!run) return;
     const company = map.brands.find((b) => b.is_own)?.name || "";
     const text = buildReport({ company, situation, prompts, run, allRuns: score.runs, scenarioRuns, results, actions, ignored: map.ignored || [], points: score.realMove });
@@ -1099,7 +1109,7 @@ export default function FanOut() {
     const steps = to === "push" ? "personas, prompts, the Run, the results and the actions" : "personas, prompts, the Run and the results";
     if (!window.confirm(`Run all ${to === "push" ? "(to 6)" : "(to 5)"}: writes and confirms the ${steps}, skipping any step that is already done and up to date. A new Run asks about ${captures} captures (${count} prompts × ${perRun}): about $${(captures * 0.004).toFixed(2)} and ${mins(35)} to ${mins(60)} minutes. Keep this tab open.${scenarioRuns.length ? " If the personas or prompts are written again, the Runs you have stay stored but no longer count: the next Run is a new Baseline." : ""} Go on?`)) return;
     const stopped = () => stopRef.current;
-    const hasOf = (d) => ({ persona: personasOf(d.situation).length > 0, prompts: d.prompts.length > 0, run: d.runs.length > 0, topics: d.results.length > 0, push: d.results.length > 0 });
+    const hasOf = (d) => ({ persona: personasOf(d.situation).length > 0, prompts: d.prompts.length > 0, run: d.runs.length > 0 || (d.scenarioRuns || []).some((r) => r.status !== "running" && asksChatgpt(r)), topics: d.results.length > 0, push: d.results.length > 0 });
     const staleAt = (d) => (d.situation.stale_from ? STEPS.indexOf(d.situation.stale_from) : -1);
     const staleBy = (d, step) => staleAt(d) !== -1 && staleAt(d) <= STEPS.indexOf(step);
     try {
@@ -1536,7 +1546,8 @@ export default function FanOut() {
                     {scenarioRuns.map((r) => {
                       const scored = score?.runs?.find((x) => x.id === r.id)?.score;
                       const isLatest = r.id === latestRun?.id;
-                      const good = isLatest ? okRuns : scored ? scored.runs : null;
+                      // A Run that did not ask ChatGPT has no captures of it: its answers and cost are in its engines' cards.
+                      const good = !asksChatgpt(r) ? null : isLatest ? okRuns : scored ? scored.runs : null;
                       const cost = r.status === "running" ? spent : Number(r.cost);
                       const name = runName({ ...r, baseline: r.id === situation.baseline_run_id });
                       return (
@@ -1632,7 +1643,7 @@ export default function FanOut() {
                 {viewRun && viewRun.status !== "running" && <AiModeRun key={`ai-${viewRun.id}`} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} onAsked={() => setChartTick((n) => n + 1)} />}
                 {viewRun && viewRun.status !== "running" && <TopKeywords run={viewRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
-                {viewRun && <DiscoveredCard run={viewRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
+                {viewRun && viewRun.score?.runs > 0 && <DiscoveredCard run={viewRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}
                 {scenarioRuns.length > 1 && <CompareBlock data={score} baselineId={situation.baseline_run_id} actions={actions} />}
               </Panel>
 

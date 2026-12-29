@@ -198,12 +198,13 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
   const pickable = [...runs, ...others].sort((a, b) => (a.seq || 0) - (b.seq || 0));
   const optionName = (r) => `${runName(r)} · ${day(r.started_at)}${asksAll(r) ? "" : ` · ${engineNames(r)} only`}`;
   const picker = pickable.length > 1 ? (
-    <select className={inputClass} value={pickable.some((r) => r.id === pick) ? pick : ""} onChange={(e) => onPick(e.target.value)} aria-label="Run">
-      {!pickable.some((r) => r.id === pick) && <option value="">Latest full Run</option>}
+    <select className={inputClass} value={pickable.some((r) => r.id === pick) ? pick : !runs.length && others.length ? others[others.length - 1].id : ""} onChange={(e) => onPick(e.target.value)} aria-label="Run">
+      {!pickable.some((r) => r.id === pick) && runs.length > 0 && <option value="">Latest full Run</option>}
       {pickable.map((r) => <option key={r.id} value={r.id}>{optionName(r)}</option>)}
     </select>
   ) : null;
-  const other = others.find((r) => r.id === pick);
+  // With no scored Run at all, the latest of these is the one on screen.
+  const other = others.find((r) => r.id === pick) || (!runs.length ? others[others.length - 1] : null);
   if (data && other) {
     return (
       <SummaryCard title="Summary" hint={`${runName(other)} · ${day(other.started_at)}`} right={picker}>

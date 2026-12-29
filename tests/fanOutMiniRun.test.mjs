@@ -22,7 +22,10 @@ test('the server keeps a mini run out of the Baseline, the scale, the keywords a
   assert.match(src, /for \(const r of data \|\| \[\]\) if \(drives\(r\) && !latest\.has\(r\.situation_id\)\) latest\.set/)
   assert.match(src, /\.then\(\(r\) => \(\{ \.\.\.r, data: \(r\.data \|\| \[\]\)\.filter\(drives\) \}\)\)/)
   assert.match(src, /if \(run\.mini\) throw new HttpError\('A mini run is a quick look and is not read/)
-  assert.match(src, /const keep = new Set\(\[\.\.\.full\.slice\(-SCORED_RUNS\), \.\.\.minis\.slice\(-2\)\]/)
+  assert.match(src, /const full = list\.filter\(drives\)/)
+  assert.match(src, /const keep = new Set\(\[\.\.\.full\.slice\(-SCORED_RUNS\), \.\.\.minis\.slice\(-2\), \.\.\.others\.slice\(-3\)\]/)
+  // The capture step refuses a Run that left ChatGPT out, whatever the page sends.
+  assert.match(src, /if \(!asksChatgpt\(scenarioRun\)\) throw new HttpError\('This Run does not ask ChatGPT/)
   assert.match(src, /for \(const r of finished \|\| \[\]\) if \(drives\(r\) && !latest\.has\(r\.situation_id\)\) latest\.set/)
   assert.match(src, /if \(!asksChatgpt\(run\)\) throw new HttpError\('This Run did not ask ChatGPT/)
 })
