@@ -95,7 +95,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0, onAske
       {c && c.answers > 0 && (
         <p className="text-sm text-foreground">
           <span className="font-medium">{own} named in {of(c.named, c.answers)} answers</span>
-          {g && <span className="text-muted-foreground"> · ChatGPT, same Run: {of(g.named, g.answers)}</span>}
+          {g && g.answers > 0 && <span className="text-muted-foreground"> · ChatGPT, same Run: {of(g.named, g.answers)}</span>}
           {summary.baseline && (
             <span className="text-muted-foreground">
               {" "}· Gemini baseline (Run {summary.baseline.seq}{summary.baseline.at ? `, ${new Date(summary.baseline.at).toLocaleDateString()}` : ""}): {of(summary.baseline.named, summary.baseline.answers)}
@@ -127,7 +127,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0, onAske
                     <td className={td}>{of(r.named, r.answers)}</td>
                     {RUNG_COLS.map((k) => <td key={k} className={`${td} ${r.lad?.counts?.[k] ? "" : "text-muted-foreground"}`}>{r.lad?.counts?.[k] || 0}</td>)}
                     <td className={td}>{r.topRival ? `${r.topRival.name} · ${r.topRival.named}` : "None"}</td>
-                    <td className={td}>{r.gpt ? of(r.gpt.named, r.gpt.answers) : ""}</td>
+                    <td className={td}>{r.gpt?.answers ? of(r.gpt.named, r.gpt.answers) : "Not asked"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ChevronDown, ChevronRight, ExternalLink, EyeOff, Loader2, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FORM_LABELS, TYPE_ORDER } from "../../../../lib/fan-out/core.js";
+import { FORM_LABELS, TYPE_ORDER, asksAll, asksChatgpt, engineNames } from "../../../../lib/fan-out/core.js";
 import { MENTION_LABELS, brandKey } from "../../../../lib/fan-out/score.js";
 import { SEARCH_KINDS, SEARCH_KIND_KEYS, SEARCH_NOTE } from "../../../../lib/fan-out/results.js";
 
@@ -193,6 +193,26 @@ function RunSearches({ rec }) {
 export default function ScoreBlock({ data, baselineId, takeaway, working, busy, labeling = "", onLabel, pick, onPick }) {
   // Which Run is the Baseline comes from the Scenario as it is now, not from when the score was calculated.
   const runs = (data?.runs || []).filter((r) => r.score.runs > 0).map((r) => ({ ...r, baseline: r.id === baselineId }));
+  // Runs that did not ask ChatGPT have no score; they can still be picked, to see their engines' cards below.
+  const others = (data?.runs || []).filter((r) => r.score.runs === 0 && !asksChatgpt(r) && r.status !== "running");
+  const pickable = [...runs, ...others].sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  const optionName = (r) => `${runName(r)} · ${day(r.started_at)}${asksAll(r) ? "" : ` · ${engineNames(r)} only`}`;
+  const picker = pickable.length > 1 ? (
+    <select className={inputClass} value={pickable.some((r) => r.id === pick) ? pick : !runs.length && others.length ? others[others.length - 1].id : ""} onChange={(e) => onPick(e.target.value)} aria-label="Run">
+      {!pickable.some((r) => r.id === pick) && runs.length > 0 && <option value="">Latest full Run</option>}
+      {pickable.map((r) => <option key={r.id} value={r.id}>{optionName(r)}</option>)}
+    </select>
+  ) : null;
+  // With no scored Run at all, the latest of these is the one on screen.
+  const other = others.find((r) => r.id === pick) || (!runs.length ? others[others.length - 1] : null);
+  if (data && other) {
+    return (
+      <SummaryCard title="Summary" hint={`${runName(other)} · ${day(other.started_at)}`} right={picker}>
+        <p className="text-sm text-foreground">This Run asked {engineNames(other)}, not ChatGPT.</p>
+        <p className="text-xs text-muted-foreground">Its answers are in the engines&apos; cards below and on the % Named chart. The score, the results by persona and the actions are of ChatGPT&apos;s answers, so they stay those of the latest full Run that asked ChatGPT.</p>
+      </SummaryCard>
+    );
+  }
   if (!data) return <SummaryCard title="Summary"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Calculating the score…</p></SummaryCard>;
   if (!runs.length) return <SummaryCard title="Summary"><p className="text-xs text-muted-foreground">No score yet: no Run has returned an answer.</p></SummaryCard>;
   // Shown by default: the latest full Run. A mini run is shown when it is picked (the page picks it when it ends).
@@ -212,9 +232,9 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
     <SummaryCard
       title="Summary"
       hint={`${runName(run)} · ${day(run.started_at)} · ${s.runs} runs${s.failed ? ` (${s.failed} failed, not counted)` : ""}${s.model ? ` · ${s.model}` : ""}`}
-      right={runs.length > 1 ? (
+      right={others.length ? picker : runs.length > 1 ? (
         <select className={inputClass} value={run.id} onChange={(e) => onPick(e.target.value)} aria-label="Run">
-          {runs.map((r) => <option key={r.id} value={r.id}>{runName(r)} · {day(r.started_at)}</option>)}
+          {runs.map((r) => <option key={r.id} value={r.id}>{optionName(r)}</option>)}
         </select>
       ) : null}
     >

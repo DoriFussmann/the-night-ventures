@@ -92,7 +92,7 @@ export default function AiModeRun({ companyId, runId, disabled, tick = 0, onAske
           <p className="text-sm text-foreground">
             <span className="font-medium">{own} named in {of(c.named, c.answers)} answers</span>
             <span className="text-muted-foreground"> · cited in {of(c.cited, c.answers)}</span>
-            {g && <span className="text-muted-foreground"> · ChatGPT, same Run: named in {of(g.named, g.answers)}</span>}
+            {g && g.answers > 0 && <span className="text-muted-foreground"> · ChatGPT, same Run: named in {of(g.named, g.answers)}</span>}
             {summary.baseline && (
               <span className="text-muted-foreground">
                 {" "}· AI Mode baseline (Run {summary.baseline.seq}): {of(summary.baseline.named, summary.baseline.answers)}
@@ -119,7 +119,7 @@ export default function AiModeRun({ companyId, runId, disabled, tick = 0, onAske
                     <td className={td}>{of(r.named, r.answers)}</td>
                     <td className={td}>{of(r.cited, r.answers)}</td>
                     <td className={td}>{r.topRival ? `${r.topRival.name} · ${r.topRival.named}` : "None"}</td>
-                    <td className={td}>{r.gpt ? of(r.gpt.named, r.gpt.answers) : ""}</td>
+                    <td className={td}>{r.gpt?.answers ? of(r.gpt.named, r.gpt.answers) : "Not asked"}</td>
                   </tr>
                 ))}
               </tbody>

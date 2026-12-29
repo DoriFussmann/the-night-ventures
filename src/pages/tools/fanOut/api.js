@@ -36,7 +36,8 @@ export const reviewPrompts = (companyId, situationId) => post("review", companyI
 export const writePrompts = (companyId, situationId, promptId = "") => post("prompts", companyId, { situationId, promptId });
 /** Opens a Run (the Baseline if the Scenario has none). Nothing is asked of ChatGPT yet. */
 /** `mini`: a mini run, every prompt asked once. */
-export const startRun = (companyId, situationId, mini = false) => post("start_run", companyId, { situationId, ...(mini ? { mini: true } : {}) });
+/** `engines`: the engines the Run asks (any of "chatgpt", "gemini", "ai_mode"); every engine when left out. */
+export const startRun = (companyId, situationId, mini = false, engines = null) => post("start_run", companyId, { situationId, ...(mini ? { mini: true } : {}), ...(Array.isArray(engines) ? { engines } : {}) });
 export const runStep = (companyId, scenarioRunId, calls) => post("run", companyId, { scenarioRunId, calls });
 /** Ends a Run: records the actual cost and labels the mentions. */
 export const finishRun = (companyId, scenarioRunId, stopped = false) => post("finish_run", companyId, { scenarioRunId, stopped });
@@ -85,9 +86,10 @@ export async function saveEngineSettings(values) {
 /** When each Scenario of a company was last run (its latest Run that returned anything), for the re-run reminder. */
 export async function lastRuns(companyId) {
   // Full Runs only: a mini run does not put off the reminder to run the Scenario again.
-  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).eq("mini", false).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
+  // Nor does a Run that did not ask ChatGPT: the reminder is about the measurement the Scenario is read by.
+  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at, engines").eq("company_id", companyId).eq("mini", false).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
   const out = {};
-  for (const r of rows) if (!out[r.situation_id]) out[r.situation_id] = r.finished_at || r.started_at;
+  for (const r of rows) if (!out[r.situation_id] && (!Array.isArray(r.engines) || r.engines.includes("chatgpt"))) out[r.situation_id] = r.finished_at || r.started_at;
   return out;
 }
 

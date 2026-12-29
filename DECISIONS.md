@@ -381,3 +381,8 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Asked (CEO):** the % on top of every bar by default; different colours by kind of Run; a better name for a "full" Run.
 - **Claude's calls:** Baseline slate, standard run emerald, mini run amber and dashed, with a legend. "Standard run" is the name, in the chart's legend and notes only: the Runs themselves stay "Run N".
 
+## 2026-12-28 · A Run picks its engines, full or mini (CEO)
+- **Asked (CEO):** run all engines, one alone, or a combination, by checkbox; and mini or full.
+- **Claude's calls:** a Run without ChatGPT is shown and drives nothing, like a mini run: never the Baseline, not read, no actions, not on the scale. Reason: all of those are worked out from ChatGPT's answers (searches, retrieved pages), which the other engines do not give. It is on the chart and in its engines' cards. One rule in code, `drives(run)`, replaces every "not a mini run" test.
+- **Rejected:** letting a Gemini-only or AI-Mode-only Run be the Scenario's Baseline: the Baseline is what the reading and the actions compare against.
+
