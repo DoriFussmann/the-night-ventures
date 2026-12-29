@@ -717,7 +717,9 @@ export default function FanOut() {
     await labelRun(companyId, run.id).catch(() => null);
     await refreshScore(situation.id);
     setProgress("");
-    // Step 5 follows on its own: the pages behind each prompt's result are read.
+    // Step 5 follows on its own: the pages behind each prompt's result are read. Not for a mini run: one answer a
+    // prompt is a quick look at who is named, with nothing to read into.
+    if (run.mini) return;
     await analyze(run.id);
   };
 
@@ -747,12 +749,13 @@ export default function FanOut() {
     if (failed) throw failed;
   };
 
-  const doRun = () => guard("run", async () => {
+  // `mini`: a mini run, every prompt once (it only matters when a new Run is started).
+  const doRun = (mini = false) => guard("run", async () => {
     stopRef.current = false;
     let run = openRun;
     let steps = plan;
     if (!run) {
-      const started = await startRun(companyId, situation.id);
+      const started = await startRun(companyId, situation.id, mini === true);
       if (started.capReached) throw new Error(`This Run is estimated at $${Number(started.estCost).toFixed(2)}, which would pass the monthly cap: $${Number(started.monthSpent).toFixed(2)} of $${Number(started.cap).toFixed(2)} is spent. Raise the cap in AEO Playbook › Prompt Tests.`);
       run = started.run;
       steps = planRuns(prompts, run.runs_per_prompt, []);
@@ -1479,6 +1482,7 @@ export default function FanOut() {
                           {r.id === situation.baseline_run_id && r.seq > 1 && <span className="text-muted-foreground">(Run {r.seq})</span>}
                           <span className="tabular-nums text-muted-foreground">{day(r.started_at)}{good == null ? "" : ` · ${good} ${r.legacy ? "" : `of ${(r.prompt_ids || []).length * r.runs_per_prompt} `}captures returned`} · ${cost.toFixed(2)} actual{r.legacy ? "" : ` (estimated $${Number(r.est_cost).toFixed(2)})`}</span>
                           {r.status === "running" && <Chip tone="border-sky-300 bg-sky-50 text-sky-800">Open</Chip>}
+                          {r.mini && <Chip>Mini · each prompt once</Chip>}
                           {r.status === "stopped" && <Chip>Ended early</Chip>}
                         </li>
                       );
@@ -1502,11 +1506,17 @@ export default function FanOut() {
                       <Button type="button" size="sm" variant="outline" disabled={working} onClick={closeRun}>{okRuns ? "End the Run here" : "Remove this Run"}</Button>
                     </>
                   ) : (
-                    <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={doRun}>
-                      <Play className="mr-1.5 h-3.5 w-3.5" />{hasBaseline ? "Run again, to compare with the Baseline" : "Run the Baseline"}
-                    </Button>
+                    <>
+                      <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={doRun}>
+                        <Play className="mr-1.5 h-3.5 w-3.5" />{hasBaseline ? "Run again, to compare with the Baseline" : "Run the Baseline"}
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={() => doRun(true)} title="Every prompt asked once, on ChatGPT and on Gemini. Never the Baseline; left out of the scale, the keywords and the actions.">
+                        <Play className="mr-1.5 h-3.5 w-3.5" />Mini run · {prompts.length} captures, about ${(prompts.length * 0.004).toFixed(2)}
+                      </Button>
+                    </>
                   )}
                   {has.prompts && needsConfirm && <span className="text-xs text-muted-foreground">Confirm the prompts in step 3 first: a Run uses frozen prompts.</span>}
+                  {!openRun && busy !== "run" && has.prompts && !needsConfirm && <span className="basis-full text-xs text-muted-foreground">A mini run asks every prompt once: a quick look at who is named, in a few minutes. It is never the Baseline and is left out of the scale, the keywords and the actions, since one answer a prompt is too few to decide anything.</span>}
                   {blocked && <span className="text-xs text-destructive">A prompt cannot run yet; see the note under it.</span>}
                   {!openRun && !hasBaseline && scenarioRuns.length > 0 && !needsConfirm && <span className="text-xs text-muted-foreground">The Scenario changed since its last Run (or its runs are from before Baselines), so the next Run is a new Baseline.</span>}
                 </div>

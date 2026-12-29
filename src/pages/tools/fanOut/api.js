@@ -35,7 +35,8 @@ export const reviewPrompts = (companyId, situationId) => post("review", companyI
 /** All prompts again, or with promptId only that one, in new words. */
 export const writePrompts = (companyId, situationId, promptId = "") => post("prompts", companyId, { situationId, promptId });
 /** Opens a Run (the Baseline if the Scenario has none). Nothing is asked of ChatGPT yet. */
-export const startRun = (companyId, situationId) => post("start_run", companyId, { situationId });
+/** `mini`: a mini run, every prompt asked once. */
+export const startRun = (companyId, situationId, mini = false) => post("start_run", companyId, { situationId, ...(mini ? { mini: true } : {}) });
 export const runStep = (companyId, scenarioRunId, calls) => post("run", companyId, { scenarioRunId, calls });
 /** Ends a Run: records the actual cost and labels the mentions. */
 export const finishRun = (companyId, scenarioRunId, stopped = false) => post("finish_run", companyId, { scenarioRunId, stopped });

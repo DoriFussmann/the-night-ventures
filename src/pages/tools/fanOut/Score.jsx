@@ -17,7 +17,8 @@ const SIGNAL_TONE = { Strong: "border-emerald-300 bg-emerald-50 text-emerald-800
 /** "Baseline", "Run 3", or "Earlier runs" for captures made before Runs existed. */
 export function runName(run) {
   if (run.legacy) return "Earlier runs";
-  return run.baseline ? "Baseline" : `Run ${run.seq}`;
+  // A mini run asked every prompt once: named as one wherever a Run is named.
+  return run.baseline ? "Baseline" : run.mini ? `Mini run ${run.seq}` : `Run ${run.seq}`;
 }
 
 /** One card of the summary: a title, one line under it, and the content. */
@@ -270,6 +271,7 @@ export default function ScoreBlock({ data, baselineId, takeaway, working, busy, 
 
       <div className="space-y-1.5">
         <RunSearches rec={run.searchRecord} />
+        {run.mini && <Fold title="A mini run" figure="every prompt asked once" tone="border-amber-300"><p className="text-foreground">A quick look, not a measurement: with one answer a prompt, a change of a few answers either way is chance. It is not the Baseline, and the scale, the keywords and the actions keep reading the last full Run.</p></Fold>}
         {run.legacy && <Fold title="Not a Baseline" figure="these runs were made before Baselines existed"><p className="text-foreground">They are scored here for reference, but they are not a Baseline: the next Run is.</p></Fold>}
         {run.status === "running" && <Fold title="This Run is not finished" figure={`the numbers cover the ${s.runs} runs that have returned`} tone="border-sky-300"><p className="text-foreground">Continue or end the Run in step 4. The summary is complete once it is closed.</p></Fold>}
         {data.intent === "discovery" && <Fold title="Intent is Discovery" figure="answers often name no companies"><p className="text-foreground">These prompts ask what the options are and how people solve this. ChatGPT often answers that without naming companies, and that shows as &quot;no companies recommended&quot;. A low Mentioned score for every brand is expected here.</p></Fold>}
