@@ -303,8 +303,10 @@ export const pilotStatus = (companyId, situationId, set) => post("pilot_status",
 export const pilotStep = (companyId, situationId, set, calls) => post("pilot_step", companyId, { situationId, set, calls });
 export const pilotSerp = (companyId, situationId, set, queries) => post("pilot_serp", companyId, { situationId, set, queries });
 
-/** A second engine in a Run (Gemini): where it stands, one step of work, and what to show. */
-export const engineStatus = (companyId, scenarioRunId) => post("engine_status", companyId, { scenarioRunId });
-export const engineStep = (companyId, scenarioRunId, work) => post("engine_step", companyId, { scenarioRunId, ...work });
-export const engineSummary = (companyId, scenarioRunId) => post("engine_summary", companyId, { scenarioRunId });
+/** Another engine in a Run (`engine`: "gemini", the default, or "ai_mode"): where it stands, one step of work, and what to show. */
+export const engineStatus = (companyId, scenarioRunId, engine) => post("engine_status", companyId, { scenarioRunId, engine });
+export const engineStep = (companyId, scenarioRunId, work, engine) => post("engine_step", companyId, { scenarioRunId, ...work, engine });
+export const engineSummary = (companyId, scenarioRunId, engine) => post("engine_summary", companyId, { scenarioRunId, engine });
+/** % Named by engine (Gemini, Google AI Mode) for Runs of a Scenario: { runs: { [runId]: { gemini?, ai_mode? } } }. */
+export const engineTrend = (companyId, situationId, runIds) => post("engine_trend", companyId, { situationId, runIds });
 export const engineLabel = (companyId, scenarioRunId) => post("engine_label", companyId, { scenarioRunId });
