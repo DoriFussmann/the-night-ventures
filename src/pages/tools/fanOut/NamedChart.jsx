@@ -8,6 +8,17 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "
 
 const ENGINES = CHART_ENGINES;
 const VIEWS = CHART_VIEWS;
+/**
+ * The kinds of Run on the chart, each with its own colour. A standard Run asks every prompt several times and is
+ * what the Scenario is measured by; the Baseline is the standard Run every later one is compared with; a mini run
+ * asks every prompt once.
+ */
+const KINDS = {
+  baseline: { label: "Baseline", what: "The standard Run every later Run is compared with.", bar: "bg-slate-600", swatch: "bg-slate-600" },
+  run: { label: "Standard run", what: "Every prompt asked several times: what the Scenario is measured by.", bar: "bg-emerald-600", swatch: "bg-emerald-600" },
+  mini: { label: "Mini run", what: "Every prompt asked once: a quick look, not a measurement.", bar: "border border-b-0 border-dashed border-amber-600 bg-amber-400/50", swatch: "border border-dashed border-amber-600 bg-amber-400/50" },
+};
+const kindOf = (r) => (r.mini ? "mini" : r.baseline ? "baseline" : "run");
 const LABEL = Object.fromEntries(VIEWS.map((v) => [v.key, v.label]));
 const STORE = "tnv.fanout.namedChart.view";
 
@@ -124,11 +135,14 @@ export default function NamedChart({ score, baselineId, companyId, situationId, 
           {rows.map((r) => {
             const label = r === base || r === latest;
             const active = hover === r.run.id;
-            const tone = r.mini ? "border border-b-0 border-dashed border-emerald-600 bg-emerald-600/10" : partial(r) ? "bg-emerald-600/25" : r === latest ? "bg-emerald-600" : "bg-emerald-600/45";
+            // One colour a kind of Run (KINDS); among standard Runs the latest is the full tone. A Run that asked
+            // fewer engines than the fullest one ("All, average") is fainter, whatever its kind.
+            const tone = `${KINDS[kindOf(r)].bar}${kindOf(r) === "run" && r !== latest ? " opacity-60" : ""}${partial(r) ? " opacity-40" : ""}`;
             return (
               <div key={r.run.id} className="relative flex h-full max-w-[5rem] flex-1 flex-col items-center justify-end" onMouseEnter={() => setHover(r.run.id)} onMouseLeave={() => setHover("")} onFocus={() => setHover(r.run.id)} onBlur={() => setHover("")} tabIndex={0}>
-                {(label || active) && <span className="mb-1 text-xs font-medium tabular-nums text-foreground">{r.value.pct}%</span>}
-                <div className={`w-full max-w-[2.5rem] rounded-t ${tone} ${active ? "ring-2 ring-emerald-600/30" : ""}`} style={{ height: `${Math.max(r.value.pct, 0.75) * 0.8}%` }} />
+                {/* Every bar carries its number; the Baseline and the latest Run in the stronger weight. */}
+                <span className={`mb-1 text-xs tabular-nums ${label || active ? "font-medium text-foreground" : "text-muted-foreground"}`}>{r.value.pct}%</span>
+                <div className={`w-full max-w-[2.5rem] rounded-t ${tone} ${active ? "ring-2 ring-foreground/20" : ""}`} style={{ height: `${Math.max(r.value.pct, 0.75) * 0.8}%` }} />
                 {active && (
                   <div className="absolute bottom-full z-10 mb-1 w-52 rounded-md border border-border bg-popover px-2.5 py-2 text-xs shadow-md">
                     <p className="font-medium text-foreground">{runName(r.run)} · {day(r.run.started_at)}</p>
@@ -157,10 +171,14 @@ export default function NamedChart({ score, baselineId, companyId, situationId, 
             The average of the engines each Run asked, every engine weighing the same; under each bar, how many of the {ENGINES.length} it asked. Fainter bars asked fewer engines than the fullest Run. The average is shown here only: results, actions and the scale stay one engine at a time.
           </p>
         )}
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-8 pt-2 text-[11px] text-muted-foreground">
+          {Object.entries(KINDS).filter(([k]) => rows.some((r) => kindOf(r) === k)).map(([k, v]) => (
+            <span key={k} title={v.what}><span className={`mr-1.5 inline-block h-2.5 w-2.5 rounded-sm align-middle ${v.swatch}`} />{v.label}</span>
+          ))}
+        </p>
         {minis.length > 0 && full.length > 0 && (
-          <p className="pl-8 pt-2 text-[11px] text-muted-foreground">
-            <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-emerald-600 bg-emerald-600/10 align-middle" />
-            Dashed: a mini run, each prompt once (±{minis[minis.length - 1].value.margin}). Shown in its place in time; the headline and the change are of full Runs.
+          <p className="pl-8 pt-1 text-[11px] text-muted-foreground">
+            A mini run asks each prompt once (±{minis[minis.length - 1].value.margin}). It is shown in its place in time; the headline and the change are of standard Runs.
           </p>
         )}
       </div>

@@ -377,3 +377,7 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Claude's calls:** AI Mode is answers only (its capture has no searches): no likely searches, diagnosis or actions yet. ChatGPT stays the chart's default view, since the rest of the page works from it. The average weighs every engine the same (as decided 2026-12-26 for actions), is of the engines each Run asked, and is compared only between Runs of the same engines: an old Run that asked ChatGPT alone is not a "drop" against a Run of three engines. No backfill of earlier Runs: one can be asked from its card.
 - **Rejected:** a weighted average (by usage of each engine): there is no usage data to weigh by.
 
+## 2026-12-28 · % Named chart: a number on every bar, a colour a kind of Run (CEO)
+- **Asked (CEO):** the % on top of every bar by default; different colours by kind of Run; a better name for a "full" Run.
+- **Claude's calls:** Baseline slate, standard run emerald, mini run amber and dashed, with a legend. "Standard run" is the name, in the chart's legend and notes only: the Runs themselves stay "Run N".
+
