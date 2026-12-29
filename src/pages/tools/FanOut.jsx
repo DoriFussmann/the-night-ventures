@@ -378,6 +378,8 @@ export default function FanOut() {
   const [pickedRun, setPickedRun] = useState("");
   // Moves when the page has asked Gemini for a Run by itself, so the Gemini card reads the result again.
   const [geminiTick, setGeminiTick] = useState(0);
+  // Moves when an engine was asked from its own card: the % Named chart reads the engines' shares again.
+  const [chartTick, setChartTick] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -1343,8 +1345,8 @@ export default function FanOut() {
               </Panel>
 
               <section className="space-y-3 rounded-lg border border-border bg-card p-4">
-                <h2 className="text-sm font-medium text-foreground">% Named <span className="font-normal text-muted-foreground">· the share of ChatGPT&apos;s answers that name you, Baseline and every Run since</span></h2>
-                <NamedChart score={score?.situationId === situation.id ? score : null} baselineId={situation.baseline_run_id} companyId={companyId} situationId={situation.id} tick={geminiTick} onResults={scenarioRuns.length ? () => setModal("topics") : null} />
+                <h2 className="text-sm font-medium text-foreground">% Named <span className="font-normal text-muted-foreground">· the share of answers that name you, Baseline and every Run since, by engine</span></h2>
+                <NamedChart key={situation.id} score={score?.situationId === situation.id ? score : null} baselineId={situation.baseline_run_id} companyId={companyId} situationId={situation.id} tick={geminiTick + chartTick} onResults={scenarioRuns.length ? () => setModal("topics") : null} />
               </section>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -1574,8 +1576,8 @@ export default function FanOut() {
                   </div>
                 )}
                 {scenarioRuns.length > 0 && <ScoreBlock data={score} baselineId={situation.baseline_run_id} takeaway={scoredRun?.takeaway} pick={pickedRun} onPick={setPickedRun} working={working} busy={busy} labeling={labeling} onLabel={doLabel} />}
-                {viewRun && viewRun.status !== "running" && <GeminiRun key={viewRun.id} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} />}
-                {viewRun && viewRun.status !== "running" && <AiModeRun key={`ai-${viewRun.id}`} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} onAsked={() => setGeminiTick((n) => n + 1)} />}
+                {viewRun && viewRun.status !== "running" && <GeminiRun key={viewRun.id} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} onAsked={() => setChartTick((n) => n + 1)} />}
+                {viewRun && viewRun.status !== "running" && <AiModeRun key={`ai-${viewRun.id}`} companyId={companyId} runId={viewRun.id} disabled={working} tick={geminiTick} onAsked={() => setChartTick((n) => n + 1)} />}
                 {viewRun && viewRun.status !== "running" && <TopKeywords run={viewRun} company={map.brands.find((b) => b.is_own)?.name || ""} scenario={situation.code} working={working} onFigures={(runId, again) => keywordFigures(companyId, runId, again)} />}
                 {scoredRun && scoredRun.status !== "running" && <ResultsBlock run={scoredRun} results={results} actions={actions} working={working} busy={busy} progress={analysis} onAnalyze={doAnalyze} onRead={doRead} onGate={doGate} />}
                 {viewRun && <DiscoveredCard run={viewRun} ignored={map.ignored || []} working={working} onTrack={doTrack} onIgnore={doIgnore} onRestore={doRestore} onOwn={doOwn} />}

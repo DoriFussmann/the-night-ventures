@@ -58,7 +58,7 @@ export default function AiModeRun({ companyId, runId, disabled, tick = 0, onAske
   const g = summary?.chatgpt;
   const own = summary?.own || "You";
   const rows = c ? [{ key: "", label: "All answers", ...c, gpt: g }, ...c.personas.map((p) => ({ ...p, key: p.persona || "other", label: PERSONA_BY_KEY[p.persona]?.label || p.persona || "Other prompts", gpt: g.personas.find((x) => x.persona === p.persona) }))] : [];
-  const ownPages = c ? c.pages.filter((p) => p.own) : [];
+  const ownPages = summary?.ownPages || [];
   const otherPages = c ? c.pages.filter((p) => !p.own).slice(0, 8) : [];
 
   return (

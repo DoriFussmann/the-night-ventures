@@ -46,7 +46,8 @@ export default function NamedChart({ score, baselineId, companyId, situationId, 
     let off = false;
     engineTrend(companyId, situationId, ids.split(","))
       .then((d) => { if (!off) setTrend(d?.runs || {}); })
-      .catch(() => { if (!off) setTrend({}); });
+      // A failed read keeps what was read before: the engines do not vanish from the chart.
+      .catch(() => { if (!off) setTrend((t) => t || {}); });
     return () => { off = true; };
   }, [companyId, situationId, ids, tick]);
 
@@ -106,7 +107,7 @@ export default function NamedChart({ score, baselineId, companyId, situationId, 
             <p className="text-muted-foreground">vs {runName(base.run)} ({base.value.pct}%) · {move.real ? "a real move" : `within noise (needs ${move.bar} pts)`}</p>
           </div>
         )}
-        {latest !== base && !move && <p className="max-w-xs text-xs text-muted-foreground">Not compared with {runName(base.run)}: that Run asked {enginesOf(base)} only, so its average is of other engines.</p>}
+        {latest !== base && !move && <p className="max-w-xs text-xs text-muted-foreground">Not compared with {runName(base.run)}: the two averages are of different engines ({runName(base.run)}: {enginesOf(base)}; {runName(latest.run)}: {enginesOf(latest)}).</p>}
         {leader && !leader.own && <p className="text-xs text-muted-foreground">Named most in {runName(latest.run)}: {leader.name}, {leader.pct}%</p>}
         {onResults && <button type="button" className="ml-auto text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={onResults}>All the results (step 5)</button>}
       </div>
