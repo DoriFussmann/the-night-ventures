@@ -45,3 +45,28 @@ test('Gemini: a mini run is never its baseline and is not diagnosed', async () =
   // The full Run is Gemini's baseline although the mini run before it has Gemini answers too.
   assert.deepEqual([f.mini, f.isBaseline, f.baseline, f.diagnosis.length], [false, true, null, 1])
 })
+
+test('the latest full Run: a mini run made since is never it', async () => {
+  const { latestFullRun } = await import('../lib/fan-out/core.js')
+  const full = { id: 'f', seq: 1 }, mini = { id: 'm', seq: 2, mini: true }
+  assert.equal(latestFullRun([full, mini]), full)
+  assert.equal(latestFullRun([full, mini, { id: 'f2', seq: 3, mini: false }]).id, 'f2')
+  assert.equal(latestFullRun([mini]), null)
+  assert.equal(latestFullRun(undefined), null)
+})
+
+test('Gemini on a mini run stops at the answers: no likely searches, no Google checks, and it is still labeled', async () => {
+  const { fakeDb } = await import('./fixtures/fanOutFakeDb.mjs')
+  const { engineStatus, engineStep } = await import('../lib/fan-out/engines.js')
+  const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', P = '11111111-1111-4111-8111-111111111111'
+  const run = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', situation_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', mini: true, status: 'done' }
+  const tables = { fo_runs: [{ scenario_run_id: run.id, prompt_id: P, run_no: 1, status: 'ok' }], fo_prompts: [{ id: P, prompt: 'p', persona: 'cost', sort: 0 }], fo_engine_runs: [], fo_engine_searches: [], fo_engine_serps: [] }
+  const db = fakeDb(tables)
+  let paid = 0
+  const deps = { settings: {}, geminiKey: 'k', fetch: async () => { throw new Error('the API is not asked on a mini run') }, dispatch: null, dfsCall: async (path) => { paid += 1; assert.match(path, /llm_scraper/); return { ok: true, cost: 0.004, result: [{ model: 'm', markdown: 'An answer.', sources: [], items: [{ type: 'gemini_text', markdown: 'An answer.' }] }] } } }
+  const before = await engineStatus(db, C, run)
+  assert.deepEqual([before.mini, before.captures.planned, before.searches.planned, before.estCost, before.labelReady, before.done], [true, 1, 0, 0.004, false, false])
+  const out = await engineStep(db, C, run, { captures: before.captures.left, searches: [P], serps: ['x'] }, deps)
+  assert.deepEqual([out.did, out.status.labelReady, out.status.searches.ready, out.status.serps.ready, out.status.done, paid], [{ captures: 1, searches: 0, serps: 0 }, true, false, false, true, 1])
+  assert.deepEqual((await engineStep(db, C, run, { searches: [P], serps: ['x'] }, deps)).did, { captures: 0, searches: 0, serps: 0 })
+})

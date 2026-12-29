@@ -22,7 +22,7 @@ export async function askGemini(companyId, runId, o = {}) {
     const captures = pick(s.captures.left, (c) => `c|${c.promptId}|${c.runNo}`, 4);
     // Once the answers are in, how each brand is named in them is labeled (Recommended, Listed, Qualified),
     // before the searches: the counts are then complete even if a later stage stops.
-    if (!captures.length && s.searches.ready && !labeled) {
+    if (!captures.length && (s.labelReady ?? s.searches.ready) && !labeled) {
       labeled = true;
       o.onStage?.("labeling");
       // A labeling failure does not hold the later stages back; it is raised once they are done.

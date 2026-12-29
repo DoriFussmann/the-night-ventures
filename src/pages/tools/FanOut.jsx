@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import {
   INTENTS,
   PERSONAS,
+  latestFullRun,
   PERSONA_BY_KEY,
   PERSONA_SETS,
   PROMPT_MAX,
@@ -486,7 +487,7 @@ export default function FanOut() {
   const results = useMemo(() => data?.results || [], [data]);
   // The Run the Scenario is read, diagnosed and acted on: the latest full Run. A mini run (every prompt once) is
   // shown when picked and drives nothing: not the reading, not the actions.
-  const scoredRun = [...(score?.runs || [])].reverse().find((r) => !r.mini) || null;
+  const scoredRun = latestFullRun(score?.runs);
   // The Run on screen in the cards that show one Run's answers (Gemini, keywords, discovered brands): the picked
   // one, else the latest full Run, else a mini run when there is nothing else yet.
   const viewRun = score?.runs?.find((r) => r.id === pickedRun) || scoredRun || (score?.runs?.length ? score.runs[score.runs.length - 1] : null);
@@ -725,6 +726,8 @@ export default function FanOut() {
     // Step 5 follows on its own: the pages behind each prompt's result are read. Not for a mini run: one answer a
     // prompt is a quick look at who is named, with nothing to read into.
     if (run.mini) { setPickedRun(run.id); return; }
+    // A full Run just ended: it is the one on screen, whatever Run was picked before (a mini run, an older Run).
+    setPickedRun("");
     await analyze(run.id);
   };
 
@@ -956,7 +959,8 @@ export default function FanOut() {
     say(`Working out the actions of ${situation.code}: checking which personas need a diagnosis…`);
     try {
       const fresh = await refreshScore(situation.id);
-      const run = fresh?.runs?.[fresh.runs.length - 1];
+      // The latest full Run, as the server takes it: a mini run made since is not diagnosed.
+      const run = latestFullRun(fresh?.runs);
       if (run && run.status !== "running") {
         const saved = (await loadSituation(situation.id)).results.filter((r) => r.scenario_run_id === run.id);
         const todo = run.prompts.filter((p) => p.persona && readingKind(p) && !saved.some((r) => r.prompt_id === p.promptId && readingCurrent(r, p)));
@@ -1036,6 +1040,7 @@ export default function FanOut() {
     stopRef.current = false;
     setModal("");
     const id = situation.id;
+    if (openRun?.mini) throw new Error("A mini run of this Scenario is still open. Continue it or end it in step 4 first, then Run all: Run all needs a full Run.");
     if (personaDirty) throw new Error("The personas in step 2 have edits that are not saved. Save or confirm them first, then Run all.");
     if (unsaved) throw new Error("A prompt in step 3 has an edit that is not saved. Save it first, then Run all.");
     const count = frozen && prompts.length ? prompts.length : PERSONAS.length * 3;
@@ -1100,7 +1105,7 @@ export default function FanOut() {
       const runsOf = (dd) => dd.scenarioRuns || [];
       let run = runsOf(d).find((r) => r.status === "running") || null;
       // The last full Run: a mini run made since does not stand in for the Run that Run all needs.
-      const last = [...runsOf(d)].reverse().find((r) => !r.mini);
+      const last = latestFullRun(runsOf(d));
       // Only the captures of the very latest Run are loaded. When a mini run came after the last full Run, that
       // full Run is finished, and a finished Run always returned something (one that did not is removed).
       const newest = runsOf(d)[runsOf(d).length - 1];
@@ -1519,8 +1524,8 @@ export default function FanOut() {
                       <Button type="button" size="sm" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={doRun}>
                         <Play className="mr-1.5 h-3.5 w-3.5" />{hasBaseline ? "Run again, to compare with the Baseline" : "Run the Baseline"}
                       </Button>
-                      <Button type="button" size="sm" variant="outline" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={() => doRun(true)} title="Every prompt asked once, on ChatGPT and on Gemini. Never the Baseline; left out of the scale, the keywords and the actions.">
-                        <Play className="mr-1.5 h-3.5 w-3.5" />Mini run · {prompts.length} captures, about ${(prompts.length * 0.004).toFixed(2)}
+                      <Button type="button" size="sm" variant="outline" disabled={working || !has.prompts || needsConfirm || blocked || unsaved} onClick={() => doRun(true)} title="Every prompt asked once, on ChatGPT and on Gemini (answers only: no likely searches, no Google checks). Never the Baseline; left out of the scale, the keywords and the actions.">
+                        <Play className="mr-1.5 h-3.5 w-3.5" />Mini run · {prompts.length} prompts once on ChatGPT and Gemini, about ${(prompts.length * 0.008).toFixed(2)}
                       </Button>
                     </>
                   )}
