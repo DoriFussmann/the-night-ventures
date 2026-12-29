@@ -155,6 +155,7 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0 }) {
         </>
       )}
 
+      {summary?.mini && c?.answers > 0 && <p className="text-xs text-amber-800">A mini run: every prompt asked once. A quick look at who is named; too few answers to diagnose, so there is no "what to fix" here.</p>}
       {summary?.diagnosis?.some((p) => p.rungs.some((r) => r.active) || p.unlabeled > 0) && (
         <details open>
           <summary className="cursor-pointer text-sm font-medium text-foreground">What to fix in Gemini, by persona</summary>

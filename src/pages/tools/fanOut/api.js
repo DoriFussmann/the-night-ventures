@@ -35,7 +35,8 @@ export const reviewPrompts = (companyId, situationId) => post("review", companyI
 /** All prompts again, or with promptId only that one, in new words. */
 export const writePrompts = (companyId, situationId, promptId = "") => post("prompts", companyId, { situationId, promptId });
 /** Opens a Run (the Baseline if the Scenario has none). Nothing is asked of ChatGPT yet. */
-export const startRun = (companyId, situationId) => post("start_run", companyId, { situationId });
+/** `mini`: a mini run, every prompt asked once. */
+export const startRun = (companyId, situationId, mini = false) => post("start_run", companyId, { situationId, ...(mini ? { mini: true } : {}) });
 export const runStep = (companyId, scenarioRunId, calls) => post("run", companyId, { scenarioRunId, calls });
 /** Ends a Run: records the actual cost and labels the mentions. */
 export const finishRun = (companyId, scenarioRunId, stopped = false) => post("finish_run", companyId, { scenarioRunId, stopped });
@@ -83,7 +84,8 @@ export async function saveEngineSettings(values) {
 
 /** When each Scenario of a company was last run (its latest Run that returned anything), for the re-run reminder. */
 export async function lastRuns(companyId) {
-  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
+  // Full Runs only: a mini run does not put off the reminder to run the Scenario again.
+  const rows = ok(await supabase.from("fo_scenario_runs").select("situation_id, started_at, finished_at").eq("company_id", companyId).eq("mini", false).order("started_at", { ascending: false }).limit(1000), "Runs") || [];
   const out = {};
   for (const r of rows) if (!out[r.situation_id]) out[r.situation_id] = r.finished_at || r.started_at;
   return out;
