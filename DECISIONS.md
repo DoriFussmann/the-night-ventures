@@ -367,3 +367,7 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Decided (Claude):** a mini run is shown and drives nothing. With one answer a prompt (three a persona) every result would count as one to act on, so it is never the Baseline, is not read or diagnosed, and the scale, keywords, actions, guardrail, comparisons and reminder keep reading the latest full Run. Rejected: treating it as an ordinary Run with 1 run per prompt (already possible by hand; it replaces the Scenario's measurement with 18 answers).
 - **Decided (Claude):** on Gemini a mini run stops at the answers. The likely searches and their Google checks would cost three times the mini run itself and explain a diagnosis it does not get.
 
+## 2026-12-28 · Mini runs on the % Named chart (CEO)
+- **Asked (CEO):** show mini runs in the chart too.
+- **Claude's call:** a dashed, hollow bar in its place in time, with a legend line. The headline, the Baseline and the change from the Baseline stay of full Runs: with 18 answers the margin is about twice a full Run's. This narrows the rule of the same day ("a mini run is shown and drives nothing"): it is now shown on the chart, and still drives nothing.
+
