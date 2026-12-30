@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { googleSerp, worthPlainRetry, RESOLVED_MS, PLAIN_MS } from '../lib/serp/googleSerp.js'
+import { googleSerp, worthPlainRetry, RESOLVED_MS, PLAIN_MS, PLAIN_TRIES } from '../lib/serp/googleSerp.js'
 
 const ok = (extra = {}) => ({ ok: true, cost: 0.002, result: [{ items: [{ type: 'organic', url: 'https://a.com/x' }] }], error: null, ...extra })
 const fail = (error, extra = {}) => ({ ok: false, cost: 0, result: [], error, ...extra })
@@ -57,4 +57,17 @@ test('worthPlainRetry', () => {
   assert.equal(worthPlainRetry(ok()), false)
   assert.equal(worthPlainRetry(null), false)
   assert.equal(worthPlainRetry(fail('DataForSEO HTTP 502')), true)
+})
+
+test('the plain request is tried again when the search engine fails again, and stops at the limit', async () => {
+  let n = 0
+  const res = await googleSerp(async () => { n += 1; return n < 3 ? fail('Internal SE Server Error.') : ok() }, PATH, TASK)
+  assert.equal(n, 3)
+  assert.equal(res.ok, true)
+  assert.equal(res.unresolved, true)
+  n = 0
+  const dead = await googleSerp(async () => { n += 1; return fail('Internal SE Server Error.') }, PATH, TASK)
+  assert.equal(n, 1 + PLAIN_TRIES)
+  assert.equal(dead.ok, false)
+  assert.equal(dead.error, 'Internal SE Server Error.')
 })

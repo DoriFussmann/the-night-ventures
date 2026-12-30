@@ -392,4 +392,5 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Found:** nothing missing: a Run has a bar in an engine's view only if it asked that engine. Filled from the step 5 cards (1,098 answers, $4.39). Those answers are of 2026-12-30, not of each Run's date: in the Gemini and AI Mode views the earlier bars are not history.
 - **Found:** every Google check since #197 failed (84 of 84), with `resolve_goto_urls` on a 60 s live request.
 - **Claude's calls:** keep asking for followed links first (the page is worth having), and ask once more without on a timeout or a search-engine error; an unresolved reply is read by site. Fan-Out's three requests only: the other places that send the parameter are noted in STATUS, not touched.
+- **After the first live pass (same day, #206):** the plain request is tried up to 3 times: about half of them still failed with DataForSEO's own error, and a second ask usually went through.
 - **Rejected:** dropping `resolve_goto_urls` from Fan-Out (loses the page whenever following works); the Standard queue (post-then-poll, a larger change, still open).
