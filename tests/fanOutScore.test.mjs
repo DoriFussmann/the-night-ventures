@@ -159,3 +159,20 @@ test('one brand under different spellings is one discovered brand, shown under i
   const d = scoreRuns(runs, [OWN]).discovered
   assert.deepEqual(d.map((x) => [x.name, x.runs]), [['Signal by NFX', 3], ['Streak CRM', 3]])
 })
+
+test('labels: Markdown backslashes of a captured answer neither break the reply nor the quote check', async () => {
+  const { parseLabels: parse, mentionExcerpt: excerpt, quoteFits: fits } = await import('../lib/fan-out/score.js')
+  const brand = { id: 'b1', name: 'Rupert', name_patterns: [] }
+  const answer = 'Consider Rupert\n\n- **No success fee\\:** Rupert is my recommendation for a fixed fee\\.\n- Other firms take a cut\\.'
+  const batch = [{ run: { id: 'run1', answer }, brands: [brand] }]
+  // What the labeling AI is shown has no backslashes.
+  assert.equal(excerpt(answer, [brand]).includes('\\'), false)
+  // A reply that copied a backslash from the answer is not valid JSON; it is still read.
+  const bad = '{"labels":[{"run":"r1","brand":"Rupert","label":"recommended","quote":"No success fee\\:** Rupert is my recommendation"}]}'
+  assert.throws(() => JSON.parse(bad))
+  assert.deepEqual(parse(bad, batch, [brand]).map((l) => l.label), ['recommended'])
+  // A quote given without the backslash fits the answer that has one.
+  assert.equal(fits(answer, 'Rupert is my recommendation for a fixed fee.', brand, [brand]), true)
+  const clean = '{"labels":[{"run":"r1","brand":"Rupert","label":"recommended","quote":"No success fee: Rupert is my recommendation"}]}'
+  assert.deepEqual(parse(clean, batch, [brand]).map((l) => [l.label, l.quote !== '']), [['recommended', true]])
+})
