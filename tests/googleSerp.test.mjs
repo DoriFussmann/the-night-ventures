@@ -71,3 +71,20 @@ test('the plain request is tried again when the search engine fails again, and s
   assert.equal(dead.ok, false)
   assert.equal(dead.error, 'Internal SE Server Error.')
 })
+
+test('resolveThenPlain: a caller with its own request function gets the same order of tries', async () => {
+  const { resolveThenPlain } = await import('../lib/serp/googleSerp.js')
+  const errorOf = (r) => (r.available ? '' : r.reason)
+  let seen = []
+  let out = await resolveThenPlain(async (resolve) => { seen.push(resolve); return { available: true } }, { errorOf })
+  assert.deepEqual([seen, out.unresolved], [[true], false])
+  seen = []
+  out = await resolveThenPlain(async (resolve) => { seen.push(resolve); return resolve ? { available: false, reason: 'DataForSEO request timed out' } : { available: true } }, { errorOf })
+  assert.deepEqual([seen, out.unresolved, out.result.available], [[true, false], true, true])
+  seen = []
+  out = await resolveThenPlain(async (resolve) => { seen.push(resolve); return { available: false, reason: 'Internal SE Server Error.' } }, { errorOf, tries: 2, pauseMs: 1 })
+  assert.deepEqual([seen, out.result.available], [[true, false, false], false])
+  seen = []
+  out = await resolveThenPlain(async (resolve) => { seen.push(resolve); return { available: false, reason: 'No Search Results.' } }, { errorOf })
+  assert.deepEqual(seen, [true])
+})

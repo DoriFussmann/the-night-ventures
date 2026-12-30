@@ -286,3 +286,35 @@ test('the chart\'s views: one engine\'s own share, or the average of the engines
   assert.equal(sameEngines(share(1, 2), share(2, 2)), true)
   assert.deepEqual(CHART_VIEWS.map((v) => v.key), ['all', 'chatgpt', 'gemini', 'ai_mode'])
 })
+
+test('a prompt the API answers without searching is asked once more, told to search', async () => {
+  const tables = {
+    fo_runs: [0, 1].map((i) => ({ scenario_run_id: RUN.id, prompt_id: P[i], run_no: 1, status: 'ok', answer: 'Rupert', cited: [] })),
+    fo_prompts: prompts.map((p) => ({ ...p })),
+    pt_brands: brands.map((b) => ({ ...b, company_id: C })),
+    fo_engine_runs: [], fo_engine_searches: [], fo_engine_serps: [],
+  }
+  const db = fakeDb(tables)
+  const asked = []
+  const deps = {
+    settings: { location_code: 2840, language_code: 'en' },
+    geminiKey: 'k',
+    dfsCall: async () => ({ ok: true, cost: 0.004, result: [{ model: '3.5 Flash-Lite', markdown: 'Try Rupert.', sources: [] }] }),
+    fetch: async (url, o) => {
+      const b = JSON.parse(o.body)
+      const told = Boolean(b.system_instruction) || /Always search Google/.test(b.input)
+      asked.push([b.input.replace(/^Always search Google before you answer\.\n\n/, ''), told])
+      // "first" never searches, told or not; "second" searches only when told.
+      const searches = told && /second/.test(b.input)
+      return { ok: true, status: 200, json: async () => ({ model: b.model, steps: [...(searches ? [{ type: 'google_search_call', arguments: { queries: ['how to start a raise'] } }] : []), { type: 'model_output', content: [{ type: 'text', text: 'An answer.' }] }] }) }
+    },
+  }
+  let s = await engineStatus(db, C, RUN)
+  let out = await engineStep(db, C, RUN, { captures: s.captures.left }, deps)
+  out = await engineStep(db, C, RUN, { searches: out.status.searches.left }, deps)
+  assert.deepEqual(asked.sort(), [['first', false], ['first', true], ['second', false], ['second', true]])
+  const byPrompt = Object.fromEntries(tables.fo_engine_searches.map((r) => [r.prompt_id, r]))
+  assert.deepEqual([byPrompt[P[0]].status, byPrompt[P[0]].queries, byPrompt[P[1]].queries], ['ok', [], ['how to start a raise']])
+  // Nothing is left to ask: a prompt with no search even when told is done, with no searches.
+  assert.deepEqual([out.status.searches.left.length, out.status.serps.planned], [0, 1])
+})
