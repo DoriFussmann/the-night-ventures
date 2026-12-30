@@ -386,3 +386,10 @@ Append-only log. Newest at the bottom. Format: date · decision · why · altern
 - **Claude's calls:** a Run without ChatGPT is shown and drives nothing, like a mini run: never the Baseline, not read, no actions, not on the scale. Reason: all of those are worked out from ChatGPT's answers (searches, retrieved pages), which the other engines do not give. It is on the chart and in its engines' cards. One rule in code, `drives(run)`, replaces every "not a mini run" test.
 - **Rejected:** letting a Gemini-only or AI-Mode-only Run be the Scenario's Baseline: the Baseline is what the reading and the actions compare against.
 
+
+## 2026-12-30 · Engines filled in on Rupert's earlier Runs; Google checks ask again without following links (CEO)
+- **Asked (CEO):** why the % Named chart shows only the latest mini run in some views; then: fill Gemini and Google AI Mode on all earlier Runs; then: find why Gemini's Google checks fail, and fix it.
+- **Found:** nothing missing: a Run has a bar in an engine's view only if it asked that engine. Filled from the step 5 cards (1,098 answers, $4.39). Those answers are of 2026-12-30, not of each Run's date: in the Gemini and AI Mode views the earlier bars are not history.
+- **Found:** every Google check since #197 failed (84 of 84), with `resolve_goto_urls` on a 60 s live request.
+- **Claude's calls:** keep asking for followed links first (the page is worth having), and ask once more without on a timeout or a search-engine error; an unresolved reply is read by site. Fan-Out's three requests only: the other places that send the parameter are noted in STATUS, not touched.
+- **Rejected:** dropping `resolve_goto_urls` from Fan-Out (loses the page whenever following works); the Standard queue (post-then-poll, a larger change, still open).
