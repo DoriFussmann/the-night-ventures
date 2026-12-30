@@ -84,6 +84,9 @@ export default function GeminiRun({ companyId, runId, disabled, tick = 0, onAske
         </p>
       )}
       {note && <p className="text-xs text-destructive">{note}</p>}
+      {!running && status.started && left === 0 && searches.ready && serps.ready && serps.planned === 0 && (
+        <p className="text-xs text-muted-foreground">No likely searches for these prompts: Gemini's model answered them through its API without searching, so there is nothing to check on Google and "not cited" results get no recommendation.</p>
+      )}
       {!running && status.started && left > 0 && (
         <p className="text-xs text-muted-foreground" title={captures.error || searches.error || serps.error || undefined}>
           {captures.left.length > 0 && <>{captures.left.length} answer{captures.left.length === 1 ? "" : "s"} could not be fetched. </>}
