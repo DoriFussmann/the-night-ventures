@@ -120,10 +120,6 @@
   ],
   "crons": [
     {
-      "path": "/api/audit-snapshot",
-      "schedule": "0 9 * * *"
-    },
-    {
       "path": "/api/publish-schedule",
       "schedule": "0 16 * * *"
     },

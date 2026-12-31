@@ -1,6 +1,4 @@
 import React from "react";
-import { Loader2, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Section } from "@/components/SectionBlocks";
 import { ActionButtons } from "./OpportunitiesSection";
 import { DataTable, Delta, PageLink, Pill } from "./parts";
@@ -62,7 +60,7 @@ function CitedPages({ citations }) {
 }
 
 /** Google AI Overviews for the core keywords; a keyword that cites others gets the button to fix it. */
-function Overviews({ summary, companyId, onCheckAi, checkingAi }) {
+function Overviews({ summary, companyId }) {
   const { ai, setup } = summary;
   const gaps = new Map((summary.opportunities?.ai_gap || []).map((item) => [item.query, item]));
   return (
@@ -70,18 +68,8 @@ function Overviews({ summary, companyId, onCheckAi, checkingAi }) {
       title="Actions · Google AI Overview"
       actions={
         <>
-          {setup.aiCheckedAt ? <span className="text-xs text-muted-foreground">Checked {fmtDate(setup.aiCheckedAt)}</span> : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onCheckAi}
-            disabled={checkingAi || !setup.dataforseoConfigured || !summary.keywordCount}
-            title="Runs paid DataForSEO checks for up to 20 keywords"
-          >
-            {checkingAi ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-            {checkingAi ? "Checking…" : "Check now"}
-          </Button>
+          {/* The check is run from Refresh, at the top of the page (it asks first: it is paid). */}
+          <span className="text-xs text-muted-foreground">{setup.aiCheckedAt ? `Checked ${fmtDate(setup.aiCheckedAt)}` : "Not checked yet"} · run it from Refresh</span>
         </>
       }
     >
@@ -144,7 +132,7 @@ function Overviews({ summary, companyId, onCheckAi, checkingAi }) {
 }
 
 /** The AI view's breakdown and actions. */
-export default function AiSection({ summary, companyId, onCheckAi, checkingAi }) {
+export default function AiSection({ summary, companyId }) {
   const { traffic, ai, bots } = summary;
   const assistants = traffic?.assistants?.filter((a) => a.sessions > 0 || a.prevSessions > 0) || [];
 
@@ -183,7 +171,7 @@ export default function AiSection({ summary, companyId, onCheckAi, checkingAi })
         </Section>
       </div>
 
-      <Overviews summary={summary} companyId={companyId} onCheckAi={onCheckAi} checkingAi={checkingAi} />
+      <Overviews summary={summary} companyId={companyId} />
     </>
   );
 }
